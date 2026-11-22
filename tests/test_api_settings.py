@@ -79,6 +79,17 @@ class TestApiSettingsPersistence(unittest.TestCase):
         self.assertEqual(res["settings"]["concurrency"], 2)
         self.assertEqual(res["settings"]["theme_accent"], "green")
 
+    def test_get_settings_heals_legacy_path(self):
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            json.dump({"destinationFolder": "C:/Users/Music/BeatVault"}, f)
+
+        res = self.api.get_settings()
+        self.assertTrue(res["success"])
+        folder = res["settings"]["destination_folder"]
+        self.assertNotIn("C:/Users/Music", folder)
+        self.assertEqual(res["settings"]["destinationFolder"], folder)
+        self.assertTrue(os.path.exists(folder))
+
 
 class TestConcurrencyClamping(unittest.TestCase):
     """Tests for concurrency value clamping (strictly between 1 and 8)."""
@@ -203,6 +214,15 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         res = self.api.respond_duplicate("download_again", apply_to_all=True)
         self.assertTrue(res["success"])
         mock_worker.provide_duplicate_decision.assert_called_once_with("download_again", True)
+
+    def test_inaccessible_destination_folder_heals_to_default(self):
+        res = self.api.start_download(
+            tracks=[{"title": "Track", "artist": "Artist"}],
+            destination_folder="C:/Users/Music/BeatVault"
+        )
+        self.assertTrue(res["success"])
+        if self.api.current_worker:
+            self.api.current_worker.cancel()
 
 
 if __name__ == "__main__":

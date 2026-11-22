@@ -1081,7 +1081,7 @@
                   <span class="text-secondary font-semibold">READ / WRITE ACCESS</span>
                 </div>
                 <div class="flex items-center justify-between gap-3">
-                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 border border-white/5 focus:outline-none" value="C:/Users/Music/BeatVault"/>
+                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 border border-white/5 focus:outline-none" value="" placeholder="Default: Music/BeatVault Downloads"/>
                   <button id="btnChangeFolder" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/5">
                     <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
                     <span>Change</span>
@@ -1827,7 +1827,8 @@
           audioQuality: '192',
           audio_quality: '192',
           filenameTemplate: 'title_artist',
-          destinationFolder: 'C:/Users/Music/BeatVault',
+          destinationFolder: '',
+          destination_folder: '',
           embedLyrics: true,
           embedArtwork: true,
           autoSkipDupes: true,
@@ -2512,7 +2513,7 @@
       },
 
       async scanFolderDuplicates() {
-        const folder = (App.state.settings && App.state.settings.destinationFolder) || 'C:/Users/Music/BeatVault';
+        const folder = (App.state.settings && (App.state.settings.destinationFolder || App.state.settings.destination_folder)) || '';
         if (!folder || !App.state.loadedTracks || App.state.loadedTracks.length === 0) return;
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.scan_duplicates) {
@@ -2891,7 +2892,7 @@
           return;
         }
 
-        const folder = App.state.settings.destinationFolder || 'C:/Users/Music/BeatVault';
+        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
         const template = App.state.settings.filenameTemplate || 'title_artist';
@@ -2914,11 +2915,11 @@
         this.renderActiveTasks();
         this.updateTelemetry();
         App.nav.goTo('queue');
-        App.ui.showToast(`Started lossless queue for ${selected.length} tracks`, 'success');
+        App.ui.showToast(`Started queue for ${selected.length} tracks`, 'success');
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
           try {
-            await window.pywebview.api.start_download(
+            const res = await window.pywebview.api.start_download(
               selected,
               folder,
               playlistTitle,
@@ -2928,9 +2929,29 @@
               true,
               concurrency
             );
+            if (res && res.success === false) {
+              const errMsg = res.error || 'Failed to start download';
+              App.ui.showToast(errMsg, 'error');
+              App.state.isDownloading = false;
+              App.state.activeTasks.forEach(t => {
+                t.status = 'failed';
+                t.status_message = errMsg;
+              });
+              this.renderActiveTasks();
+              this.updateTelemetry();
+              return;
+            }
           } catch (e) {
             console.error('Download start error:', e);
-            App.ui.showToast(e.message || 'Error launching downloader', 'error');
+            const errMsg = e.message || 'Error launching downloader';
+            App.ui.showToast(errMsg, 'error');
+            App.state.isDownloading = false;
+            App.state.activeTasks.forEach(t => {
+              t.status = 'failed';
+              t.status_message = errMsg;
+            });
+            this.renderActiveTasks();
+            this.updateTelemetry();
           }
         } else {
           // Browser mock simulation
@@ -2943,7 +2964,7 @@
         if (!targetTrack) return;
         const isolatedList = [{ ...targetTrack, selected: true }];
 
-        const folder = App.state.settings.destinationFolder || 'C:/Users/Music/BeatVault';
+        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
         const template = App.state.settings.filenameTemplate || 'title_artist';
@@ -2972,11 +2993,11 @@
         this.renderActiveTasks();
         this.updateTelemetry();
         App.nav.goTo('queue');
-        App.ui.showToast(`Starting lossless download for "${targetTrack.title}"`, 'success');
+        App.ui.showToast(`Starting download for "${targetTrack.title}"`, 'success');
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
           try {
-            await window.pywebview.api.start_download(
+            const res = await window.pywebview.api.start_download(
               isolatedList,
               folder,
               playlistTitle,
@@ -2986,9 +3007,25 @@
               true,
               concurrency
             );
+            if (res && res.success === false) {
+              const errMsg = res.error || 'Failed to start download';
+              App.ui.showToast(errMsg, 'error');
+              App.state.isDownloading = false;
+              singleTask.status = 'failed';
+              singleTask.status_message = errMsg;
+              this.renderActiveTasks();
+              this.updateTelemetry();
+              return;
+            }
           } catch (e) {
             console.error('Download start error:', e);
-            App.ui.showToast(e.message || 'Error launching downloader', 'error');
+            const errMsg = e.message || 'Error launching downloader';
+            App.ui.showToast(errMsg, 'error');
+            App.state.isDownloading = false;
+            singleTask.status = 'failed';
+            singleTask.status_message = errMsg;
+            this.renderActiveTasks();
+            this.updateTelemetry();
           }
         } else {
           // Browser mock simulation
@@ -3022,7 +3059,9 @@
           const pct = Math.round(t.progress || 0);
 
           let statusHtml = '';
-          if (t.status === 'converting' || (t.status_message && t.status_message.toLowerCase().includes('converting'))) {
+          if (t.status === 'failed') {
+            statusHtml = `<span class="text-error font-bold tabular-nums flex items-center gap-1.5"><span class="material-symbols-outlined text-[15px]">error</span>${t.status_message || 'Download Failed'}</span>`;
+          } else if (t.status === 'converting' || (t.status_message && t.status_message.toLowerCase().includes('converting'))) {
             statusHtml = `<span class="text-secondary font-bold tabular-nums flex items-center gap-1.5 animate-pulse"><span class="material-symbols-outlined text-[15px]">sync</span>${t.status_message || 'Converting to MP3...'}</span>`;
           } else if (t.status_message && !t.status_message.startsWith('Downloading')) {
             statusHtml = `<span class="text-secondary font-bold tabular-nums flex items-center gap-1.5"><span class="material-symbols-outlined text-[15px]">tune</span>${t.status_message}</span>`;
@@ -3801,14 +3840,22 @@
         this.setThemeAccent(themeAccent, false);
 
         let saved = null;
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_settings) {
-          try {
-            const res = await window.pywebview.api.get_settings();
-            if (res && res.success && res.settings) {
-              saved = res.settings;
+        let defaultFolder = '';
+        if (window.pywebview && window.pywebview.api) {
+          if (window.pywebview.api.get_default_folder) {
+            try {
+              defaultFolder = await window.pywebview.api.get_default_folder();
+            } catch (e) {}
+          }
+          if (window.pywebview.api.get_settings) {
+            try {
+              const res = await window.pywebview.api.get_settings();
+              if (res && res.success && res.settings) {
+                saved = res.settings;
+              }
+            } catch (e) {
+              console.error('get_settings error:', e);
             }
-          } catch (e) {
-            console.error('get_settings error:', e);
           }
         }
         if (!saved) {
@@ -3819,13 +3866,25 @@
         }
 
         if (saved) {
+          let folder = saved.destinationFolder || saved.destination_folder;
+          if (!folder || folder.includes('C:/Users/Music') || folder.includes('C:\\Users\\Music')) {
+            folder = defaultFolder || 'BeatVault Downloads';
+          }
+          saved.destinationFolder = folder;
+          saved.destination_folder = folder;
+
           const loadedQuality = saved.audioQuality || saved.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
           saved.audioQuality = loadedQuality;
           saved.audio_quality = loadedQuality;
           App.state.settings = { ...App.state.settings, ...saved };
+          App.state.settings.destinationFolder = folder;
+          App.state.settings.destination_folder = folder;
           App.state.settings.audioQuality = loadedQuality;
           App.state.settings.audio_quality = loadedQuality;
         } else {
+          const folder = defaultFolder || App.state.settings.destinationFolder || '';
+          App.state.settings.destinationFolder = folder;
+          App.state.settings.destination_folder = folder;
           const fallbackQ = (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
           App.state.settings.audioQuality = fallbackQ;
           App.state.settings.audio_quality = fallbackQ;
@@ -3837,7 +3896,10 @@
         if (folderInput && s.destinationFolder) folderInput.value = s.destinationFolder;
 
         const headerFolder = document.getElementById('headerFolderLabel');
-        if (headerFolder && s.destinationFolder) headerFolder.textContent = s.destinationFolder.split('/').pop() || 'BeatVault';
+        if (headerFolder && s.destinationFolder) {
+          const parts = s.destinationFolder.replace(/\\/g, '/').split('/').filter(Boolean);
+          headerFolder.textContent = parts[parts.length - 1] || 'BeatVault';
+        }
 
         const slider = document.getElementById('settingConcurrencySlider');
         if (slider && s.concurrency) {
@@ -3954,8 +4016,10 @@
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
 
         const currentQ = App.state.settings.audioQuality || App.state.settings.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
+        const targetFolder = (folderInput && folderInput.value) ? folderInput.value : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
         App.state.settings = {
-          destinationFolder: folderInput ? folderInput.value : App.state.settings.destinationFolder,
+          destinationFolder: targetFolder,
+          destination_folder: targetFolder,
           concurrency: slider ? parseInt(slider.value, 10) : App.state.settings.concurrency,
           filenameTemplate: template ? template.value : App.state.settings.filenameTemplate,
           embedLyrics: embedLyrics ? embedLyrics.checked : true,
@@ -3996,8 +4060,12 @@
               const input = document.getElementById('settingDestinationFolder');
               if (input) input.value = folder;
               App.state.settings.destinationFolder = folder;
+              App.state.settings.destination_folder = folder;
               const headerFolder = document.getElementById('headerFolderLabel');
-              if (headerFolder) headerFolder.textContent = folder.split('/').pop() || 'BeatVault';
+              if (headerFolder) {
+                const parts = folder.replace(/\\/g, '/').split('/').filter(Boolean);
+                headerFolder.textContent = parts[parts.length - 1] || 'BeatVault';
+              }
               this.save();
               if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
                 App.inspector.scanFolderDuplicates();
@@ -4008,11 +4076,12 @@
           }
         } else {
           // Browser mock
-          const dummy = 'C:/Users/Music/BeatVault/Lossless';
+          const dummy = 'Downloads/BeatVault';
           const input = document.getElementById('settingDestinationFolder');
           if (input) input.value = dummy;
           App.state.settings.destinationFolder = dummy;
-          App.ui.showToast('Selected download folder: Lossless', 'info');
+          App.state.settings.destination_folder = dummy;
+          App.ui.showToast('Selected download folder: BeatVault', 'info');
           if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
             App.inspector.scanFolderDuplicates();
           }
@@ -4040,7 +4109,7 @@
       },
 
       async openFolder() {
-        const folder = App.state.settings.destinationFolder || 'C:/Users/Music/BeatVault';
+        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
         if (window.pywebview && window.pywebview.api && window.pywebview.api.open_folder) {
           try {
             await window.pywebview.api.open_folder(folder);
@@ -4048,7 +4117,7 @@
             console.error('open_folder error:', e);
           }
         } else {
-          App.ui.showToast(`Opened folder: ${folder}`, 'info');
+          App.ui.showToast(`Opened folder: ${folder || 'Default'}`, 'info');
         }
       },
 
@@ -4057,7 +4126,8 @@
           concurrency: 2,
           audioQuality: '192',
           filenameTemplate: 'title_artist',
-          destinationFolder: 'C:/Users/Music/BeatVault',
+          destinationFolder: '',
+          destination_folder: '',
           embedLyrics: true,
           embedArtwork: true,
           autoSkipDupes: true
@@ -5242,7 +5312,11 @@
         case 'download_progress': {
           const track = data ? data.track : null;
           if (track) {
-            const target = App.state.activeTasks.find(t => (track.id && t.id === track.id) || (t.title === track.title && t.artist === track.artist));
+            const target = App.state.activeTasks.find(t =>
+              (track.id && t.id === track.id) ||
+              (t.title && track.title && t.title.trim().toLowerCase() === track.title.trim().toLowerCase()) ||
+              (track.index !== undefined && t.index === track.index)
+            ) || App.state.activeTasks[0];
             if (target) {
               target.status = (track && track.status) || (data && data.status) || 'downloading';
               target.status_message = (track && track.status_message) || (data && data.status_message) || '';
@@ -5259,16 +5333,26 @@
           const track = data ? data.track : null;
           if (track) {
             // Move from active to completed
-            App.state.activeTasks = App.state.activeTasks.filter(t => (track.id && t.id !== track.id) || (!track.id && t.title !== track.title));
+            const idx = App.state.activeTasks.findIndex(t =>
+              (track.id && t.id === track.id) ||
+              (t.title && track.title && t.title.trim().toLowerCase() === track.title.trim().toLowerCase()) ||
+              (track.index !== undefined && t.index === track.index)
+            );
+            const completedItem = idx >= 0 ? { ...App.state.activeTasks[idx], ...track } : track;
+            if (idx >= 0) {
+              App.state.activeTasks.splice(idx, 1);
+            } else if (App.state.activeTasks.length > 0) {
+              App.state.activeTasks.shift();
+            }
             if (App.state.activeTasks.length === 0) {
               App.state.isDownloading = false;
             }
-            App.state.completedTasks.unshift(track);
-            App.library.addTrackFromDownload(track);
+            App.state.completedTasks.unshift(completedItem);
+            App.library.addTrackFromDownload(completedItem);
             App.queue.renderActiveTasks();
             App.queue.renderCompletedTasks();
             App.queue.updateTelemetry();
-            App.ui.showToast(`Completed: ${track.title}`, 'success');
+            App.ui.showToast(`Completed: ${completedItem.title}`, 'success');
           }
           break;
         }
@@ -5331,7 +5415,8 @@
             return {
               success: true,
               settings: {
-                destinationFolder: 'C:/Users/Music/BeatVault',
+                destinationFolder: '',
+          destination_folder: '',
                 concurrency: 2,
                 audioQuality: '192',
                 filenameTemplate: 'title_artist',
@@ -5354,9 +5439,9 @@
           async resume_download() { return { success: true }; },
           async cancel_download() { return { success: true }; },
           async respond_duplicate() { return { success: true }; },
-          async select_folder() { return 'C:/Users/Music/BeatVault/Lossless'; },
+          async select_folder() { return 'Downloads/BeatVault'; },
           async open_folder() { return { success: true }; },
-          async get_default_folder() { return 'C:/Users/Music/BeatVault'; },
+          async get_default_folder() { return 'Downloads/BeatVault'; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
           async check_for_updates() { return { success: true, update_available: false, current_version: '1.6.9' }; },

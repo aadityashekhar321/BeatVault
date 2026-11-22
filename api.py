@@ -46,6 +46,7 @@ class AppAPI:
             "filename_template": "title_artist",
             "embed_lyrics": True,
             "destination_folder": default_folder,
+            "destinationFolder": default_folder,
             "auto_skip_duplicates": False,
             "theme_accent": "green"
         }
@@ -57,6 +58,14 @@ class AppAPI:
                     defaults.update(saved)
             except Exception as e:
                 logger.warning(f"Error reading settings.json: {e}")
+
+        # Ensure folder path is valid and not an unwriteable system path like C:/Users/Music
+        folder = defaults.get("destination_folder") or defaults.get("destinationFolder")
+        if not folder or "C:/Users/Music" in folder or "C:\\Users\\Music" in folder:
+            folder = default_folder
+        defaults["destination_folder"] = folder
+        defaults["destinationFolder"] = folder
+
         # Ensure both camelCase and snake_case quality keys stay synchronized
         quality = defaults.get("audio_quality") or defaults.get("audioQuality") or "192"
         defaults["audio_quality"] = quality
@@ -74,6 +83,13 @@ class AppAPI:
             quality = settings.get("audio_quality") or settings.get("audioQuality") or current.get("audio_quality") or current.get("audioQuality") or "192"
             settings["audio_quality"] = quality
             settings["audioQuality"] = quality
+
+            folder = settings.get("destination_folder") or settings.get("destinationFolder") or current.get("destination_folder") or self.get_default_folder()
+            if not folder or "C:/Users/Music" in folder or "C:\\Users\\Music" in folder:
+                folder = self.get_default_folder()
+            settings["destination_folder"] = folder
+            settings["destinationFolder"] = folder
+
             current.update(settings)
             os.makedirs(os.path.dirname(config_file), exist_ok=True)
             with open(config_file, "w", encoding="utf-8") as f:
@@ -119,6 +135,8 @@ class AppAPI:
 
     def open_folder(self, folder_path: str) -> bool:
         """Opens the selected folder in Windows File Explorer."""
+        if folder_path and ("C:/Users/Music" in folder_path or "C:\\Users\\Music" in folder_path):
+            folder_path = self.get_default_folder()
         if not folder_path or not os.path.exists(folder_path):
             return False
         try:
@@ -241,6 +259,8 @@ class AppAPI:
         """
         if not isinstance(tracks, list):
             return {"success": False, "error": "Tracks parameter must be a list"}
+        if folder and ("C:/Users/Music" in folder or "C:\\Users\\Music" in folder):
+            folder = self.get_default_folder()
         if not folder or not isinstance(folder, str) or not os.path.exists(folder):
             return {"success": False, "error": "Destination folder does not exist"}
 
@@ -288,7 +308,10 @@ class AppAPI:
         Starts the download queue worker with configurable concurrency in a background thread.
         """
         if self.current_worker and self.current_worker.stats.get("is_active"):
-            return {"success": False, "error": "A download session is already active"}
+            if self.worker_thread and not self.worker_thread.is_alive():
+                self.current_worker.stats["is_active"] = False
+            else:
+                return {"success": False, "error": "A download session is already active"}
 
         if not destination_folder or not isinstance(destination_folder, str):
             return {"success": False, "error": "Please choose a download folder"}
@@ -296,10 +319,19 @@ class AppAPI:
         if not tracks or not isinstance(tracks, list):
             return {"success": False, "error": "No tracks to download"}
 
+        # Heal invalid or unwriteable paths (e.g. legacy C:/Users/Music)
+        if "C:/Users/Music" in destination_folder or "C:\\Users\\Music" in destination_folder:
+            destination_folder = self.get_default_folder()
+
         try:
             os.makedirs(destination_folder, exist_ok=True)
         except Exception as e:
-            return {"success": False, "error": f"Cannot create download folder: {e}"}
+            logger.warning(f"Cannot create download folder '{destination_folder}': {e}. Falling back to default.")
+            try:
+                destination_folder = self.get_default_folder()
+                os.makedirs(destination_folder, exist_ok=True)
+            except Exception as e2:
+                return {"success": False, "error": f"Cannot create download folder: {e2}"}
 
         try:
             concurrency_val = int(concurrency)
