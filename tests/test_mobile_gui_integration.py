@@ -800,6 +800,35 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("pause_download", self.gui_html)
         self.assertIn("resume_download", self.gui_html)
 
+    def test_settings_quality_synchronization_with_inspector(self):
+        """Verify that audio quality settings seamlessly synchronize with Inspector in both GUI and Mobile."""
+        from api import BeatVaultApi
+        api = BeatVaultApi(None)
+        res = api.get_settings()
+        self.assertTrue(res["success"])
+        self.assertEqual(res["settings"]["audio_quality"], res["settings"]["audioQuality"])
+
+        save_res = api.save_settings({"audio_quality": "192"})
+        self.assertTrue(save_res["success"])
+        self.assertEqual(save_res["settings"]["audio_quality"], "192")
+        self.assertEqual(save_res["settings"]["audioQuality"], "192")
+
+        # Desktop GUI Quality Card Checks: 192 kbps must be active by default, 320 kbps inactive
+        card_192 = re.search(r'data-quality="192"[\s\S]*?radio_button_checked', self.gui_html)
+        self.assertTrue(card_192, "192 kbps quality card must have radio_button_checked in GUI HTML by default")
+
+        card_320 = re.search(r'data-quality="320"[\s\S]*?radio_button_unchecked', self.gui_html)
+        self.assertTrue(card_320, "320 kbps quality card must have radio_button_unchecked in GUI HTML by default")
+
+        # No mock tracks should contain hardcoded OPUS 320k
+        self.assertNotIn('quality: "OPUS 320k"', self.gui_html, "Mock tracks must not have hardcoded OPUS 320k")
+
+        # Mobile Inspector & Settings default checks
+        self.assertIn('id="btn-insp-q-192" onclick="setInspectorTargetQuality(\'192\')" class="px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-primary text-on-primary', self.mobile_html)
+        self.assertIn('input type="radio" name="audio_quality" value="192" checked', self.mobile_html)
+        self.assertNotIn('(MP3 320kbps)', self.mobile_html, "Mobile inspector meta count must not hardcode (MP3 320kbps)")
+        self.assertNotIn('Synthesizing MP3 320kbps', self.mobile_html, "Mobile progress step must not hardcode MP3 320kbps")
+
 
 class TestMobileServerAndServiceWorkerRobustness(unittest.TestCase):
     """Test suite verifying mobile_server.py MIME types, CORS, and sw.js cache strategies."""

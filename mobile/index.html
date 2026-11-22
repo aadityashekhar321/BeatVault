@@ -410,10 +410,10 @@
           Target Quality:
         </span>
         <div class="inline-flex p-0.5 rounded-xl bg-surface-container-high border border-white/5">
-          <button id="btn-insp-q-320" onclick="setInspectorTargetQuality('320')" class="px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-primary text-on-primary shadow-sm cursor-pointer">
+          <button id="btn-insp-q-320" onclick="setInspectorTargetQuality('320')" class="px-3 py-1 rounded-lg text-[11px] font-medium transition-all text-on-surface-variant hover:text-on-surface cursor-pointer">
             MP3 320k
           </button>
-          <button id="btn-insp-q-192" onclick="setInspectorTargetQuality('192')" class="px-3 py-1 rounded-lg text-[11px] font-medium transition-all text-on-surface-variant hover:text-on-surface cursor-pointer">
+          <button id="btn-insp-q-192" onclick="setInspectorTargetQuality('192')" class="px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-primary text-on-primary shadow-sm cursor-pointer">
             MP3 192k
           </button>
           <button id="btn-insp-q-flac" onclick="setInspectorTargetQuality('flac')" class="px-3 py-1 rounded-lg text-[11px] font-medium transition-all text-on-surface-variant hover:text-on-surface cursor-pointer">
@@ -698,7 +698,7 @@
         <div class="flex flex-col gap-2">
           <!-- 320 kbps -->
           <label class="relative flex items-start gap-3 p-3.5 rounded-2xl bg-surface-container-low border border-white/5 hover:bg-surface-container transition-all cursor-pointer">
-            <input type="radio" name="audio_quality" value="320" checked class="mt-0.5 w-4 h-4 text-primary accent-primary bg-surface-container-highest cursor-pointer">
+            <input type="radio" name="audio_quality" value="320" class="mt-0.5 w-4 h-4 text-primary accent-primary bg-surface-container-highest cursor-pointer">
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-semibold text-on-surface truncate">Ultra Quality — 320 kbps MP3</span>
@@ -710,7 +710,7 @@
 
           <!-- 192 kbps -->
           <label class="relative flex items-start gap-3 p-3.5 rounded-2xl bg-surface-container-low border border-white/5 hover:bg-surface-container transition-all cursor-pointer">
-            <input type="radio" name="audio_quality" value="192" class="mt-0.5 w-4 h-4 text-primary accent-primary bg-surface-container-highest cursor-pointer">
+            <input type="radio" name="audio_quality" value="192" checked class="mt-0.5 w-4 h-4 text-primary accent-primary bg-surface-container-highest cursor-pointer">
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-semibold text-on-surface truncate">Standard Quality — 192 kbps MP3</span>
@@ -1550,7 +1550,7 @@
       document.getElementById('overlay-artist').innerText = `${track.artist || 'Unknown Artist'}${track.album ? ' — ' + track.album : ''}`;
       const ovBadge = document.getElementById('overlay-badge');
       if (ovBadge) {
-        ovBadge.innerText = track.format || 'MP3 320kbps';
+        ovBadge.innerText = track.format || (inspectorTargetQuality === 'flac' ? 'FLAC' : 'MP3 ' + inspectorTargetQuality + 'kbps');
         ovBadge.classList.remove('hidden');
       }
       const ovThumb = document.getElementById('overlay-thumb');
@@ -2286,7 +2286,8 @@
             if (inspSubtitle) inspSubtitle.innerText = `${currentPlatform.toUpperCase()} Media Gateway`;
             const inspMeta = document.getElementById('inspector-meta-count');
             const totalMb = inspectorTracks.reduce((sum, t) => sum + t.size, 0).toFixed(1);
-            if (inspMeta) inspMeta.innerText = `${inspectorTracks.length} Tracks • ~${totalMb} MB (MP3 320kbps)`;
+            const qLabel = inspectorTargetQuality === 'flac' ? 'FLAC' : `MP3 ${inspectorTargetQuality}kbps`;
+            if (inspMeta) inspMeta.innerText = `${inspectorTracks.length} Tracks • ~${totalMb} MB (${qLabel})`;
 
             renderInspectorList();
 
@@ -2300,7 +2301,8 @@
           if (progress > 35 && progress < 70) {
             step.innerText = 'Extracting ISRC keys & HD album artwork...';
           } else if (progress >= 70) {
-            step.innerText = 'Synthesizing MP3 320kbps audio tags & lyrics...';
+            const qStepLabel = inspectorTargetQuality === 'flac' ? 'Lossless FLAC' : `MP3 ${inspectorTargetQuality}kbps`;
+            step.innerText = `Synthesizing ${qStepLabel} audio tags & lyrics...`;
           }
         }
       }, 250);
@@ -2312,8 +2314,14 @@
     let inspectorTracks = [];
     let inspectorTargetQuality = localStorage.getItem('beatvault_mobile_audio_quality') || '192';
 
-    function setInspectorTargetQuality(q) {
+    function setInspectorTargetQuality(q, silent = false) {
       inspectorTargetQuality = q;
+      try {
+        localStorage.setItem('beatvault_mobile_audio_quality', q);
+        const radio = document.querySelector(`input[name="audio_quality"][value="${q}"]`);
+        if (radio) radio.checked = true;
+      } catch (e) {}
+
       const b320 = document.getElementById('btn-insp-q-320');
       const b192 = document.getElementById('btn-insp-q-192');
       const bflac = document.getElementById('btn-insp-q-flac');
@@ -2346,7 +2354,9 @@
         inspMeta.innerText = `${inspectorTracks.length} Tracks • ~${totalSize} MB (${qLabel})`;
       }
       updateInspectorCTA();
-      showToast(`Target quality: ${q === 'flac' ? 'Lossless FLAC' : 'MP3 ' + q + ' kbps'}`);
+      if (!silent) {
+        showToast(`Target quality: ${q === 'flac' ? 'Lossless FLAC' : 'MP3 ' + q + ' kbps'}`);
+      }
     }
 
     function playInspectorTrack(idx) {
@@ -3199,6 +3209,19 @@
     /* 10. INITIALIZATION & PWA SERVICE WORKER REGISTRATION         */
     /* ============================================================ */
     document.addEventListener('DOMContentLoaded', () => {
+      // Sync quality settings & radio buttons
+      const initQ = localStorage.getItem('beatvault_mobile_audio_quality') || '192';
+      setInspectorTargetQuality(initQ, true);
+
+      document.querySelectorAll('input[name="audio_quality"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          if (e.target.checked) {
+            setInspectorTargetQuality(e.target.value);
+            showToast(`Audio quality set to ${e.target.value === 'flac' ? 'Lossless FLAC' : 'MP3 ' + e.target.value + ' kbps'}`);
+          }
+        });
+      });
+
       initAudioEngine();
       renderMobileHistory();
       renderInspectorList();

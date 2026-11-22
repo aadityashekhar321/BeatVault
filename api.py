@@ -57,6 +57,10 @@ class AppAPI:
                     defaults.update(saved)
             except Exception as e:
                 logger.warning(f"Error reading settings.json: {e}")
+        # Ensure both camelCase and snake_case quality keys stay synchronized
+        quality = defaults.get("audio_quality") or defaults.get("audioQuality") or "192"
+        defaults["audio_quality"] = quality
+        defaults["audioQuality"] = quality
         return {"success": True, "settings": defaults, "app_version": self.version}
 
     def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -67,6 +71,9 @@ class AppAPI:
         try:
             current_res = self.get_settings()
             current = current_res.get("settings", {})
+            quality = settings.get("audio_quality") or settings.get("audioQuality") or current.get("audio_quality") or current.get("audioQuality") or "192"
+            settings["audio_quality"] = quality
+            settings["audioQuality"] = quality
             current.update(settings)
             os.makedirs(os.path.dirname(config_file), exist_ok=True)
             with open(config_file, "w", encoding="utf-8") as f:

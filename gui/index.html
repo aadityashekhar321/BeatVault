@@ -1007,9 +1007,9 @@
               <!-- Quality Options -->
               <div class="flex flex-col gap-2.5" id="settingsQualityOptions">
                 <!-- 320 kbps -->
-                <div class="settings-quality-card cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-highest border border-primary/40 shadow-sm flex items-center justify-between transition-all" data-quality="320">
+                <div class="settings-quality-card cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between transition-all" data-quality="320">
                   <div class="flex items-center gap-3 min-w-0">
-                    <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings: 'FILL' 1;">radio_button_checked</span>
+                    <span class="material-symbols-outlined text-on-surface-variant text-[20px]">radio_button_unchecked</span>
                     <div class="flex flex-col min-w-0">
                       <div class="flex items-center gap-2">
                         <span class="text-xs font-bold text-on-surface">Ultra Quality (320 kbps)</span>
@@ -1017,13 +1017,13 @@
                       <span class="text-[11px] text-on-surface-variant truncate">320 kbps MP3 • Constant Bitrate (CBR)</span>
                     </div>
                   </div>
-                  <span class="text-xs font-bold text-primary shrink-0 tabular-nums">~7.2 MB/song</span>
+                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums">~7.2 MB/song</span>
                 </div>
 
                 <!-- 192 kbps -->
-                <div class="settings-quality-card cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between transition-all" data-quality="192">
+                <div class="settings-quality-card cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-highest border border-primary/40 shadow-sm flex items-center justify-between transition-all" data-quality="192">
                   <div class="flex items-center gap-3 min-w-0">
-                    <span class="material-symbols-outlined text-on-surface-variant text-[20px]">radio_button_unchecked</span>
+                    <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings: 'FILL' 1;">radio_button_checked</span>
                     <div class="flex flex-col min-w-0">
                       <div class="flex items-center gap-2">
                         <span class="text-xs font-bold text-on-surface">Standard (192 kbps)</span>
@@ -1032,7 +1032,7 @@
                       <span class="text-[11px] text-on-surface-variant truncate">192 kbps MP3 • Balanced fidelity &amp; size</span>
                     </div>
                   </div>
-                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums">~4.3 MB/song</span>
+                  <span class="text-xs font-bold text-primary shrink-0 tabular-nums">~4.3 MB/song</span>
                 </div>
 
                 <!-- 128 kbps -->
@@ -1726,7 +1726,7 @@
           album: "Single",
           duration: "4:11",
           duration_sec: 251,
-          quality: "OPUS 320k",
+          quality: "MP3 192k",
           size_flac: 9.4,
           size_mp3: 4.5,
           cover_url: "https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=300&auto=format&fit=crop&q=80",
@@ -1825,6 +1825,7 @@
         settings: {
           concurrency: 2,
           audioQuality: '192',
+          audio_quality: '192',
           filenameTemplate: 'title_artist',
           destinationFolder: 'C:/Users/Music/BeatVault',
           embedLyrics: true,
@@ -1841,10 +1842,10 @@
       async init() {
         this.nav.init();
         this.ingest.init();
+        await this.settings.init();
         this.inspector.init();
         this.queue.init();
         this.library.init();
-        this.settings.init();
         this.player.init();
         this.lyrics.init();
         this.visualizer.init();
@@ -2579,7 +2580,7 @@
 
       getFormattedQualityLabel(targetQuality, audioQuality) {
         if (targetQuality === 'flac') return 'FLAC 24/96';
-        const q = audioQuality || (App.state.settings && App.state.settings.audioQuality) || '192';
+        const q = audioQuality || (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         if (q === '320') return '320kbps MP3';
         if (q === '128') return '128kbps Opus';
         return '192kbps MP3';
@@ -2587,7 +2588,7 @@
 
       updateQualityDisplay() {
         const isFlac = App.state.targetQuality === 'flac';
-        const audioQ = (App.state.settings && App.state.settings.audioQuality) || '192';
+        const audioQ = (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         const dynamicLabel = this.getFormattedQualityLabel(App.state.targetQuality, audioQ);
         const mp3Label = this.getFormattedQualityLabel('mp3', audioQ);
 
@@ -2625,7 +2626,7 @@
         if (!list) return;
 
         const isFlac = App.state.targetQuality === 'flac';
-        const audioQ = (App.state.settings && App.state.settings.audioQuality) || '192';
+        const audioQ = (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         const formatTagLabel = this.getFormattedQualityLabel(App.state.targetQuality, audioQ);
         const q = (this.searchQuery || '').trim().toLowerCase();
         const mode = this.filterMode || 'all';
@@ -3438,7 +3439,7 @@
             album: "Single",
             duration: "04:11",
             duration_sec: 251,
-            quality: "OPUS 320k",
+            quality: "MP3 192k",
             cover_url: "https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=300&auto=format&fit=crop&q=80",
             preview_url: "",
             isFlac: false,
@@ -3719,7 +3720,12 @@
               activeIcon.classList.add('text-primary');
             }
 
-            App.state.settings.audioQuality = card.getAttribute('data-quality');
+            const selectedQ = card.getAttribute('data-quality') || '192';
+            App.state.settings.audioQuality = selectedQ;
+            App.state.settings.audio_quality = selectedQ;
+            try {
+              localStorage.setItem('beatvault_audio_quality', selectedQ);
+            } catch (e) {}
             if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
               App.inspector.updateQualityDisplay();
               if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
@@ -3813,7 +3819,16 @@
         }
 
         if (saved) {
+          const loadedQuality = saved.audioQuality || saved.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
+          saved.audioQuality = loadedQuality;
+          saved.audio_quality = loadedQuality;
           App.state.settings = { ...App.state.settings, ...saved };
+          App.state.settings.audioQuality = loadedQuality;
+          App.state.settings.audio_quality = loadedQuality;
+        } else {
+          const fallbackQ = (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
+          App.state.settings.audioQuality = fallbackQ;
+          App.state.settings.audio_quality = fallbackQ;
         }
 
         // Apply to UI fields
@@ -3848,7 +3863,7 @@
         if (autoSkip && s.autoSkipDupes !== undefined) autoSkip.checked = !!s.autoSkipDupes;
 
         // Sync quality cards with loaded audioQuality (defaults to '192' Recommended)
-        const q = s.audioQuality || '192';
+        const q = s.audioQuality || s.audio_quality || '192';
         const cards = document.querySelectorAll('.settings-quality-card');
         cards.forEach(card => {
           const cardQ = card.getAttribute('data-quality');
@@ -3938,6 +3953,7 @@
         const embedArt = document.getElementById('toggleEmbedArtwork');
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
 
+        const currentQ = App.state.settings.audioQuality || App.state.settings.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         App.state.settings = {
           destinationFolder: folderInput ? folderInput.value : App.state.settings.destinationFolder,
           concurrency: slider ? parseInt(slider.value, 10) : App.state.settings.concurrency,
@@ -3945,11 +3961,13 @@
           embedLyrics: embedLyrics ? embedLyrics.checked : true,
           embedArtwork: embedArt ? embedArt.checked : true,
           autoSkipDupes: autoSkip ? autoSkip.checked : true,
-          audioQuality: App.state.settings.audioQuality || '192'
+          audioQuality: currentQ,
+          audio_quality: currentQ
         };
 
         try {
           localStorage.setItem('beatvault_app_settings', JSON.stringify(App.state.settings));
+          localStorage.setItem('beatvault_audio_quality', currentQ);
         } catch (e) {}
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings) {
@@ -4203,7 +4221,12 @@
             cover.classList.add('object-cover');
           }
         }
-        if (format) format.textContent = (track.quality || 'FLAC 24b').slice(0, 10);
+        if (format) {
+          const currentQuality = (App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function')
+            ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, App.state.settings.audioQuality || App.state.settings.audio_quality)
+            : (track.quality || '192kbps MP3');
+          format.textContent = (this.playbackContext === 'inspector' ? currentQuality : (track.quality || 'FLAC 24b')).slice(0, 10);
+        }
 
         // Update Now Playing Modal left pane - never logo when a song is playing!
         const npTitle = document.getElementById('nowPlayingTitle');
@@ -5360,6 +5383,9 @@
         if (!api.download_track && api.start_download) api.download_track = (t, f) => api.start_download([t], f);
         if (!api.open_download_folder && api.open_folder) api.open_download_folder = api.open_folder.bind(api);
         if (!api.get_downloads) api.get_downloads = api.get_status ? api.get_status.bind(api) : async () => ({ success: true, downloads: (window.App && window.App.state) ? window.App.state.downloads : [] });
+        if (window.App && window.App.settings && typeof window.App.settings.load === 'function') {
+          window.App.settings.load();
+        }
       }
     });
 
