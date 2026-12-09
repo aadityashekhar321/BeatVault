@@ -794,11 +794,17 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("openContextMenu", self.mobile_html, "Track card swipe must link to context actions")
 
     def test_pause_resume_buttons_and_api(self):
-        """9. Verify download pause and resume buttons dispatch API calls and update UI state."""
+        """9. Verify download pause, resume, cancel buttons dispatch API calls and update UI state cleanly."""
         self.assertIn("btnPauseAll", self.gui_html)
         self.assertIn("btnResumeAll", self.gui_html)
+        self.assertIn("btnCancelAll", self.gui_html)
         self.assertIn("pause_download", self.gui_html)
         self.assertIn("resume_download", self.gui_html)
+        self.assertIn("cancel_download", self.gui_html)
+        self.assertIn("cancel_track", self.gui_html)
+        self.assertIn("applyFolderToUI", self.gui_html)
+        self.assertIn("isInvalidFolderPath", self.gui_html)
+        self.assertNotIn("return 'Downloads/BeatVault'", self.gui_html, "Mock must not return relative Downloads/BeatVault path")
 
     def test_settings_quality_synchronization_with_inspector(self):
         """Verify that audio quality settings seamlessly synchronize with Inspector in both GUI and Mobile."""

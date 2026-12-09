@@ -224,6 +224,24 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         if self.api.current_worker:
             self.api.current_worker.cancel()
 
+    def test_relative_folder_heals_to_absolute_default(self):
+        res = self.api.start_download(
+            tracks=[{"title": "Track", "artist": "Artist"}],
+            destination_folder="Downloads/BeatVault"
+        )
+        self.assertTrue(res["success"])
+        self.assertTrue(os.path.isabs(res["destination_folder"]))
+        self.assertEqual(res["destination_folder"], self.api.get_default_folder())
+        if self.api.current_worker:
+            self.api.current_worker.cancel()
+
+    def test_cancel_track_forwards_to_worker(self):
+        mock_worker = MagicMock()
+        self.api.current_worker = mock_worker
+        res = self.api.cancel_track(track_id="t1", title="Song", artist="Artist")
+        self.assertTrue(res["success"])
+        mock_worker.cancel_track.assert_called_once_with(track_id="t1", title="Song", artist="Artist")
+
 
 if __name__ == "__main__":
     unittest.main()

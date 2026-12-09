@@ -241,6 +241,37 @@ class TestDestinationFilenameTemplates(unittest.TestCase):
         self.assertEqual(name, base_name)
         self.assertEqual(path, base_path)
 
+    def test_multi_artist_and_short_title_boundary_scanning(self):
+        # Multi-artist collaboration match
+        file1 = os.path.join(self.test_dir, "Kesariya - Pritam.mp3")
+        with open(file1, "wb") as f:
+            f.write(b"data")
+        # Short title false-positive guard: "Tu" must not match "Tum Hi Ho"
+        file2 = os.path.join(self.test_dir, "Tum Hi Ho - Arijit Singh.mp3")
+        with open(file2, "wb") as f:
+            f.write(b"data")
+        # Non-MP3 audio format (.flac) must also be scanned
+        file3 = os.path.join(self.test_dir, "Starboy - The Weeknd.flac")
+        with open(file3, "wb") as f:
+            f.write(b"data")
+
+        # Auto-refresh should pick up newly added files without manual refresh_cache()
+        dup1 = self.detector.check_duplicate("Kesariya", "Pritam, Arijit Singh, Amitabh Bhattacharya")
+        self.assertIsNotNone(dup1)
+
+        dup2 = self.detector.check_duplicate("Tu", "Arijit Singh")
+        self.assertIsNone(dup2)
+
+        dup3 = self.detector.check_duplicate("Starboy", "The Weeknd")
+        self.assertIsNotNone(dup3)
+        self.assertEqual(dup3["existing_file_name"], "Starboy - The Weeknd.flac")
+
+    def test_gui_template_aliases(self):
+        _, name_title = self.detector.get_destination_filename("Riha", "Anuv Jain", template="title")
+        self.assertEqual(name_title, "Riha.mp3")
+        _, name_track = self.detector.get_destination_filename("Riha", "Anuv Jain", track_index=3, template="track_title")
+        self.assertEqual(name_track, "03. Riha - Anuv Jain.mp3")
+
 
 if __name__ == "__main__":
     unittest.main()

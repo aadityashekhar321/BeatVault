@@ -291,6 +291,49 @@ class TestSmartDurationMatcher(unittest.TestCase):
         res = self.worker._smart_find_source(track)
         self.assertEqual(res, "https://youtube.com/watch?v=cand_best")
 
+    def test_wait_if_paused_blocks_until_resumed_or_cancelled(self):
+        track = {"id": "p1", "title": "Paused Track", "artist": "Artist", "progress": 42}
+        events = []
+        worker = DownloadWorker([track], destination_folder=self.test_dir, on_progress=lambda p: events.append(p["status"]))
+
+        worker.pause()
+        resumed_result = []
+
+        def run_wait():
+            resumed_result.append(worker._wait_if_paused(track))
+
+        t = threading.Thread(target=run_wait, daemon=True)
+        t.start()
+        time.sleep(0.15)
+        self.assertEqual(len(resumed_result), 0)
+        self.assertEqual(track["status"], "paused")
+
+        worker.resume()
+        t.join(timeout=2)
+        self.assertEqual(resumed_result, [True])
+        self.assertIn("paused", events)
+
+    def test_cancel_while_paused_unblocks_and_returns_false(self):
+        track = {"id": "c1", "title": "Cancelled Track", "artist": "Artist", "progress": 30}
+        worker = DownloadWorker([track], destination_folder=self.test_dir)
+        worker.pause()
+
+        results = []
+        t = threading.Thread(target=lambda: results.append(worker._wait_if_paused(track)), daemon=True)
+        t.start()
+        time.sleep(0.1)
+        worker.cancel()
+        t.join(timeout=2)
+        self.assertEqual(results, [False])
+
+    def test_per_track_cancel_only_cancels_target_track(self):
+        t1 = {"id": "k1", "title": "Track One", "artist": "Artist A", "index": 1}
+        t2 = {"id": "k2", "title": "Track Two", "artist": "Artist B", "index": 2}
+        worker = DownloadWorker([t1, t2], destination_folder=self.test_dir)
+        worker.cancel_track(track_id="k1")
+        self.assertTrue(worker._is_cancelled(t1))
+        self.assertFalse(worker._is_cancelled(t2))
+
 
 if __name__ == "__main__":
     unittest.main()

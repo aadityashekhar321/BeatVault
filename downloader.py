@@ -61,9 +61,10 @@ class DownloadWorker:
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
         self._pause_event.set()
+        self._cancelled_track_keys = set()
 
         # Thread synchronization locks
-        self._stats_lock = threading.Lock()
+        self._stats_lock = threading.RLock()
         self._detector_lock = threading.Lock()
         self._duplicate_prompt_lock = threading.Lock()
         
@@ -77,6 +78,7 @@ class DownloadWorker:
             "completed": 0,
             "skipped": 0,
             "failed": 0,
+            "cancelled": 0,
             "duplicates": 0,
             "is_active": False,
             "is_paused": False,
@@ -84,25 +86,109 @@ class DownloadWorker:
             "active_tracks": []
         }
 
+    @staticmethod
+    def _get_track_key(track: Dict[str, Any]) -> str:
+        """Returns a stable identifier key for per-track cancellation matching."""
+        if track.get("id"):
+            return f"id:{track['id']}"
+        title = str(track.get("title", "")).strip().lower()
+        artist = str(track.get("artist", "")).strip().lower()
+        return f"ta:{title}|{artist}"
+
+    def _is_cancelled(self, track: Optional[Dict[str, Any]] = None) -> bool:
+        """Returns True if the entire queue or the specific track has been cancelled."""
+        if self._stop_event.is_set():
+            return True
+        if track is not None:
+            key = self._get_track_key(track)
+            title_key = f"title:{str(track.get('title', '')).strip().lower()}"
+            with self._stats_lock:
+                if key in self._cancelled_track_keys or title_key in self._cancelled_track_keys:
+                    return True
+        return False
+
+    def _wait_if_paused(self, track: Optional[Dict[str, Any]] = None) -> bool:
+        """
+        Blocks cleanly while the worker is paused.
+        Returns False immediately if the worker or track is cancelled while paused.
+        """
+        if self._is_cancelled(track):
+            return False
+        if not self._pause_event.is_set():
+            prev_status = track.get("status", "downloading") if track is not None else "downloading"
+            prev_msg = track.get("status_message", "") if track is not None else ""
+            if track is not None:
+                track["status"] = "paused"
+                track["status_message"] = "Paused by user"
+                self._emit_progress(track, track.get("progress", 0), "", "Paused")
+            while not self._pause_event.is_set():
+                if self._is_cancelled(track):
+                    return False
+                self._pause_event.wait(timeout=0.2)
+            if self._is_cancelled(track):
+                return False
+            if track is not None:
+                track["status"] = "downloading" if prev_status == "paused" else prev_status
+                track["status_message"] = prev_msg if prev_msg and prev_msg != "Paused by user" else "Resuming download..."
+                self._emit_progress(track, track.get("progress", 0), "", "")
+        return not self._is_cancelled(track)
+
     def cancel(self):
-        """Signals the worker to stop processing remaining tracks."""
+        """Signals the worker to stop processing all active and remaining tracks."""
         self._stop_event.set()
         self._pause_event.set()
         self._duplicate_response_event.set()
         with self._stats_lock:
             self.stats["is_cancelled"] = True
+            self.stats["is_paused"] = False
+            for t in list(self.stats.get("active_tracks", [])):
+                t["status"] = "cancelled"
+                t["status_message"] = "Cancelled by user"
+
+    def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> bool:
+        """Signals cancellation for a single track without stopping other queued tracks."""
+        matched = False
+        with self._stats_lock:
+            if track_id:
+                self._cancelled_track_keys.add(f"id:{track_id}")
+                matched = True
+            if title:
+                t_norm = str(title).strip().lower()
+                a_norm = str(artist or "").strip().lower()
+                self._cancelled_track_keys.add(f"ta:{t_norm}|{a_norm}")
+                self._cancelled_track_keys.add(f"title:{t_norm}")
+                matched = True
+            for t in list(self.stats.get("active_tracks", [])):
+                if (track_id and t.get("id") == track_id) or (title and str(t.get("title", "")).strip().lower() == str(title).strip().lower()):
+                    t["status"] = "cancelled"
+                    t["status_message"] = "Cancelled by user"
+                    matched = True
+        self._duplicate_response_event.set()
+        return matched
 
     def pause(self):
-        """Pauses downloading."""
+        """Pauses downloading (blocks both queued and active downloads cleanly)."""
         self._pause_event.clear()
         with self._stats_lock:
             self.stats["is_paused"] = True
+            active_snapshot = list(self.stats.get("active_tracks", []))
+        for track in active_snapshot:
+            if track.get("status") not in ("completed", "failed", "cancelled", "skipped"):
+                track["status"] = "paused"
+                track["status_message"] = "Paused by user"
+                self._emit_progress(track, track.get("progress", 0), "", "Paused")
 
     def resume(self):
         """Resumes downloading."""
-        self._pause_event.set()
         with self._stats_lock:
             self.stats["is_paused"] = False
+            active_snapshot = list(self.stats.get("active_tracks", []))
+        for track in active_snapshot:
+            if track.get("status") == "paused":
+                track["status"] = "downloading"
+                track["status_message"] = "Resuming download..."
+                self._emit_progress(track, track.get("progress", 0), "", "")
+        self._pause_event.set()
 
     def provide_duplicate_decision(self, decision: str, apply_to_all: bool = False):
         """
@@ -139,13 +225,13 @@ class DownloadWorker:
 
     def _process_single_track(self, track: Dict[str, Any]):
         """Processes a single track through duplicate check, download, conversion, and metadata."""
-        if self._stop_event.is_set():
+        if not self._wait_if_paused(track):
             track["status"] = "cancelled"
-            track["status_message"] = "Cancelled"
-            return
-
-        self._pause_event.wait()
-        if self._stop_event.is_set():
+            track["status_message"] = "Cancelled by user"
+            track.pop("destination_file", None)
+            with self._stats_lock:
+                self.stats["cancelled"] += 1
+            self._emit_track_complete(track)
             return
 
         track_title = track.get("title", "Unknown Title")
@@ -178,7 +264,15 @@ class DownloadWorker:
             else:
                 # Synchronize duplicate prompt so only 1 modal prompts user at a time
                 with self._duplicate_prompt_lock:
-                    if self._stop_event.is_set():
+                    if self._is_cancelled(track):
+                        track["status"] = "cancelled"
+                        track["status_message"] = "Cancelled by user"
+                        track.pop("destination_file", None)
+                        with self._stats_lock:
+                            if track in self.stats["active_tracks"]:
+                                self.stats["active_tracks"].remove(track)
+                            self.stats["cancelled"] += 1
+                        self._emit_track_complete(track)
                         return
                     if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
                         decision = self._remembered_duplicate_decision
@@ -191,7 +285,15 @@ class DownloadWorker:
                             self.on_duplicate_detected(track, dup_info)
 
                         self._duplicate_response_event.wait()
-                        if self._stop_event.is_set():
+                        if self._is_cancelled(track):
+                            track["status"] = "cancelled"
+                            track["status_message"] = "Cancelled by user"
+                            track.pop("destination_file", None)
+                            with self._stats_lock:
+                                if track in self.stats["active_tracks"]:
+                                    self.stats["active_tracks"].remove(track)
+                                self.stats["cancelled"] += 1
+                            self._emit_track_complete(track)
                             return
                         decision = self._duplicate_decision
 
@@ -199,7 +301,8 @@ class DownloadWorker:
 
             if decision == "skip":
                 track["status"] = "skipped"
-                track["status_message"] = "Skipped (Duplicate already exists)"
+                track["status_message"] = f"Skipped (Already exists: {dup_info.get('existing_file_name', '')})"
+                track["destination_file"] = dup_info.get("existing_file_path", "")
                 with self._stats_lock:
                     self.stats["skipped"] += 1
                     if track in self.stats["active_tracks"]:
@@ -213,12 +316,24 @@ class DownloadWorker:
             else:
                 track["status"] = "skipped"
                 track["status_message"] = "Skipped"
+                track["destination_file"] = dup_info.get("existing_file_path", "")
                 with self._stats_lock:
                     self.stats["skipped"] += 1
                     if track in self.stats["active_tracks"]:
                         self.stats["active_tracks"].remove(track)
                 self._emit_track_complete(track)
                 return
+
+        if not self._wait_if_paused(track):
+            track["status"] = "cancelled"
+            track["status_message"] = "Cancelled by user"
+            track.pop("destination_file", None)
+            with self._stats_lock:
+                if track in self.stats["active_tracks"]:
+                    self.stats["active_tracks"].remove(track)
+                self.stats["cancelled"] += 1
+            self._emit_track_complete(track)
+            return
 
         # Step 2: Determine Safe Output Path (Song Name first)
         with self._detector_lock:
@@ -246,7 +361,12 @@ class DownloadWorker:
             if track in self.stats["active_tracks"]:
                 self.stats["active_tracks"].remove(track)
 
-            if success:
+            if self._is_cancelled(track) and not success:
+                track["status"] = "cancelled"
+                track["status_message"] = "Cancelled by user"
+                track.pop("destination_file", None)
+                self.stats["cancelled"] += 1
+            elif success:
                 track["status"] = "completed"
                 track["status_message"] = "Saved to folder"
                 track["progress"] = 100
@@ -254,6 +374,7 @@ class DownloadWorker:
             else:
                 track["status"] = "failed"
                 track["status_message"] = track.get("error_message", "Download failed")
+                track.pop("destination_file", None)
                 self.stats["failed"] += 1
 
         with self._detector_lock:
@@ -370,14 +491,22 @@ class DownloadWorker:
         artist = track.get("artist", "")
         target_duration = (track.get("duration_ms", 0) or 0) / 1000.0
 
+        if not self._wait_if_paused(track):
+            track["error_message"] = "Download cancelled by user"
+            return False
+
         # Smart source query
         query = self._smart_find_source(track)
+
+        if not self._wait_if_paused(track):
+            track["error_message"] = "Download cancelled by user"
+            return False
 
         temp_dir = tempfile.mkdtemp(prefix="spot_dl_")
         temp_out_tmpl = os.path.join(temp_dir, "temp_audio.%(ext)s")
 
         def ytdl_progress_hook(d):
-            if self._stop_event.is_set():
+            if not self._wait_if_paused(track):
                 raise Exception("Download cancelled by user")
 
             status = d.get("status")
@@ -400,15 +529,25 @@ class DownloadWorker:
                 track["status_message"] = "Converting audio to MP3..."
                 self._emit_progress(track, 85.0)
 
+        def ytdl_postprocessor_hook(d):
+            if self._is_cancelled(track):
+                raise Exception("Download cancelled by user")
+
+        raw_quality = str(self.audio_quality or "192").strip().lower()
+        mp3_quality = "320" if raw_quality in ("flac", "320", "lossless") else (raw_quality if raw_quality.isdigit() else "192")
+
         ydl_opts = {
             "format": "bestaudio/best",
             "outtmpl": temp_out_tmpl,
+            "continuedl": True,
+            "socket_timeout": 15,
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3",
-                "preferredquality": self.audio_quality,
+                "preferredquality": mp3_quality,
             }],
             "progress_hooks": [ytdl_progress_hook],
+            "postprocessor_hooks": [ytdl_postprocessor_hook],
             "quiet": True,
             "no_warnings": True,
             "extract_flat": False,
@@ -419,6 +558,9 @@ class DownloadWorker:
             yt_thumbnail = None
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(query, download=True)
+                if self._is_cancelled(track):
+                    track["error_message"] = "Download cancelled by user"
+                    return False
                 if not info:
                     track["error_message"] = "No authorized audio source found"
                     return False
@@ -426,6 +568,10 @@ class DownloadWorker:
                 yt_thumbnail = entry.get("thumbnail")
                 if not yt_thumbnail and entry.get("thumbnails"):
                     yt_thumbnail = entry["thumbnails"][-1].get("url")
+
+            if not self._wait_if_paused(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
 
             # Locate the generated mp3 file in temp_dir
             generated_mp3 = None
@@ -444,6 +590,13 @@ class DownloadWorker:
             self._emit_progress(track, 92.0)
             self._embed_id3_tags(generated_mp3, track, yt_thumbnail=yt_thumbnail)
 
+            if self._is_cancelled(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
+
+            # Ensure parent destination directory exists
+            os.makedirs(os.path.dirname(os.path.abspath(final_output_path)), exist_ok=True)
+
             # Move to final destination
             if os.path.exists(final_output_path):
                 try:
@@ -453,8 +606,12 @@ class DownloadWorker:
 
             shutil.move(generated_mp3, final_output_path)
 
+            if not os.path.exists(final_output_path) or os.path.getsize(final_output_path) <= 0:
+                track["error_message"] = "Failed to verify saved file at destination"
+                return False
+
             # Embed Lyrics & save .lrc file if enabled
-            if self.embed_lyrics:
+            if self.embed_lyrics and not self._is_cancelled(track):
                 track["status"] = "converting"
                 track["status_message"] = "Fetching & embedding lyrics..."
                 self._emit_progress(track, 96.0)
@@ -472,8 +629,12 @@ class DownloadWorker:
             return True
 
         except Exception as e:
-            logger.error(f"Error downloading track {title}: {e}")
-            track["error_message"] = str(e)
+            if self._is_cancelled(track):
+                logger.info(f"Download cancelled cleanly for '{title}'")
+                track["error_message"] = "Download cancelled by user"
+            else:
+                logger.error(f"Error downloading track {title}: {e}")
+                track["error_message"] = str(e)
             return False
 
         finally:

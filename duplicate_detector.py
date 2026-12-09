@@ -7,11 +7,14 @@ import mutagen
 from mutagen.easyid3 import EasyID3
 from mutagen.mp3 import MP3
 
+SUPPORTED_AUDIO_EXTENSIONS = (".mp3", ".flac", ".m4a", ".opus", ".ogg", ".wav")
+
+
 class DuplicateDetector:
     def __init__(self, target_directory: str):
         self.target_directory = target_directory
         self._cache = {}
-        self._cached_dir_mtime = 0
+        self._cached_dir_mtime = None
         self.refresh_cache()
 
     @staticmethod
@@ -38,20 +41,44 @@ class DuplicateDetector:
         return text
 
     @staticmethod
+    def _contains_phrase(phrase: str, haystack: str) -> bool:
+        """Checks if phrase appears in haystack, using word boundaries for short phrases."""
+        if not phrase or not haystack:
+            return False
+        if len(phrase) < 5:
+            return bool(re.search(rf"(?:^|\s){re.escape(phrase)}(?:$|\s)", haystack))
+        return phrase in haystack
+
+    @staticmethod
+    def _split_artists(artist: str) -> List[str]:
+        """Splits multi-artist credits into individual normalized artist names."""
+        if not artist:
+            return []
+        parts = re.split(r"\s*(?:,|&|/|feat\.?|ft\.?|x)\s*", str(artist), flags=re.IGNORECASE)
+        normalized = []
+        for p in parts:
+            n = DuplicateDetector.normalize_text(p)
+            if n and n not in normalized:
+                normalized.append(n)
+        return normalized
+
+    @staticmethod
     def similarity_ratio(a: str, b: str) -> float:
         """Returns SequenceMatcher ratio between two normalized strings."""
         return SequenceMatcher(None, a, b).ratio()
 
     def refresh_cache(self):
-        """Scans the target directory and caches existing mp3 metadata."""
-        if not os.path.exists(self.target_directory):
+        """Scans the target directory and caches existing audio file metadata."""
+        if not self.target_directory or not os.path.exists(self.target_directory):
             self._cache = {}
+            self._cached_dir_mtime = None
             return
 
         current_files = {}
         try:
+            self._cached_dir_mtime = os.stat(self.target_directory).st_mtime
             for entry in os.scandir(self.target_directory):
-                if entry.is_file() and entry.name.lower().endswith(".mp3"):
+                if entry.is_file() and entry.name.lower().endswith(SUPPORTED_AUDIO_EXTENSIONS):
                     stat = entry.stat()
                     file_info = {
                         "path": entry.path,
@@ -64,11 +91,15 @@ class DuplicateDetector:
                         "normalized_name": self.normalize_text(os.path.splitext(entry.name)[0])
                     }
 
-                    # Read ID3 tags if available
+                    # Read embedded tags if available
                     try:
-                        audio = EasyID3(entry.path)
-                        file_info["id3_title"] = audio.get("title", [""])[0]
-                        file_info["id3_artist"] = audio.get("artist", [""])[0]
+                        if entry.name.lower().endswith(".mp3"):
+                            audio = EasyID3(entry.path)
+                        else:
+                            audio = mutagen.File(entry.path, easy=True)
+                        if audio:
+                            file_info["id3_title"] = audio.get("title", [""])[0]
+                            file_info["id3_artist"] = audio.get("artist", [""])[0]
                     except Exception:
                         pass
 
@@ -93,24 +124,41 @@ class DuplicateDetector:
         Checks if a song with the given title and artist already exists in the target directory.
         Returns details of the duplicate if found, or None.
         """
-        # Always do a quick check if new files have been added to the folder
-        if not self._cache:
-            self.refresh_cache()
+        if not self.target_directory or not os.path.exists(self.target_directory):
+            return None
+
+        # Refresh automatically if directory contents changed since last scan
+        try:
+            dir_mtime = os.stat(self.target_directory).st_mtime
+            if not self._cache or self._cached_dir_mtime != dir_mtime:
+                self.refresh_cache()
+        except Exception:
+            if not self._cache:
+                self.refresh_cache()
 
         norm_title = self.normalize_text(title)
         norm_artist = self.normalize_text(artist)
+        artist_tokens = self._split_artists(artist)
+        primary_artist = artist_tokens[0] if artist_tokens else norm_artist
 
         best_match = None
         highest_score = 0.0
 
         for path, info in self._cache.items():
-            # 1. Exact or near-exact ID3 Tag match
+            # 1. Exact or near-exact ID3 / Tag match
             if info["id3_title"]:
                 norm_id3_title = self.normalize_text(info["id3_title"])
                 norm_id3_artist = self.normalize_text(info["id3_artist"])
+                id3_artist_tokens = self._split_artists(info["id3_artist"])
 
                 title_ratio = self.similarity_ratio(norm_title, norm_id3_title)
                 artist_ratio = self.similarity_ratio(norm_artist, norm_id3_artist) if norm_artist and norm_id3_artist else 1.0
+                if artist_ratio < 0.75 and artist_tokens and id3_artist_tokens:
+                    artist_ratio = max(
+                        self.similarity_ratio(a1, a2)
+                        for a1 in artist_tokens
+                        for a2 in id3_artist_tokens
+                    )
 
                 if title_ratio >= 0.88 and artist_ratio >= 0.75:
                     return {
@@ -126,10 +174,29 @@ class DuplicateDetector:
 
             # 2. Filename match
             norm_filename = info["normalized_name"]
-            
-            # Check if both artist and title are contained in the filename
-            both_contained = (norm_title in norm_filename) and (not norm_artist or norm_artist in norm_filename)
-            if both_contained:
+
+            # Exact stem match for short titles (<= 6 chars) saved under title_only template
+            if norm_title and len(norm_title) <= 6 and norm_filename == norm_title:
+                return {
+                    "is_duplicate": True,
+                    "match_type": "filename_exact",
+                    "match_confidence": 0.96,
+                    "existing_file_path": path,
+                    "existing_file_name": info["name"],
+                    "existing_file_size": info["size_formatted"],
+                    "existing_file_bytes": info["size"],
+                    "reason": f"Filename '{info['name']}' matches song title"
+                }
+
+            # Check if both title and artist (full or primary collaborating artist) are contained in filename
+            title_matched = self._contains_phrase(norm_title, norm_filename)
+            artist_matched = (
+                not norm_artist
+                or self._contains_phrase(norm_artist, norm_filename)
+                or (primary_artist and self._contains_phrase(primary_artist, norm_filename))
+                or any(self._contains_phrase(a, norm_filename) for a in artist_tokens)
+            )
+            if title_matched and artist_matched:
                 return {
                     "is_duplicate": True,
                     "match_type": "filename_exact",
@@ -144,13 +211,17 @@ class DuplicateDetector:
             # 3. Fuzzy filename match
             target_combo_1 = f"{norm_artist} {norm_title}".strip()
             target_combo_2 = f"{norm_title} {norm_artist}".strip()
+            target_combo_primary_1 = f"{primary_artist} {norm_title}".strip() if primary_artist else target_combo_1
+            target_combo_primary_2 = f"{norm_title} {primary_artist}".strip() if primary_artist else target_combo_2
             target_combo_3 = norm_title
 
             score1 = self.similarity_ratio(target_combo_1, norm_filename)
             score2 = self.similarity_ratio(target_combo_2, norm_filename)
+            score_p1 = self.similarity_ratio(target_combo_primary_1, norm_filename)
+            score_p2 = self.similarity_ratio(target_combo_primary_2, norm_filename)
             score3 = self.similarity_ratio(target_combo_3, norm_filename) if len(norm_title) > 6 else 0.0
 
-            max_score = max(score1, score2, score3)
+            max_score = max(score1, score2, score_p1, score_p2, score3)
             if max_score > highest_score and max_score >= 0.83:
                 highest_score = max_score
                 best_match = {
@@ -178,8 +249,8 @@ class DuplicateDetector:
         Determines the output filename based on user-selected naming template:
         - 'title_artist': 'Song - Artist.mp3' (Default)
         - 'artist_title': 'Artist - Song.mp3'
-        - 'track_title_artist': '01. Song - Artist.mp3'
-        - 'title_only': 'Song.mp3'
+        - 'track_title_artist' / 'track_title': '01. Song - Artist.mp3'
+        - 'title_only' / 'title': 'Song.mp3'
         If allow_copy is True and the file already exists, appends (1), (2), etc.
         Guarantees existing files are never overwritten without explicit permission.
         Returns (full_path, basename).
@@ -189,13 +260,13 @@ class DuplicateDetector:
 
         if template == "artist_title" and clean_artist:
             base_name = f"{clean_artist} - {clean_title}"
-        elif template == "track_title_artist":
+        elif template in ("track_title_artist", "track_title"):
             prefix = f"{int(track_index):02d}. " if track_index else ""
             if clean_artist:
                 base_name = f"{prefix}{clean_title} - {clean_artist}"
             else:
                 base_name = f"{prefix}{clean_title}"
-        elif template == "title_only":
+        elif template in ("title_only", "title"):
             base_name = clean_title
         else:  # default 'title_artist'
             if clean_artist:

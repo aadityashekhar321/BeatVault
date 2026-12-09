@@ -37,6 +37,25 @@ class AppAPI:
         os.makedirs(config_dir, exist_ok=True)
         return os.path.join(config_dir, "settings.json")
 
+    def _resolve_safe_folder(self, folder_path: Optional[str]) -> str:
+        """
+        Ensures the download folder is an absolute, writable path.
+        Heals relative paths (e.g. 'Downloads/BeatVault') or restricted system paths
+        back to the user's Music/BeatVault Downloads directory.
+        """
+        if not folder_path or not isinstance(folder_path, str):
+            return self.get_default_folder()
+        cleaned = folder_path.strip().strip('"').strip("'")
+        normalized_slash = cleaned.replace("\\", "/")
+        if (
+            not cleaned
+            or "C:/Users/Music" in normalized_slash
+            or normalized_slash in ("/Music/BeatVault", "Downloads/BeatVault", "BeatVault Downloads", "BeatVault/Music")
+            or not os.path.isabs(cleaned)
+        ):
+            return self.get_default_folder()
+        return os.path.normpath(cleaned)
+
     def get_settings(self) -> Dict[str, Any]:
         """Loads persisted user settings, falling back to defaults."""
         default_folder = self.get_default_folder()
@@ -59,10 +78,8 @@ class AppAPI:
             except Exception as e:
                 logger.warning(f"Error reading settings.json: {e}")
 
-        # Ensure folder path is valid and not an unwriteable system path like C:/Users/Music
-        folder = defaults.get("destination_folder") or defaults.get("destinationFolder")
-        if not folder or "C:/Users/Music" in folder or "C:\\Users\\Music" in folder:
-            folder = default_folder
+        # Ensure folder path is absolute and writable
+        folder = self._resolve_safe_folder(defaults.get("destination_folder") or defaults.get("destinationFolder"))
         defaults["destination_folder"] = folder
         defaults["destinationFolder"] = folder
 
@@ -84,9 +101,8 @@ class AppAPI:
             settings["audio_quality"] = quality
             settings["audioQuality"] = quality
 
-            folder = settings.get("destination_folder") or settings.get("destinationFolder") or current.get("destination_folder") or self.get_default_folder()
-            if not folder or "C:/Users/Music" in folder or "C:\\Users\\Music" in folder:
-                folder = self.get_default_folder()
+            raw_folder = settings.get("destination_folder") or settings.get("destinationFolder") or current.get("destination_folder")
+            folder = self._resolve_safe_folder(raw_folder)
             settings["destination_folder"] = folder
             settings["destinationFolder"] = folder
 
@@ -107,13 +123,24 @@ class AppAPI:
 
     def select_folder(self) -> Optional[str]:
         """Opens native Windows folder selection dialog."""
+        initial_dir = self.get_default_folder()
+        try:
+            saved_dir = self.get_settings().get("settings", {}).get("destination_folder")
+            if saved_dir and os.path.exists(saved_dir):
+                initial_dir = saved_dir
+        except Exception:
+            pass
+
         # Method 1: Using pywebview window dialog
         if self.window:
             try:
                 import webview
-                result = self.window.create_file_dialog(webview.FOLDER_DIALOG)
-                if result and len(result) > 0:
-                    return result[0]
+                folder_dialog_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", getattr(webview, "FOLDER_DIALOG", 20))
+                result = self.window.create_file_dialog(folder_dialog_type, directory=initial_dir)
+                if result:
+                    chosen = result if isinstance(result, str) else (result[0] if len(result) > 0 else None)
+                    if chosen:
+                        return os.path.normpath(chosen)
             except Exception as e:
                 logger.warning(f"pywebview folder dialog error: {e}")
 
@@ -124,10 +151,10 @@ class AppAPI:
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)
-            folder = filedialog.askdirectory(title="Select Download Destination Folder")
+            folder = filedialog.askdirectory(title="Select Download Destination Folder", initialdir=initial_dir)
             root.destroy()
             if folder:
-                return folder
+                return os.path.normpath(folder)
         except Exception as e:
             logger.warning(f"Tkinter folder dialog error: {e}")
 
@@ -135,8 +162,9 @@ class AppAPI:
 
     def open_folder(self, folder_path: str) -> bool:
         """Opens the selected folder in Windows File Explorer."""
-        if folder_path and ("C:/Users/Music" in folder_path or "C:\\Users\\Music" in folder_path):
-            folder_path = self.get_default_folder()
+        if folder_path and os.path.isfile(folder_path):
+            folder_path = os.path.dirname(folder_path)
+        folder_path = self._resolve_safe_folder(folder_path)
         if not folder_path or not os.path.exists(folder_path):
             return False
         try:
@@ -259,9 +287,10 @@ class AppAPI:
         """
         if not isinstance(tracks, list):
             return {"success": False, "error": "Tracks parameter must be a list"}
-        if folder and ("C:/Users/Music" in folder or "C:\\Users\\Music" in folder):
-            folder = self.get_default_folder()
-        if not folder or not isinstance(folder, str) or not os.path.exists(folder):
+        if not folder or not isinstance(folder, str):
+            return {"success": False, "error": "Destination folder does not exist"}
+        folder = self._resolve_safe_folder(folder)
+        if not os.path.exists(folder):
             return {"success": False, "error": "Destination folder does not exist"}
 
         try:
@@ -308,7 +337,11 @@ class AppAPI:
         Starts the download queue worker with configurable concurrency in a background thread.
         """
         if self.current_worker and self.current_worker.stats.get("is_active"):
-            if self.worker_thread and not self.worker_thread.is_alive():
+            if (self.worker_thread and not self.worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
+                self.current_worker.on_progress = None
+                self.current_worker.on_track_complete = None
+                self.current_worker.on_duplicate_detected = None
+                self.current_worker.on_finished = None
                 self.current_worker.stats["is_active"] = False
             else:
                 return {"success": False, "error": "A download session is already active"}
@@ -319,9 +352,8 @@ class AppAPI:
         if not tracks or not isinstance(tracks, list):
             return {"success": False, "error": "No tracks to download"}
 
-        # Heal invalid or unwriteable paths (e.g. legacy C:/Users/Music)
-        if "C:/Users/Music" in destination_folder or "C:\\Users\\Music" in destination_folder:
-            destination_folder = self.get_default_folder()
+        # Heal invalid, relative, or unwriteable paths (e.g. legacy C:/Users/Music or Downloads/BeatVault)
+        destination_folder = self._resolve_safe_folder(destination_folder)
 
         try:
             os.makedirs(destination_folder, exist_ok=True)
@@ -372,7 +404,7 @@ class AppAPI:
         self.worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
         self.worker_thread.start()
 
-        return {"success": True, "message": "Download started"}
+        return {"success": True, "message": "Download started", "destination_folder": destination_folder}
 
     def respond_duplicate(self, *args, **kwargs) -> Dict[str, Any]:
         """
@@ -442,10 +474,23 @@ class AppAPI:
         try:
             if self.current_worker:
                 self.current_worker.cancel()
+                self.current_worker.on_progress = None
+                self.current_worker.on_track_complete = None
+                self.current_worker.on_duplicate_detected = None
                 return {"success": True}
             return {"success": False, "error": "No active download"}
         except Exception as e:
             logger.error(f"Error cancelling download: {e}")
+            return {"success": False, "error": str(e)}
+
+    def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> Dict[str, Any]:
+        try:
+            if self.current_worker:
+                self.current_worker.cancel_track(track_id=track_id, title=title, artist=artist)
+                return {"success": True}
+            return {"success": False, "error": "No active download"}
+        except Exception as e:
+            logger.error(f"Error cancelling track: {e}")
             return {"success": False, "error": str(e)}
 
     def minimize_to_tray(self) -> Dict[str, Any]:

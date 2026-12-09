@@ -805,6 +805,10 @@
               <span class="material-symbols-outlined text-[17px]">play_arrow</span>
               <span>Resume</span>
             </button>
+            <button id="btnCancelAll" type="button" class="flex items-center gap-2 px-4 py-2 rounded-xl bg-error/15 hover:bg-error/25 text-error text-xs font-semibold transition-all border border-error/20">
+              <span class="material-symbols-outlined text-[17px]">cancel</span>
+              <span>Cancel All</span>
+            </button>
             <button id="btnClearDone" type="button" class="flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-all border border-white/5">
               <span class="material-symbols-outlined text-[17px]">cleaning_services</span>
               <span>Clear Done</span>
@@ -2829,9 +2833,10 @@
           });
         }
 
-        // Pause / Resume / Clear buttons
+        // Pause / Resume / Cancel / Clear buttons
         const btnPause = document.getElementById('btnPauseAll');
         const btnResume = document.getElementById('btnResumeAll');
+        const btnCancelAll = document.getElementById('btnCancelAll');
         const btnClear = document.getElementById('btnClearDone');
 
         if (btnPause) {
@@ -2840,6 +2845,10 @@
 
         if (btnResume) {
           btnResume.addEventListener('click', () => this.resumeAll());
+        }
+
+        if (btnCancelAll) {
+          btnCancelAll.addEventListener('click', () => this.cancelAll());
         }
 
         if (btnClear) {
@@ -2853,29 +2862,71 @@
       },
 
       async pauseAll() {
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.pause_download) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.pause_download && !window.__beatvaultMockPywebview) {
           try {
-            await window.pywebview.api.pause_download();
+            const res = await window.pywebview.api.pause_download();
+            if (res && res.success === false) {
+              App.ui.showToast(res.error || 'No active download to pause', 'info');
+              return;
+            }
           } catch (e) {
             console.warn('pause_download error:', e);
           }
         }
         App.state.isPaused = true;
-        App.ui.showToast('Download queue paused', 'info');
+        App.state.activeTasks.forEach(t => {
+          if (t.status !== 'completed' && t.status !== 'failed' && t.status !== 'cancelled') {
+            t.status = 'paused';
+            t.status_message = 'Paused by user';
+          }
+        });
+        this.renderActiveTasks();
         this.updateTelemetry();
+        App.ui.showToast('Download queue paused', 'info');
       },
 
       async resumeAll() {
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.resume_download) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.resume_download && !window.__beatvaultMockPywebview) {
           try {
-            await window.pywebview.api.resume_download();
+            const res = await window.pywebview.api.resume_download();
+            if (res && res.success === false) {
+              App.ui.showToast(res.error || 'No active download to resume', 'info');
+              return;
+            }
           } catch (e) {
             console.warn('resume_download error:', e);
           }
         }
         App.state.isPaused = false;
-        App.ui.showToast('Download queue resumed', 'info');
+        App.state.activeTasks.forEach(t => {
+          if (t.status === 'paused') {
+            t.status = 'downloading';
+            t.status_message = 'Resuming download...';
+          }
+        });
+        this.renderActiveTasks();
         this.updateTelemetry();
+        App.ui.showToast('Download queue resumed', 'info');
+      },
+
+      async cancelAll() {
+        if (this.activeInterval) {
+          clearInterval(this.activeInterval);
+          this.activeInterval = null;
+        }
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.cancel_download && !window.__beatvaultMockPywebview) {
+          try {
+            await window.pywebview.api.cancel_download();
+          } catch (e) {
+            console.error('cancelAll error:', e);
+          }
+        }
+        App.state.activeTasks = [];
+        App.state.isDownloading = false;
+        App.state.isPaused = false;
+        this.renderActiveTasks();
+        this.updateTelemetry();
+        App.ui.showToast('All active downloads cancelled', 'info');
       },
 
       clearDone() {
@@ -2885,6 +2936,22 @@
         App.ui.showToast('Cleared completed download history', 'info');
       },
 
+      async _resolveDestinationFolder() {
+        const folderInput = document.getElementById('settingDestinationFolder');
+        let folder = (App.state.settings && (App.state.settings.destinationFolder || App.state.settings.destination_folder)) || (folderInput ? folderInput.value.trim() : '') || '';
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_default_folder && !window.__beatvaultMockPywebview) {
+          if (!folder || folder.includes('Downloads/BeatVault') || folder === 'BeatVault Downloads' || folder.includes('C:/Users/Music') || folder.includes('C:\\Users\\Music')) {
+            try {
+              folder = await window.pywebview.api.get_default_folder();
+              if (App.settings && App.settings.applyFolderToUI) {
+                App.settings.applyFolderToUI(folder);
+              }
+            } catch (e) {}
+          }
+        }
+        return folder;
+      },
+
       async startBatchDownload() {
         const selected = App.state.loadedTracks.filter(t => t.selected !== false);
         if (selected.length === 0) {
@@ -2892,7 +2959,7 @@
           return;
         }
 
-        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+        const folder = await this._resolveDestinationFolder();
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
         const template = App.state.settings.filenameTemplate || 'title_artist';
@@ -2917,7 +2984,7 @@
         App.nav.goTo('queue');
         App.ui.showToast(`Started queue for ${selected.length} tracks`, 'success');
 
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download && !window.__beatvaultMockPywebview) {
           try {
             const res = await window.pywebview.api.start_download(
               selected,
@@ -2929,6 +2996,9 @@
               true,
               concurrency
             );
+            if (res && res.destination_folder && App.settings && App.settings.applyFolderToUI) {
+              App.settings.applyFolderToUI(res.destination_folder);
+            }
             if (res && res.success === false) {
               const errMsg = res.error || 'Failed to start download';
               App.ui.showToast(errMsg, 'error');
@@ -2964,7 +3034,7 @@
         if (!targetTrack) return;
         const isolatedList = [{ ...targetTrack, selected: true }];
 
-        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+        const folder = await this._resolveDestinationFolder();
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
         const template = App.state.settings.filenameTemplate || 'title_artist';
@@ -2995,7 +3065,7 @@
         App.nav.goTo('queue');
         App.ui.showToast(`Starting download for "${targetTrack.title}"`, 'success');
 
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download && !window.__beatvaultMockPywebview) {
           try {
             const res = await window.pywebview.api.start_download(
               isolatedList,
@@ -3007,6 +3077,9 @@
               true,
               concurrency
             );
+            if (res && res.destination_folder && App.settings && App.settings.applyFolderToUI) {
+              App.settings.applyFolderToUI(res.destination_folder);
+            }
             if (res && res.success === false) {
               const errMsg = res.error || 'Failed to start download';
               App.ui.showToast(errMsg, 'error');
@@ -3061,6 +3134,8 @@
           let statusHtml = '';
           if (t.status === 'failed') {
             statusHtml = `<span class="text-error font-bold tabular-nums flex items-center gap-1.5"><span class="material-symbols-outlined text-[15px]">error</span>${t.status_message || 'Download Failed'}</span>`;
+          } else if (t.status === 'paused' || (App.state.isPaused && t.status !== 'converting')) {
+            statusHtml = `<span class="text-amber-400 font-bold tabular-nums flex items-center gap-1.5"><span class="material-symbols-outlined text-[15px]">pause_circle</span>Paused (${pct}%)</span>`;
           } else if (t.status === 'converting' || (t.status_message && t.status_message.toLowerCase().includes('converting'))) {
             statusHtml = `<span class="text-secondary font-bold tabular-nums flex items-center gap-1.5 animate-pulse"><span class="material-symbols-outlined text-[15px]">sync</span>${t.status_message || 'Converting to MP3...'}</span>`;
           } else if (t.status_message && !t.status_message.startsWith('Downloading')) {
@@ -3071,7 +3146,7 @@
 
           const metaText = (t.speed || t.eta)
             ? `${t.speed || ''}${t.speed && t.eta ? ' • ETA ' : ''}${t.eta ? (t.speed ? t.eta : 'ETA ' + t.eta) : ''}`
-            : (t.status === 'converting' ? 'Post-processing' : '');
+            : (t.status === 'converting' ? 'Post-processing' : (t.status === 'paused' ? 'Paused' : ''));
 
           return `
             <div class="w-full bg-surface-container hover:bg-surface-container-high rounded-2xl p-5 shadow-sm border border-white/5 transition-all flex flex-col gap-4">
@@ -3120,47 +3195,83 @@
           return;
         }
 
-        panel.innerHTML = App.state.completedTasks.map((t, idx) => `
-          <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 transition-all">
-            <div class="flex items-center gap-3.5 min-w-0">
-              <img src="${t.cover_url || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=100'}" alt="Cover" class="w-10 h-10 rounded-lg object-cover shrink-0"/>
-              <div class="flex flex-col min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-bold text-on-surface truncate">${t.title}</span>
-                  <span class="px-2 py-0.2 rounded bg-surface-container-lowest text-primary text-[10px] font-bold">✓ Saved</span>
+        panel.innerHTML = App.state.completedTasks.map((t, idx) => {
+          const status = (t.status || 'completed').toLowerCase();
+          let statusBadge = '<span class="px-2 py-0.2 rounded bg-surface-container-lowest text-primary text-[10px] font-bold">✓ Saved</span>';
+          let subLine = `${t.artist || 'Unknown'} • ${t.destination_file || (App.state.settings && App.state.settings.destinationFolder) || 'Saved'}`;
+          let showPlay = true;
+
+          if (status === 'failed') {
+            statusBadge = '<span class="px-2 py-0.2 rounded bg-error/15 text-error text-[10px] font-bold">✕ Failed</span>';
+            subLine = `${t.artist || 'Unknown'} • ${t.status_message || t.error_message || 'Download failed'}`;
+            showPlay = false;
+          } else if (status === 'cancelled') {
+            statusBadge = '<span class="px-2 py-0.2 rounded bg-surface-container-highest text-on-surface-variant text-[10px] font-bold">Cancelled</span>';
+            subLine = `${t.artist || 'Unknown'} • Cancelled by user`;
+            showPlay = false;
+          } else if (status === 'skipped') {
+            const existingPath = (t.duplicate_info && t.duplicate_info.existing_file_path) || t.destination_file || t.status_message || 'Already in folder';
+            statusBadge = '<span class="px-2 py-0.2 rounded bg-secondary/15 text-secondary text-[10px] font-bold">Skipped (Duplicate)</span>';
+            subLine = `${t.artist || 'Unknown'} • ${existingPath}`;
+          }
+
+          return `
+            <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 transition-all">
+              <div class="flex items-center gap-3.5 min-w-0">
+                <img src="${t.cover_url || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=100'}" alt="Cover" class="w-10 h-10 rounded-lg object-cover shrink-0"/>
+                <div class="flex flex-col min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-on-surface truncate">${t.title}</span>
+                    ${statusBadge}
+                  </div>
+                  <span class="text-[11px] text-on-surface-variant truncate">${subLine}</span>
                 </div>
-                <span class="text-[11px] text-on-surface-variant truncate">${t.artist} • ${t.destination_file || 'BeatVault/Music'}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                ${showPlay ? `<button type="button" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-primary-container hover:text-on-primary-container text-on-surface-variant flex items-center justify-center transition-all" title="Play Now" onclick="App.player.playCompletedTrack(${idx})">
+                  <span class="material-symbols-outlined text-[18px]">play_arrow</span>
+                </button>` : ''}
+                <button type="button" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant flex items-center justify-center transition-all" title="Show in Folder" onclick="App.settings.openFolder(${idx < 0 ? '' : `App.state.completedTasks[${idx}] && App.state.completedTasks[${idx}].destination_file`})">
+                  <span class="material-symbols-outlined text-[18px]">folder_open</span>
+                </button>
               </div>
             </div>
-            <div class="flex items-center gap-2">
-              <button type="button" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-primary-container hover:text-on-primary-container text-on-surface-variant flex items-center justify-center transition-all" title="Play Now" onclick="App.player.playCompletedTrack(${idx})">
-                <span class="material-symbols-outlined text-[18px]">play_arrow</span>
-              </button>
-              <button type="button" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant flex items-center justify-center transition-all" title="Show in Folder" onclick="App.settings.openFolder()">
-                <span class="material-symbols-outlined text-[18px]">folder_open</span>
-              </button>
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       },
 
       async cancelTask(idx) {
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.cancel_download) {
+        const track = App.state.activeTasks[idx];
+        if (!track) return;
+
+        if (window.pywebview && window.pywebview.api && !window.__beatvaultMockPywebview) {
           try {
-            await window.pywebview.api.cancel_download();
+            if (App.state.activeTasks.length <= 1 && window.pywebview.api.cancel_download) {
+              await window.pywebview.api.cancel_download();
+            } else if (window.pywebview.api.cancel_track) {
+              await window.pywebview.api.cancel_track(track.id || '', track.title || '', track.artist || '');
+            } else if (window.pywebview.api.cancel_download) {
+              await window.pywebview.api.cancel_download();
+              App.state.activeTasks = [];
+              App.state.isDownloading = false;
+              App.state.isPaused = false;
+              this.renderActiveTasks();
+              this.updateTelemetry();
+              App.ui.showToast('Download cancelled', 'info');
+              return;
+            }
           } catch (e) {
             console.error('Cancel download error:', e);
           }
         }
-        if (App.state.activeTasks[idx]) {
-          App.state.activeTasks.splice(idx, 1);
-          if (App.state.activeTasks.length === 0) {
-            App.state.isDownloading = false;
-          }
-          this.renderActiveTasks();
-          this.updateTelemetry();
-          App.ui.showToast('Download cancelled', 'info');
+        App.state.activeTasks.splice(idx, 1);
+        if (App.state.activeTasks.length === 0) {
+          App.state.isDownloading = false;
+          App.state.isPaused = false;
         }
+        this.renderActiveTasks();
+        this.updateTelemetry();
+        App.ui.showToast(`Cancelled: ${track.title || 'Download'}`, 'info');
       },
 
       updateTelemetry() {
@@ -3220,10 +3331,11 @@
         if (countActiveEl) countActiveEl.textContent = `${activeCount} Downloading`;
 
         const countQueuedEl = document.getElementById('queueCountQueued');
-        if (countQueuedEl) countQueuedEl.textContent = '0 Queued';
+        if (countQueuedEl) countQueuedEl.textContent = App.state.isPaused && activeCount > 0 ? `${activeCount} Paused` : '0 Queued';
 
+        const failedCount = (App.state.activeTasks || []).filter(t => t.status === 'failed').length + (App.state.completedTasks || []).filter(t => t.status === 'failed').length;
         const countFailedEl = document.getElementById('queueCountFailed');
-        if (countFailedEl) countFailedEl.textContent = '0 Failed';
+        if (countFailedEl) countFailedEl.textContent = `${failedCount} Failed`;
 
         // Ingest radial gauge
         const radialText = document.getElementById('ingestRadialText');
@@ -3517,6 +3629,7 @@
 
       addTrackFromDownload(task) {
         if (!task) return;
+        const resolvedFilePath = task.destination_file || task.file_path || task.filePath || '';
         App.state.libraryTracks.unshift({
           id: `lib-dl-${Date.now()}`,
           title: task.title,
@@ -3527,7 +3640,8 @@
           quality: task.quality || 'FLAC 24/96',
           cover_url: task.cover_url || '',
           preview_url: task.preview_url || '',
-          file_path: task.file_path || task.filePath || '',
+          file_path: resolvedFilePath,
+          destination_file: resolvedFilePath,
           isFlac: (task.quality || '').includes('FLAC'),
           addedAt: Date.now()
         });
@@ -3789,10 +3903,23 @@
           });
         }
 
-        // Change Folder Button
+        // Change Folder Button & Direct Path Input Sync
         const changeFolderBtn = document.getElementById('btnChangeFolder');
         if (changeFolderBtn) {
           changeFolderBtn.addEventListener('click', () => this.selectFolder());
+        }
+        const folderInputEl = document.getElementById('settingDestinationFolder');
+        if (folderInputEl) {
+          folderInputEl.addEventListener('change', async () => {
+            const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
+            if (val) {
+              this.applyFolderToUI(val);
+              await this.save();
+              if (App.state.loadedTracks && App.state.loadedTracks.length > 0 && App.inspector && App.inspector.scanFolderDuplicates) {
+                App.inspector.scanFolderDuplicates();
+              }
+            }
+          });
         }
 
         // Clear Cache Button
@@ -3832,6 +3959,40 @@
         App.ui.showToast('Waveform & Lyric cache cleared (120MB freed)', 'success');
       },
 
+      applyFolderToUI(folder) {
+        if (!folder) return;
+        if (!App.state.settings) App.state.settings = {};
+        App.state.settings.destinationFolder = folder;
+        App.state.settings.destination_folder = folder;
+
+        const folderInput = document.getElementById('settingDestinationFolder');
+        if (folderInput) folderInput.value = folder;
+
+        const parts = folder.replace(/\\/g, '/').split('/').filter(Boolean);
+        const shortName = parts[parts.length - 1] || 'BeatVault Downloads';
+
+        const headerFolder = document.getElementById('headerFolderLabel');
+        if (headerFolder) headerFolder.textContent = shortName;
+
+        const inspectorPath = document.getElementById('inspectorStoragePath');
+        if (inspectorPath) {
+          inspectorPath.textContent = folder;
+          inspectorPath.title = folder;
+        }
+      },
+
+      isInvalidFolderPath(folder) {
+        if (!folder || typeof folder !== 'string') return true;
+        const norm = folder.trim().replace(/\\/g, '/');
+        return !norm ||
+          norm.includes('C:/Users/Music') ||
+          norm === '/Music/BeatVault' ||
+          norm === 'Downloads/BeatVault' ||
+          norm === 'BeatVault Downloads' ||
+          norm === 'BeatVault/Music' ||
+          !/^([a-zA-Z]:\/|\/\/|\/)/.test(norm);
+      },
+
       async load() {
         let themeAccent = 'green';
         try {
@@ -3839,9 +4000,20 @@
         } catch (e) {}
         this.setThemeAccent(themeAccent, false);
 
+        // Wait briefly for PyWebView native bridge when running inside WebView2
+        if (window.chrome && window.chrome.webview && (!window.pywebview || window.__beatvaultMockPywebview || !window.pywebview.api || !window.pywebview.api.get_settings)) {
+          await new Promise(resolve => {
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            window.addEventListener('pywebviewready', finish, { once: true });
+            setTimeout(finish, 700);
+          });
+        }
+
         let saved = null;
         let defaultFolder = '';
-        if (window.pywebview && window.pywebview.api) {
+        const hasRealBridge = window.pywebview && window.pywebview.api && !window.__beatvaultMockPywebview;
+        if (hasRealBridge) {
           if (window.pywebview.api.get_default_folder) {
             try {
               defaultFolder = await window.pywebview.api.get_default_folder();
@@ -3867,8 +4039,8 @@
 
         if (saved) {
           let folder = saved.destinationFolder || saved.destination_folder;
-          if (!folder || folder.includes('C:/Users/Music') || folder.includes('C:\\Users\\Music')) {
-            folder = defaultFolder || 'BeatVault Downloads';
+          if (this.isInvalidFolderPath(folder)) {
+            folder = defaultFolder || folder || '';
           }
           saved.destinationFolder = folder;
           saved.destination_folder = folder;
@@ -3881,8 +4053,13 @@
           App.state.settings.destination_folder = folder;
           App.state.settings.audioQuality = loadedQuality;
           App.state.settings.audio_quality = loadedQuality;
+          if (hasRealBridge && folder) {
+            try {
+              localStorage.setItem('beatvault_app_settings', JSON.stringify(App.state.settings));
+            } catch (e) {}
+          }
         } else {
-          const folder = defaultFolder || App.state.settings.destinationFolder || '';
+          const folder = defaultFolder || (!this.isInvalidFolderPath(App.state.settings.destinationFolder) ? App.state.settings.destinationFolder : '');
           App.state.settings.destinationFolder = folder;
           App.state.settings.destination_folder = folder;
           const fallbackQ = (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
@@ -3892,14 +4069,7 @@
 
         // Apply to UI fields
         const s = App.state.settings;
-        const folderInput = document.getElementById('settingDestinationFolder');
-        if (folderInput && s.destinationFolder) folderInput.value = s.destinationFolder;
-
-        const headerFolder = document.getElementById('headerFolderLabel');
-        if (headerFolder && s.destinationFolder) {
-          const parts = s.destinationFolder.replace(/\\/g, '/').split('/').filter(Boolean);
-          headerFolder.textContent = parts[parts.length - 1] || 'BeatVault';
-        }
+        this.applyFolderToUI(s.destinationFolder);
 
         const slider = document.getElementById('settingConcurrencySlider');
         if (slider && s.concurrency) {
@@ -4016,7 +4186,7 @@
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
 
         const currentQ = App.state.settings.audioQuality || App.state.settings.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
-        const targetFolder = (folderInput && folderInput.value) ? folderInput.value : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
+        let targetFolder = (folderInput && folderInput.value) ? folderInput.value.trim().replace(/^["']|["']$/g, '') : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
         App.state.settings = {
           destinationFolder: targetFolder,
           destination_folder: targetFolder,
@@ -4029,23 +4199,32 @@
           audio_quality: currentQ
         };
 
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings && !window.__beatvaultMockPywebview) {
+          try {
+            const res = await window.pywebview.api.save_settings(App.state.settings);
+            if (res && res.success && res.settings && res.settings.destination_folder) {
+              targetFolder = res.settings.destination_folder;
+              this.applyFolderToUI(targetFolder);
+            }
+          } catch (e) {
+            console.error('save_settings error:', e);
+          }
+        } else {
+          this.applyFolderToUI(targetFolder);
+        }
+
         try {
           localStorage.setItem('beatvault_app_settings', JSON.stringify(App.state.settings));
           localStorage.setItem('beatvault_audio_quality', currentQ);
         } catch (e) {}
 
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings) {
-          try {
-            await window.pywebview.api.save_settings(App.state.settings);
-          } catch (e) {
-            console.error('save_settings error:', e);
-          }
-        }
-
         if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
           App.inspector.updateQualityDisplay();
           if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
             App.inspector.renderTrackRows();
+            if (typeof App.inspector.scanFolderDuplicates === 'function') {
+              App.inspector.scanFolderDuplicates();
+            }
           }
         }
 
@@ -4053,38 +4232,21 @@
       },
 
       async selectFolder() {
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.select_folder) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.select_folder && !window.__beatvaultMockPywebview) {
           try {
             const folder = await window.pywebview.api.select_folder();
             if (folder) {
-              const input = document.getElementById('settingDestinationFolder');
-              if (input) input.value = folder;
-              App.state.settings.destinationFolder = folder;
-              App.state.settings.destination_folder = folder;
-              const headerFolder = document.getElementById('headerFolderLabel');
-              if (headerFolder) {
-                const parts = folder.replace(/\\/g, '/').split('/').filter(Boolean);
-                headerFolder.textContent = parts[parts.length - 1] || 'BeatVault';
-              }
-              this.save();
-              if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
-                App.inspector.scanFolderDuplicates();
-              }
+              this.applyFolderToUI(folder);
+              await this.save();
             }
           } catch (e) {
             console.error('select_folder error:', e);
           }
         } else {
-          // Browser mock
-          const dummy = 'Downloads/BeatVault';
-          const input = document.getElementById('settingDestinationFolder');
-          if (input) input.value = dummy;
-          App.state.settings.destinationFolder = dummy;
-          App.state.settings.destination_folder = dummy;
-          App.ui.showToast('Selected download folder: BeatVault', 'info');
-          if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
-            App.inspector.scanFolderDuplicates();
-          }
+          // Browser mock preview
+          const current = (App.state.settings && App.state.settings.destinationFolder) || '';
+          if (current) this.applyFolderToUI(current);
+          App.ui.showToast('Folder picker requires desktop mode', 'info');
         }
       },
 
@@ -4108,8 +4270,8 @@
         }
       },
 
-      async openFolder() {
-        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+      async openFolder(customPath) {
+        const folder = customPath || App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
         if (window.pywebview && window.pywebview.api && window.pywebview.api.open_folder) {
           try {
             await window.pywebview.api.open_folder(folder);
@@ -4317,7 +4479,7 @@
         }
 
         // Set source
-        const filePath = track.file_path || track.filePath;
+        const filePath = track.file_path || track.filePath || track.destination_file;
         let audioSrcSet = false;
 
         if (filePath && window.pywebview && window.pywebview.api && window.pywebview.api.get_audio_data) {
@@ -5332,7 +5494,6 @@
         case 'track_complete': {
           const track = data ? data.track : null;
           if (track) {
-            // Move from active to completed
             const idx = App.state.activeTasks.findIndex(t =>
               (track.id && t.id === track.id) ||
               (t.title && track.title && t.title.trim().toLowerCase() === track.title.trim().toLowerCase()) ||
@@ -5346,13 +5507,30 @@
             }
             if (App.state.activeTasks.length === 0) {
               App.state.isDownloading = false;
+              App.state.isPaused = false;
             }
-            App.state.completedTasks.unshift(completedItem);
-            App.library.addTrackFromDownload(completedItem);
+
+            const finalStatus = (completedItem.status || (data && data.status) || 'completed').toLowerCase();
+            completedItem.status = finalStatus;
+
+            if (finalStatus === 'completed') {
+              App.state.completedTasks.unshift(completedItem);
+              App.library.addTrackFromDownload(completedItem);
+              App.ui.showToast(`Saved: ${completedItem.title}`, 'success');
+            } else if (finalStatus === 'skipped') {
+              App.state.completedTasks.unshift(completedItem);
+              App.ui.showToast(`Skipped duplicate: ${completedItem.title}`, 'info');
+            } else if (finalStatus === 'cancelled') {
+              App.state.completedTasks.unshift(completedItem);
+              App.ui.showToast(`Cancelled: ${completedItem.title}`, 'info');
+            } else if (finalStatus === 'failed') {
+              App.state.completedTasks.unshift(completedItem);
+              App.ui.showToast(`Failed: ${completedItem.title} (${completedItem.status_message || completedItem.error_message || 'Error'})`, 'error');
+            }
+
             App.queue.renderActiveTasks();
             App.queue.renderCompletedTasks();
             App.queue.updateTelemetry();
-            App.ui.showToast(`Completed: ${completedItem.title}`, 'success');
           }
           break;
         }
@@ -5366,8 +5544,17 @@
         }
         case 'download_finished': {
           App.state.isDownloading = false;
+          App.state.isPaused = false;
+          App.state.activeTasks = [];
+          App.queue.renderActiveTasks();
           App.queue.updateTelemetry();
-          App.ui.showToast('Download batch finished successfully!', 'success');
+          if (data && data.is_cancelled) {
+            App.ui.showToast('Download queue cancelled', 'info');
+          } else if (data && data.failed > 0 && data.completed === 0) {
+            App.ui.showToast(`Download batch finished with ${data.failed} error(s)`, 'error');
+          } else {
+            App.ui.showToast('Download batch finished!', 'success');
+          }
           break;
         }
         case 'update_available': {
@@ -5409,6 +5596,7 @@
        PYWEBVIEW BROWSER SIMULATION FALLBACK (Design & Test)
        ========================================================== */
     if (!window.pywebview) {
+      window.__beatvaultMockPywebview = true;
       window.pywebview = {
         api: {
           async get_settings() {
@@ -5416,7 +5604,7 @@
               success: true,
               settings: {
                 destinationFolder: '',
-          destination_folder: '',
+                destination_folder: '',
                 concurrency: 2,
                 audioQuality: '192',
                 filenameTemplate: 'title_artist',
@@ -5438,10 +5626,11 @@
           async pause_download() { return { success: true }; },
           async resume_download() { return { success: true }; },
           async cancel_download() { return { success: true }; },
+          async cancel_track() { return { success: true }; },
           async respond_duplicate() { return { success: true }; },
-          async select_folder() { return 'Downloads/BeatVault'; },
+          async select_folder() { return ''; },
           async open_folder() { return { success: true }; },
-          async get_default_folder() { return 'Downloads/BeatVault'; },
+          async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
           async check_for_updates() { return { success: true, update_available: false, current_version: '1.6.9' }; },
@@ -5459,7 +5648,8 @@
     }
 
     // Bridge alias injector for real pywebview runtime
-    window.addEventListener('pywebviewready', () => {
+    window.addEventListener('pywebviewready', async () => {
+      window.__beatvaultMockPywebview = false;
       console.log('PyWebView native bridge connected');
       if (window.pywebview && window.pywebview.api) {
         const api = window.pywebview.api;
@@ -5469,7 +5659,10 @@
         if (!api.open_download_folder && api.open_folder) api.open_download_folder = api.open_folder.bind(api);
         if (!api.get_downloads) api.get_downloads = api.get_status ? api.get_status.bind(api) : async () => ({ success: true, downloads: (window.App && window.App.state) ? window.App.state.downloads : [] });
         if (window.App && window.App.settings && typeof window.App.settings.load === 'function') {
-          window.App.settings.load();
+          await window.App.settings.load();
+          if (window.App.state.loadedTracks && window.App.state.loadedTracks.length > 0 && window.App.inspector && window.App.inspector.scanFolderDuplicates) {
+            window.App.inspector.scanFolderDuplicates();
+          }
         }
       }
     });

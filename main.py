@@ -227,6 +227,14 @@ def run_browser_mode(port=8080):
                         const r = await fetch('/api/cancel_download');
                         return await r.json();
                       },
+                      cancel_track: async (track_id, title, artist) => {
+                        const r = await fetch('/api/cancel_track', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({track_id, title, artist})
+                        });
+                        return await r.json();
+                      },
                       minimize_to_tray: async () => {
                         const r = await fetch('/api/minimize_to_tray');
                         return await r.json();
@@ -392,6 +400,14 @@ def run_browser_mode(port=8080):
 
             elif parsed.path == "/api/download_update_asset":
                 res = app_api.download_update_asset(payload.get("download_url", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/cancel_track":
+                res = app_api.cancel_track(
+                    payload.get("track_id", ""),
+                    payload.get("title", ""),
+                    payload.get("artist", "")
+                )
                 self._send_json(res)
 
             else:
