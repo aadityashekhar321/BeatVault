@@ -317,10 +317,10 @@
         <span id="headerActiveCountText" class="tabular-nums text-on-surface">0 Active</span>
       </div>
 
-      <!-- Hi-Res FLAC Badge -->
+      <!-- Output Format Readiness Badge -->
       <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-secondary font-medium">
         <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">high_quality</span>
-        <span>FLAC 24/96 Ready</span>
+        <span id="headerQualityBadgeText">192kbps MP3 Ready</span>
       </div>
 
       <!-- SAF Storage Target Badge -->
@@ -377,7 +377,7 @@
                   </div>
                   <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-secondary font-medium">
                     <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">high_quality</span>
-                    <span>FLAC 24/96 Ready</span>
+                    <span id="ingestQualityBadgeText">192kbps MP3 Ready</span>
                   </div>
                 </div>
 
@@ -475,8 +475,8 @@
                   02
                 </div>
                 <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-bold text-on-surface truncate">Lossless Remux</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">24-bit / 96kHz FLAC Master</span>
+                  <span class="text-xs font-bold text-on-surface truncate">Audio Transcode</span>
+                  <span id="ingestPipelineFormatText" class="text-[11px] text-on-surface-variant truncate">192kbps MP3 Audio</span>
                 </div>
               </div>
               <div class="flex items-center gap-3.5 p-4 rounded-xl bg-surface-container-low border border-white/5">
@@ -1375,7 +1375,7 @@
         </div>
         <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high border border-white/5 text-secondary text-[11px] font-bold">
           <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-          FLAC 24-BIT / 96KHZ
+          <span id="nowPlayingQualityPill">192KBPS MP3</span>
         </span>
       </div>
 
@@ -1434,7 +1434,7 @@
             </div>
             <div class="min-w-0">
               <span class="block text-[10px] font-bold uppercase text-on-surface-variant">Stream Quality</span>
-              <span class="block text-xs font-bold text-on-surface truncate">FLAC 24/96 Lossless</span>
+              <span id="nowPlayingStreamQuality" class="block text-xs font-bold text-on-surface truncate">192kbps MP3 Audio</span>
             </div>
           </div>
         </div>
@@ -2614,6 +2614,14 @@
           }
         });
 
+        // Update Header & Ingest quality readiness badges
+        const headerBadge = document.getElementById('headerQualityBadgeText');
+        if (headerBadge) headerBadge.textContent = `${dynamicLabel} Ready`;
+        const ingestBadge = document.getElementById('ingestQualityBadgeText');
+        if (ingestBadge) ingestBadge.textContent = `${dynamicLabel} Ready`;
+        const pipelineBadge = document.getElementById('ingestPipelineFormatText');
+        if (pipelineBadge) pipelineBadge.textContent = isFlac ? '24-bit / 96kHz FLAC Master' : `${dynamicLabel} Audio`;
+
         // Update badges in rows
         const formatBadges = document.querySelectorAll('.track-format-tag');
         formatBadges.forEach(badge => {
@@ -2962,6 +2970,9 @@
         const folder = await this._resolveDestinationFolder();
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
+        const activeQualityLabel = App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function'
+          ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, quality)
+          : `${quality}kbps MP3`;
         const template = App.state.settings.filenameTemplate || 'title_artist';
         const embedLyrics = App.state.settings.embedLyrics !== false;
         const concurrency = App.state.settings.concurrency || 2;
@@ -2972,6 +2983,7 @@
         // Initialize active tasks in state
         App.state.activeTasks = selected.map(t => ({
           ...t,
+          quality: activeQualityLabel,
           progress: 0,
           speed: '',
           eta: '',
@@ -3037,6 +3049,9 @@
         const folder = await this._resolveDestinationFolder();
         const playlistTitle = App.state.currentPlaylist ? App.state.currentPlaylist.title : 'BeatVault Archival';
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
+        const activeQualityLabel = App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function'
+          ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, quality)
+          : `${quality}kbps MP3`;
         const template = App.state.settings.filenameTemplate || 'title_artist';
         const embedLyrics = App.state.settings.embedLyrics !== false;
         const concurrency = 1;
@@ -3046,6 +3061,7 @@
 
         const singleTask = {
           ...targetTrack,
+          quality: activeQualityLabel,
           progress: 0,
           speed: '',
           eta: '',
@@ -3156,9 +3172,9 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-2">
                       <h3 class="text-xs font-bold text-on-surface truncate">${t.title}</h3>
-                      <span class="px-2 py-0.2 rounded bg-surface-container-lowest text-secondary text-[10px] font-bold shrink-0">${t.quality || 'FLAC 24/96'}</span>
+                      <span class="px-2 py-0.2 rounded bg-surface-container-lowest text-secondary text-[10px] font-bold shrink-0">${t.quality || (App.inspector ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, App.state.settings.audioQuality || '192') : '192kbps MP3')}</span>
                     </div>
-                    <span class="text-[11px] text-on-surface-variant truncate">${t.artist} • ${t.album || 'Lossless'}</span>
+                    <span class="text-[11px] text-on-surface-variant truncate">${t.artist} • ${t.album || 'Single'}</span>
                   </div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
@@ -3498,7 +3514,19 @@
           try {
             const parsed = JSON.parse(savedTracks);
             if (Array.isArray(parsed) && parsed.length > 0) {
-              App.state.libraryTracks = parsed;
+              const fallbackMp3Label = (App.inspector && App.inspector.getFormattedQualityLabel)
+                ? App.inspector.getFormattedQualityLabel('mp3', (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || '192')
+                : '192kbps MP3';
+              App.state.libraryTracks = parsed.map(t => {
+                const fp = (t.file_path || t.destination_file || '').toLowerCase();
+                if (fp.endsWith('.mp3') && (t.isFlac || (t.quality && t.quality.includes('FLAC')))) {
+                  return { ...t, quality: fallbackMp3Label, isFlac: false };
+                }
+                return t;
+              });
+              try {
+                localStorage.setItem('beatvault_offline_library', JSON.stringify(App.state.libraryTracks));
+              } catch (e) {}
             } else {
               App.state.libraryTracks = [];
             }
@@ -3630,6 +3658,14 @@
       addTrackFromDownload(task) {
         if (!task) return;
         const resolvedFilePath = task.destination_file || task.file_path || task.filePath || '';
+        const isActualFlac = resolvedFilePath.toLowerCase().endsWith('.flac') || (!resolvedFilePath.toLowerCase().endsWith('.mp3') && (task.quality || '').toUpperCase().includes('FLAC'));
+        const defaultQuality = App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function'
+          ? App.inspector.getFormattedQualityLabel(isActualFlac ? 'flac' : 'mp3', (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || '192')
+          : '192kbps MP3';
+        const resolvedQuality = (resolvedFilePath.toLowerCase().endsWith('.mp3') && (task.quality || '').toUpperCase().includes('FLAC'))
+          ? defaultQuality
+          : (task.quality || defaultQuality);
+
         App.state.libraryTracks.unshift({
           id: `lib-dl-${Date.now()}`,
           title: task.title,
@@ -3637,12 +3673,12 @@
           album: task.album || 'Single',
           duration: task.duration || '03:30',
           duration_sec: task.duration_sec || 210,
-          quality: task.quality || 'FLAC 24/96',
+          quality: resolvedQuality,
           cover_url: task.cover_url || '',
           preview_url: task.preview_url || '',
           file_path: resolvedFilePath,
           destination_file: resolvedFilePath,
-          isFlac: (task.quality || '').includes('FLAC'),
+          isFlac: isActualFlac,
           addedAt: Date.now()
         });
         try {
@@ -3820,7 +3856,7 @@
 
               <!-- Quality Badges -->
               <div class="col-span-2 hidden sm:flex items-center gap-1.5">
-                <span class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary text-[10px] font-bold border border-white/5">${t.quality || 'FLAC 24/96'}</span>
+                <span class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary text-[10px] font-bold border border-white/5">${t.quality || '192kbps MP3'}</span>
                 <span class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary text-[10px] font-bold border border-white/5">LRC</span>
               </div>
 
@@ -4453,19 +4489,24 @@
             cover.classList.add('object-cover');
           }
         }
+        const currentQuality = (App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function')
+          ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, App.state.settings.audioQuality || App.state.settings.audio_quality)
+          : (track.quality || '192kbps MP3');
+        const resolvedTrackQuality = (this.playbackContext === 'inspector' ? currentQuality : (track.quality || currentQuality));
         if (format) {
-          const currentQuality = (App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function')
-            ? App.inspector.getFormattedQualityLabel(App.state.targetQuality, App.state.settings.audioQuality || App.state.settings.audio_quality)
-            : (track.quality || '192kbps MP3');
-          format.textContent = (this.playbackContext === 'inspector' ? currentQuality : (track.quality || 'FLAC 24b')).slice(0, 10);
+          format.textContent = resolvedTrackQuality.slice(0, 11);
         }
+        const npPill = document.getElementById('nowPlayingQualityPill');
+        if (npPill) npPill.textContent = resolvedTrackQuality.toUpperCase();
+        const npStream = document.getElementById('nowPlayingStreamQuality');
+        if (npStream) npStream.textContent = resolvedTrackQuality.includes('FLAC') ? `${resolvedTrackQuality} Lossless` : `${resolvedTrackQuality} Audio`;
 
         // Update Now Playing Modal left pane - never logo when a song is playing!
         const npTitle = document.getElementById('nowPlayingTitle');
         const npArtist = document.getElementById('nowPlayingArtist');
         const npCover = document.getElementById('nowPlayingCover');
         if (npTitle) npTitle.textContent = track.title || 'Unknown Title';
-        if (npArtist) npArtist.textContent = `${track.artist || 'Unknown'} • ${track.album || 'Lossless'}`;
+        if (npArtist) npArtist.textContent = `${track.artist || 'Unknown'} • ${track.album || 'Single'}`;
         if (npCover) {
           if (songCover) {
             npCover.src = songCover;
@@ -5422,7 +5463,12 @@
 
         if (title) title.textContent = track ? track.title : 'Track';
         if (artist) artist.textContent = track ? track.artist : 'Artist';
-        if (format) format.textContent = (track && (track.format || track.quality)) ? (track.format || track.quality) : 'FLAC Lossless';
+        const fallbackDupFormat = (dupInfo && dupInfo.existing_file_name && dupInfo.existing_file_name.toLowerCase().endsWith('.flac'))
+          ? 'FLAC Lossless'
+          : ((App.inspector && typeof App.inspector.getFormattedQualityLabel === 'function')
+              ? App.inspector.getFormattedQualityLabel('mp3', (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || '192')
+              : '192kbps MP3');
+        if (format) format.textContent = (track && (track.format || track.quality)) ? (track.format || track.quality) : fallbackDupFormat;
         if (file) file.textContent = dupInfo ? (dupInfo.existing_file || dupInfo.filename || 'file.mp3') : 'file.mp3';
         if (size) size.textContent = dupInfo ? `${dupInfo.existing_size_formatted || dupInfo.size || '7.4 MB'}` : '7.4 MB';
 

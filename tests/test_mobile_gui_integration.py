@@ -829,6 +829,12 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         # No mock tracks should contain hardcoded OPUS 320k
         self.assertNotIn('quality: "OPUS 320k"', self.gui_html, "Mock tracks must not have hardcoded OPUS 320k")
 
+        # Dynamic header, ingest, queue & now-playing quality badges must sync with MP3 setting
+        self.assertIn('id="headerQualityBadgeText"', self.gui_html)
+        self.assertIn('id="ingestQualityBadgeText"', self.gui_html)
+        self.assertIn('id="nowPlayingQualityPill"', self.gui_html)
+        self.assertNotIn("track.quality || 'FLAC 24b'", self.gui_html)
+
         # Mobile Inspector & Settings default checks
         self.assertIn('id="btn-insp-q-192" onclick="setInspectorTargetQuality(\'192\')" class="px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-primary text-on-primary', self.mobile_html)
         self.assertIn('input type="radio" name="audio_quality" value="192" checked', self.mobile_html)

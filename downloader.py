@@ -535,6 +535,7 @@ class DownloadWorker:
 
         raw_quality = str(self.audio_quality or "192").strip().lower()
         mp3_quality = "320" if raw_quality in ("flac", "320", "lossless") else (raw_quality if raw_quality.isdigit() else "192")
+        track["quality"] = f"{mp3_quality}kbps MP3"
 
         ydl_opts = {
             "format": "bestaudio/best",
