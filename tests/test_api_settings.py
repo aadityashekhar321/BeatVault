@@ -90,6 +90,45 @@ class TestApiSettingsPersistence(unittest.TestCase):
         self.assertEqual(res["settings"]["destinationFolder"], folder)
         self.assertTrue(os.path.exists(folder))
 
+    def test_all_settings_persist_across_restarts(self):
+        custom_dest = os.path.join(self.test_dir, "My Music Vault")
+        payload = {
+            "concurrency": 3,
+            "audioQuality": "320",
+            "filenameTemplate": "artist_title",
+            "embedLyrics": False,
+            "embedArtwork": False,
+            "autoSkipDupes": True,
+            "themeAccent": "cyan",
+            "targetQuality": "flac",
+            "destinationFolder": custom_dest
+        }
+        save_res = self.api.save_settings(payload)
+        self.assertTrue(save_res["success"])
+
+        # Simulate closing and reopening BeatVault with a fresh AppAPI instance
+        fresh_api = AppAPI()
+        with patch.object(fresh_api, "_get_config_path", return_value=self.config_path):
+            loaded = fresh_api.get_settings()["settings"]
+
+        self.assertEqual(loaded["concurrency"], 3)
+        self.assertEqual(loaded["audio_quality"], "320")
+        self.assertEqual(loaded["audioQuality"], "320")
+        self.assertEqual(loaded["filename_template"], "artist_title")
+        self.assertEqual(loaded["filenameTemplate"], "artist_title")
+        self.assertFalse(loaded["embed_lyrics"])
+        self.assertFalse(loaded["embedLyrics"])
+        self.assertFalse(loaded["embed_artwork"])
+        self.assertFalse(loaded["embedArtwork"])
+        self.assertTrue(loaded["auto_skip_duplicates"])
+        self.assertTrue(loaded["autoSkipDupes"])
+        self.assertEqual(loaded["theme_accent"], "cyan")
+        self.assertEqual(loaded["themeAccent"], "cyan")
+        self.assertEqual(loaded["target_quality"], "flac")
+        self.assertEqual(loaded["targetQuality"], "flac")
+        self.assertEqual(loaded["destination_folder"], os.path.normpath(custom_dest))
+        self.assertEqual(loaded["destinationFolder"], os.path.normpath(custom_dest))
+
 
 class TestConcurrencyClamping(unittest.TestCase):
     """Tests for concurrency value clamping (strictly between 1 and 8)."""

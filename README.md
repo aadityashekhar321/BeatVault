@@ -36,7 +36,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/Tests-160%2F160%20Passing%20(100%25)-1DB954?style=flat-square&logo=checkmarx&logoColor=white" alt="160 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-190%2F190%20Passing%20(100%25)-1DB954?style=flat-square&logo=checkmarx&logoColor=white" alt="190 Tests Passing" />
   <img src="https://img.shields.io/badge/Multi--Platform-Spotify%20•%20YouTube%20•%20Apple%20Music%20•%20SoundCloud-1DB954?style=flat-square&logo=spotify&logoColor=white" alt="Platforms" />
   <img src="https://img.shields.io/badge/Workstation-Obsidian%20Sonic%20Studio-53E076?style=flat-square&logo=audiomack&logoColor=black" alt="Obsidian Sonic Studio" />
   <img src="https://img.shields.io/badge/Mobile-PWA%20Companion%20App-FF007F?style=flat-square&logo=pwa&logoColor=white" alt="Mobile PWA Companion" />
@@ -54,7 +54,7 @@
   <code>⚡ 1x–4x Configurable Concurrency</code> •
   <code>🎤 Synced Karaoke Lyrics (.LRC + ID3)</code> •
   <code>🌊 60 FPS Power-Saving Canvas Visualizer</code> •
-  <code>🛡️ 160/160 Automated Tests Passing</code>
+  <code>🛡️ 190/190 Automated Tests Passing</code>
 </p>
 
 <br/>
@@ -128,7 +128,7 @@ python main.py
 
 ### 🔨 Option E: Build Standalone Binaries
 ```powershell
-# Run the automated test suite first (Verifies all 160 tests pass)
+# Run the automated test suite first (Verifies all 190 tests pass)
 python run_tests.py
 
 # Build Inno Setup Installer (Generates dist/BeatVault-Setup.exe)
@@ -242,6 +242,16 @@ Personalize your studio workstation with 4 signature neon accents designed for O
 - **Non-Blocking Background Check:** Queries the official GitHub Releases API asynchronously during startup without delaying app launch.
 - **Visual Update Toast & Banner:** Displays current vs latest version tags (`v1.0.0` vs `v1.6.9`), release notes, and a 1-click **Update Now** CTA.
 - **Automated Asset Downloader:** Directly fetches `BeatVault-Setup.exe` into user's downloads and prompts 1-click execution.
+
+---
+
+## ✨ Recent v1.6.9 Reliability & Studio Upgrades
+
+- **Auto-Persisting Settings Across Restarts:** Every Studio setting change (MP3 bitrate, destination folder, filename template, concurrency `1x–4x`, synced lyrics/artwork toggles, auto-skip duplicates, theme accent, and Inspector target format) now auto-saves instantly to `%APPDATA%\BeatVault\settings.json` and restores reliably when reopening the app.
+- **Destination Folder Self-Healing & Safe Sync:** Automatically heals relative or inaccessible paths back to your valid Music library folder and guarantees downloads write directly to the selected destination.
+- **True Mid-Download Pause, Resume & Cancel:** Cooperative pause/resume gates active download workers cleanly, while per-track Cancel and Cancel All terminate active streams immediately and remove temporary `.part` files.
+- **Multi-Format Duplicate Scanner:** Inspects `.mp3`, `.flac`, `.m4a`, `.wav`, `.ogg`, `.opus`, and `.aac` files in the selected destination folder with Mutagen ID3/metadata fuzzy matching.
+- **Unified MP3 Bitrate Telemetry & Authentic Bandwidth:** Synchronized quality badges (`MP3 192` / `MP3 320`) across the header, Inspector, Queue, Library, and Player bar, explicit `"Converting to MP3..."` status updates, real-time transfer bandwidth calculation, and dynamic song artwork inside the Lyrics overlay.
 
 ---
 
@@ -438,18 +448,18 @@ Execute the dedicated test runner with live execution telemetry:
 python run_tests.py
 ```
 
-### Test Coverage Breakdown (160 Tests • 100% Passing)
+### Test Coverage Breakdown (190 Tests • 100% Passing)
 
 | Test Module | Tests | Status | Functional Scope |
 | :--- | :---: | :---: | :--- |
-| **`test_api_settings.py`** | 12 | `PASS` | IPC bridge, concurrency clamping (1x–4x), settings persistence, defaults fallback |
-| **`test_downloader.py`** | 12 | `PASS` | Multi-threaded worker queue, pause/resume, cancelation, smart duration matching |
-| **`test_duplicate_detector.py`** | 28 | `PASS` | Mutagen ID3 extraction (TIT2, TPE1, TALB, USLT), Levenshtein fuzzy similarity, safe copy numbering |
+| **`test_api_settings.py`** | 17 | `PASS` | IPC bridge, concurrency clamping (1x–4x), full restart persistence, folder healing, defaults fallback |
+| **`test_downloader.py`** | 15 | `PASS` | Multi-threaded worker queue, mid-download pause/resume, cancelation cleanup, smart duration matching |
+| **`test_duplicate_detector.py`** | 30 | `PASS` | Multi-format scanning, Mutagen ID3 extraction (TIT2, TPE1, TALB, USLT), Levenshtein fuzzy similarity, safe copy numbering |
 | **`test_lyrics_service.py`** | 19 | `PASS` | LRCLIB client, millisecond timestamp parser, synchronized `.lrc` export, ID3 `USLT` tags |
-| **`test_platform_service.py`** | 29 | `PASS` | Multi-platform scrapers (Spotify, YouTube, Apple Music, SoundCloud), Schema.org JSON-LD, ISO 8601 |
+| **`test_platform_service.py`** | 31 | `PASS` | Multi-platform scrapers (Spotify, YouTube, Apple Music, SoundCloud), Schema.org JSON-LD, ISO 8601 |
 | **`test_updater.py`** | 8 | `PASS` | Semver comparator, GitHub releases API polling, release notes extraction, network error resilience |
-| **`test_mobile_gui_integration.py`** | 52 | `PASS` | Mobile PWA specs, Service Worker, 6 screens, touch gestures, collapsible sidebar, Media Session, clean states, keyboard shortcuts, power-saving loop |
-| **TOTAL** | **160** | **`100% PASSING`** | **Comprehensive Automated Quality Shield Verified** |
+| **`test_mobile_gui_integration.py`** | 70 | `PASS` | Mobile PWA specs, Service Worker, 6 screens, touch gestures, collapsible sidebar, Media Session, MP3 badges, clean states, keyboard shortcuts |
+| **TOTAL** | **190** | **`100% PASSING`** | **Comprehensive Automated Quality Shield Verified** |
 
 ```
 ===========================================================================
@@ -459,22 +469,21 @@ Working Directory : C:\Users\aadit\Desktop\Website Projects\BeatVault
 Python Version    : 3.11.9
 Test Discovery Dir: C:\Users\aadit\Desktop\Website Projects\BeatVault\tests
 ---------------------------------------------------------------------------
- [PASS] test_api_settings.py             (12 tests) - Concurrency clamping, IPC validation, fallback
- [PASS] test_downloader.py               (12 tests) - Worker queue, pause/resume, duration filter
- [PASS] test_duplicate_detector.py       (28 tests) - ID3 tag extraction, Levenshtein fuzzy matching
+ [PASS] test_api_settings.py             (17 tests) - Concurrency clamping, IPC validation, restart persistence
+ [PASS] test_downloader.py               (15 tests) - Worker queue, pause/resume, cancel cleanup, duration filter
+ [PASS] test_duplicate_detector.py       (30 tests) - Multi-format scan, ID3 tag extraction, fuzzy matching
  [PASS] test_lyrics_service.py           (19 tests) - LRCLIB API, synced LRC export, USLT embedding
- [PASS] test_platform_service.py         (29 tests) - Multi-platform scrapers, Apple Music JSON-LD
+ [PASS] test_platform_service.py         (31 tests) - Multi-platform scrapers, Apple Music JSON-LD
  [PASS] test_updater.py                  (8 tests)  - Semver comparator, GitHub releases API
- [PASS] test_mobile_gui_integration.py   (52 tests) - Mobile PWA, Obsidian GUI, Media Session & gestures
+ [PASS] test_mobile_gui_integration.py   (70 tests) - Mobile PWA, Obsidian GUI, Media Session & MP3 badges
 ===========================================================================
                              TEST SUMMARY
 ===========================================================================
- Total Tests Run : 160
- Passed          : 160 (100.0%)
+ Total Tests Run : 190
+ Passed          : 190 (100.0%)
  Failed          : 0
  Errors          : 0
  Skipped         : 0
- Total Duration  : ~2.5 seconds
 ---------------------------------------------------------------------------
  [STATUS] ALL TESTS PASSED - CODE QUALITY SHIELD VERIFIED! [OK]
 ===========================================================================
@@ -484,14 +493,16 @@ Test Discovery Dir: C:\Users\aadit\Desktop\Website Projects\BeatVault\tests
 
 ## ⚙️ Settings & Persistence
 
-User preferences are automatically persisted in `%APPDATA%\BeatVault\settings.json`. The settings schema adapts dynamically across sessions:
+User preferences are **auto-saved immediately** on change (and synced via `settings.json` + local fallback) in `%APPDATA%\BeatVault\settings.json`, so every setting stays intact across closing and reopening BeatVault:
 
 ```json
 {
   "concurrency": 2,
   "audio_quality": "192",
+  "target_quality": "mp3",
   "filename_template": "title_artist",
   "embed_lyrics": true,
+  "embed_artwork": true,
   "destination_folder": "C:\\Users\\User\\Music\\BeatVault Downloads",
   "auto_skip_duplicates": false,
   "theme_accent": "green"

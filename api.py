@@ -56,6 +56,58 @@ class AppAPI:
             return self.get_default_folder()
         return os.path.normpath(cleaned)
 
+    @staticmethod
+    def _sync_setting_keys(data: Dict[str, Any], fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Keeps camelCase and snake_case setting keys synchronized for seamless persistence."""
+        src = dict(fallback or {})
+        src.update(data)
+
+        def pick(snake: str, camel: str, default: Any):
+            if snake in data:
+                return data[snake]
+            if camel in data:
+                return data[camel]
+            if snake in src:
+                return src[snake]
+            if camel in src:
+                return src[camel]
+            return default
+
+        quality = pick("audio_quality", "audioQuality", "192")
+        src["audio_quality"] = quality
+        src["audioQuality"] = quality
+
+        template = pick("filename_template", "filenameTemplate", "title_artist")
+        src["filename_template"] = template
+        src["filenameTemplate"] = template
+
+        embed_lyrics = bool(pick("embed_lyrics", "embedLyrics", True))
+        src["embed_lyrics"] = embed_lyrics
+        src["embedLyrics"] = embed_lyrics
+
+        embed_artwork = bool(pick("embed_artwork", "embedArtwork", True))
+        src["embed_artwork"] = embed_artwork
+        src["embedArtwork"] = embed_artwork
+
+        auto_skip = bool(pick("auto_skip_duplicates", "autoSkipDupes", False))
+        src["auto_skip_duplicates"] = auto_skip
+        src["autoSkipDupes"] = auto_skip
+
+        accent = pick("theme_accent", "themeAccent", "green")
+        src["theme_accent"] = accent
+        src["themeAccent"] = accent
+
+        target_q = pick("target_quality", "targetQuality", "mp3")
+        src["target_quality"] = target_q
+        src["targetQuality"] = target_q
+
+        dest = data.get("destination_folder") or data.get("destinationFolder") or src.get("destination_folder") or src.get("destinationFolder")
+        if dest:
+            src["destination_folder"] = dest
+            src["destinationFolder"] = dest
+
+        return src
+
     def get_settings(self) -> Dict[str, Any]:
         """Loads persisted user settings, falling back to defaults."""
         default_folder = self.get_default_folder()
@@ -64,30 +116,30 @@ class AppAPI:
             "audio_quality": "192",
             "filename_template": "title_artist",
             "embed_lyrics": True,
+            "embed_artwork": True,
             "destination_folder": default_folder,
             "destinationFolder": default_folder,
             "auto_skip_duplicates": False,
-            "theme_accent": "green"
+            "theme_accent": "green",
+            "target_quality": "mp3"
         }
+        saved: Dict[str, Any] = {}
         config_file = self._get_config_path()
         if os.path.exists(config_file):
             try:
                 with open(config_file, "r", encoding="utf-8") as f:
-                    saved = json.load(f)
-                    defaults.update(saved)
+                    loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        saved = loaded
             except Exception as e:
                 logger.warning(f"Error reading settings.json: {e}")
 
         # Ensure folder path is absolute and writable
-        folder = self._resolve_safe_folder(defaults.get("destination_folder") or defaults.get("destinationFolder"))
-        defaults["destination_folder"] = folder
-        defaults["destinationFolder"] = folder
-
-        # Ensure both camelCase and snake_case quality keys stay synchronized
-        quality = defaults.get("audio_quality") or defaults.get("audioQuality") or "192"
-        defaults["audio_quality"] = quality
-        defaults["audioQuality"] = quality
-        return {"success": True, "settings": defaults, "app_version": self.version}
+        merged = self._sync_setting_keys(saved, defaults)
+        folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
+        merged["destination_folder"] = folder
+        merged["destinationFolder"] = folder
+        return {"success": True, "settings": merged, "app_version": self.version}
 
     def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
         """Saves user settings to persisted settings.json."""
@@ -97,20 +149,17 @@ class AppAPI:
         try:
             current_res = self.get_settings()
             current = current_res.get("settings", {})
-            quality = settings.get("audio_quality") or settings.get("audioQuality") or current.get("audio_quality") or current.get("audioQuality") or "192"
-            settings["audio_quality"] = quality
-            settings["audioQuality"] = quality
 
-            raw_folder = settings.get("destination_folder") or settings.get("destinationFolder") or current.get("destination_folder")
+            merged = self._sync_setting_keys(settings, current)
+            raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
             folder = self._resolve_safe_folder(raw_folder)
-            settings["destination_folder"] = folder
-            settings["destinationFolder"] = folder
+            merged["destination_folder"] = folder
+            merged["destinationFolder"] = folder
 
-            current.update(settings)
             os.makedirs(os.path.dirname(config_file), exist_ok=True)
             with open(config_file, "w", encoding="utf-8") as f:
-                json.dump(current, f, indent=2, ensure_ascii=False)
-            return {"success": True, "settings": current}
+                json.dump(merged, f, indent=2, ensure_ascii=False)
+            return {"success": True, "settings": merged}
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
             return {"success": False, "error": str(e)}

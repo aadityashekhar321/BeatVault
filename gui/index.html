@@ -2336,7 +2336,17 @@
             btn.classList.remove('text-on-surface-variant', 'font-medium');
             btn.classList.add('bg-primary-container', 'text-on-primary-container', 'font-bold', 'shadow-sm');
 
-            App.state.targetQuality = btn.getAttribute('data-quality');
+            App.state.targetQuality = btn.getAttribute('data-quality') || 'mp3';
+            try {
+              localStorage.setItem('beatvault_target_quality', App.state.targetQuality);
+            } catch (e) {}
+            if (App.state.settings) {
+              App.state.settings.targetQuality = App.state.targetQuality;
+              App.state.settings.target_quality = App.state.targetQuality;
+            }
+            if (App.settings && typeof App.settings.save === 'function') {
+              App.settings.save({ silent: true });
+            }
             this.updateQualityDisplay();
           });
         });
@@ -3915,6 +3925,7 @@
             try {
               localStorage.setItem('beatvault_audio_quality', selectedQ);
             } catch (e) {}
+            this.save({ silent: true });
             if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
               App.inspector.updateQualityDisplay();
               if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
@@ -3924,7 +3935,7 @@
           });
         });
 
-        // Concurrency Slider & Real-time Badge Sync
+        // Concurrency Slider & Real-time Badge Sync + Auto-Persist
         const slider = document.getElementById('settingConcurrencySlider');
         const badge = document.getElementById('settingConcurrencyBadge');
         const label = document.getElementById('settingConcurrencyLabel');
@@ -3937,7 +3948,16 @@
             const inspConc = document.getElementById('inspectorConcurrencyText');
             if (inspConc) inspConc.textContent = `${val} Threads Active`;
           });
+          slider.addEventListener('change', () => this.save({ silent: true }));
         }
+
+        // Auto-save filename template and boolean toggles immediately on change
+        ['settingFilenameTemplate', 'toggleEmbedLyrics', 'toggleEmbedArtwork', 'toggleAutoSkipDupes'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.addEventListener('change', () => this.save({ silent: true }));
+          }
+        });
 
         // Change Folder Button & Direct Path Input Sync
         const changeFolderBtn = document.getElementById('btnChangeFolder');
@@ -3980,6 +4000,7 @@
           btn.addEventListener('click', () => {
             const accent = btn.getAttribute('data-theme-accent') || 'green';
             this.setThemeAccent(accent);
+            this.save({ silent: true });
             App.ui.showToast(`Studio theme accent updated to ${accent.charAt(0).toUpperCase() + accent.slice(1)}`, 'info');
           });
         });
@@ -4119,16 +4140,36 @@
         }
 
         const template = document.getElementById('settingFilenameTemplate');
-        if (template && s.filenameTemplate) template.value = s.filenameTemplate;
+        const resolvedTemplate = s.filenameTemplate || s.filename_template || 'title_artist';
+        if (template) {
+          template.value = resolvedTemplate;
+          App.state.settings.filenameTemplate = resolvedTemplate;
+          App.state.settings.filename_template = resolvedTemplate;
+        }
 
         const embedLyrics = document.getElementById('toggleEmbedLyrics');
-        if (embedLyrics && s.embedLyrics !== undefined) embedLyrics.checked = !!s.embedLyrics;
+        const resolvedEmbedLyrics = s.embedLyrics !== undefined ? !!s.embedLyrics : (s.embed_lyrics !== undefined ? !!s.embed_lyrics : true);
+        if (embedLyrics) embedLyrics.checked = resolvedEmbedLyrics;
+        App.state.settings.embedLyrics = resolvedEmbedLyrics;
+        App.state.settings.embed_lyrics = resolvedEmbedLyrics;
 
         const embedArt = document.getElementById('toggleEmbedArtwork');
-        if (embedArt && s.embedArtwork !== undefined) embedArt.checked = !!s.embedArtwork;
+        const resolvedEmbedArt = s.embedArtwork !== undefined ? !!s.embedArtwork : (s.embed_artwork !== undefined ? !!s.embed_artwork : true);
+        if (embedArt) embedArt.checked = resolvedEmbedArt;
+        App.state.settings.embedArtwork = resolvedEmbedArt;
+        App.state.settings.embed_artwork = resolvedEmbedArt;
 
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
-        if (autoSkip && s.autoSkipDupes !== undefined) autoSkip.checked = !!s.autoSkipDupes;
+        const resolvedAutoSkip = s.autoSkipDupes !== undefined ? !!s.autoSkipDupes : (s.auto_skip_duplicates !== undefined ? !!s.auto_skip_duplicates : true);
+        if (autoSkip) autoSkip.checked = resolvedAutoSkip;
+        App.state.settings.autoSkipDupes = resolvedAutoSkip;
+        App.state.settings.auto_skip_duplicates = resolvedAutoSkip;
+
+        const resolvedTheme = s.themeAccent || s.theme_accent || themeAccent || 'green';
+        this.setThemeAccent(resolvedTheme, true);
+
+        const savedTargetQ = s.targetQuality || s.target_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_target_quality')) || 'mp3';
+        App.state.targetQuality = (savedTargetQ === 'flac' || savedTargetQ === 'mp3') ? savedTargetQ : 'mp3';
 
         // Sync quality cards with loaded audioQuality (defaults to '192' Recommended)
         const q = s.audioQuality || s.audio_quality || '192';
@@ -4213,7 +4254,8 @@
         }
       },
 
-      async save() {
+      async save(options = {}) {
+        const silent = !!(options && options.silent);
         const folderInput = document.getElementById('settingDestinationFolder');
         const slider = document.getElementById('settingConcurrencySlider');
         const template = document.getElementById('settingFilenameTemplate');
@@ -4223,14 +4265,29 @@
 
         const currentQ = App.state.settings.audioQuality || App.state.settings.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         let targetFolder = (folderInput && folderInput.value) ? folderInput.value.trim().replace(/^["']|["']$/g, '') : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
+        const resolvedTemplate = template ? template.value : (App.state.settings.filenameTemplate || App.state.settings.filename_template || 'title_artist');
+        const resolvedEmbedLyrics = embedLyrics ? embedLyrics.checked : (App.state.settings.embedLyrics !== false);
+        const resolvedEmbedArt = embedArt ? embedArt.checked : (App.state.settings.embedArtwork !== false);
+        const resolvedAutoSkip = autoSkip ? autoSkip.checked : (App.state.settings.autoSkipDupes !== false);
+        const resolvedTheme = App.state.settings.themeAccent || App.state.settings.theme_accent || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_theme_accent')) || 'green';
+        const resolvedTargetQ = App.state.targetQuality || App.state.settings.targetQuality || 'mp3';
+
         App.state.settings = {
           destinationFolder: targetFolder,
           destination_folder: targetFolder,
           concurrency: slider ? parseInt(slider.value, 10) : App.state.settings.concurrency,
-          filenameTemplate: template ? template.value : App.state.settings.filenameTemplate,
-          embedLyrics: embedLyrics ? embedLyrics.checked : true,
-          embedArtwork: embedArt ? embedArt.checked : true,
-          autoSkipDupes: autoSkip ? autoSkip.checked : true,
+          filenameTemplate: resolvedTemplate,
+          filename_template: resolvedTemplate,
+          embedLyrics: resolvedEmbedLyrics,
+          embed_lyrics: resolvedEmbedLyrics,
+          embedArtwork: resolvedEmbedArt,
+          embed_artwork: resolvedEmbedArt,
+          autoSkipDupes: resolvedAutoSkip,
+          auto_skip_duplicates: resolvedAutoSkip,
+          themeAccent: resolvedTheme,
+          theme_accent: resolvedTheme,
+          targetQuality: resolvedTargetQ,
+          target_quality: resolvedTargetQ,
           audioQuality: currentQ,
           audio_quality: currentQ
         };
@@ -4252,6 +4309,8 @@
         try {
           localStorage.setItem('beatvault_app_settings', JSON.stringify(App.state.settings));
           localStorage.setItem('beatvault_audio_quality', currentQ);
+          localStorage.setItem('beatvault_theme_accent', resolvedTheme);
+          localStorage.setItem('beatvault_target_quality', resolvedTargetQ);
         } catch (e) {}
 
         if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
@@ -4264,7 +4323,9 @@
           }
         }
 
-        App.ui.showToast('Application configuration saved', 'success');
+        if (!silent) {
+          App.ui.showToast('Application configuration saved', 'success');
+        }
       },
 
       async selectFolder() {
@@ -4299,6 +4360,7 @@
           }
         });
         App.state.settings.themeAccent = accent;
+        App.state.settings.theme_accent = accent;
         if (save) {
           try {
             localStorage.setItem('beatvault_theme_accent', accent);
@@ -4319,19 +4381,47 @@
         }
       },
 
-      resetDefaults() {
+      async resetDefaults() {
+        let defaultFolder = '';
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_default_folder && !window.__beatvaultMockPywebview) {
+          try { defaultFolder = await window.pywebview.api.get_default_folder(); } catch (e) {}
+        }
+
+        const folderInput = document.getElementById('settingDestinationFolder');
+        if (folderInput) folderInput.value = defaultFolder;
+        const slider = document.getElementById('settingConcurrencySlider');
+        if (slider) slider.value = 2;
+        const template = document.getElementById('settingFilenameTemplate');
+        if (template) template.value = 'title_artist';
+        const embedLyrics = document.getElementById('toggleEmbedLyrics');
+        if (embedLyrics) embedLyrics.checked = true;
+        const embedArt = document.getElementById('toggleEmbedArtwork');
+        if (embedArt) embedArt.checked = true;
+        const autoSkip = document.getElementById('toggleAutoSkipDupes');
+        if (autoSkip) autoSkip.checked = true;
+
+        App.state.targetQuality = 'mp3';
         App.state.settings = {
           concurrency: 2,
           audioQuality: '192',
+          audio_quality: '192',
           filenameTemplate: 'title_artist',
-          destinationFolder: '',
-          destination_folder: '',
+          filename_template: 'title_artist',
+          destinationFolder: defaultFolder,
+          destination_folder: defaultFolder,
           embedLyrics: true,
+          embed_lyrics: true,
           embedArtwork: true,
-          autoSkipDupes: true
+          embed_artwork: true,
+          autoSkipDupes: true,
+          auto_skip_duplicates: true,
+          themeAccent: 'green',
+          theme_accent: 'green',
+          targetQuality: 'mp3',
+          target_quality: 'mp3'
         };
-        this.save();
-        this.load();
+        await this.save({ silent: true });
+        await this.load();
         App.ui.showToast('Reset settings to factory defaults', 'info');
       }
     };
