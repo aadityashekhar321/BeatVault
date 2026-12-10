@@ -281,6 +281,78 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         self.assertTrue(res["success"])
         mock_worker.cancel_track.assert_called_once_with(track_id="t1", title="Song", artist="Artist")
 
+    @patch("downloader.DownloadWorker.run")
+    @patch("downloader.DownloadWorker.__init__", return_value=None)
+    def test_embed_artwork_forwarded_and_respects_settings(self, mock_worker_init, mock_run):
+        cfg_path = os.path.join(self.test_dir, "settings.json")
+        with patch.object(self.api, "_get_config_path", return_value=cfg_path):
+            self.api.save_settings({"embed_artwork": False, "destination_folder": self.test_dir})
+            self.api.current_worker = None
+            res = self.api.start_download(
+                tracks=[{"title": "Song", "artist": "Artist", "index": 1}],
+                destination_folder=self.test_dir
+            )
+            self.assertTrue(res["success"])
+            self.assertFalse(mock_worker_init.call_args.kwargs["embed_artwork"])
+
+            # Explicit override takes precedence over persisted setting
+            self.api.current_worker = None
+            res2 = self.api.start_download(
+                tracks=[{"title": "Song", "artist": "Artist", "index": 2}],
+                destination_folder=self.test_dir,
+                embed_artwork=True
+            )
+            self.assertTrue(res2["success"])
+            self.assertTrue(mock_worker_init.call_args.kwargs["embed_artwork"])
+
+    def test_get_library_tracks_scans_disk_and_lrc(self):
+        from mutagen.id3 import ID3, TIT2, TPE1, TALB
+        mp3_path = os.path.join(self.test_dir, "Midnight City - M83.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="Midnight City"))
+        tags.add(TPE1(encoding=3, text="M83"))
+        tags.add(TALB(encoding=3, text="Hurry Up, We're Dreaming"))
+        tags.save(mp3_path)
+
+        lrc_path = os.path.join(self.test_dir, "Midnight City - M83.lrc")
+        with open(lrc_path, "w", encoding="utf-8") as f:
+            f.write("[00:01.00]Waiting in a car\n")
+
+        res = self.api.get_library_tracks(self.test_dir)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["stats"]["total_tracks"], 1)
+        self.assertGreater(res["stats"]["mp3_bytes"], 0)
+        track = res["tracks"][0]
+        self.assertEqual(track["title"], "Midnight City")
+        self.assertEqual(track["artist"], "M83")
+        self.assertTrue(track["has_lrc"])
+
+    def test_clear_cache_cleans_temp_dirs_and_respects_active_worker(self):
+        tmp_cache = tempfile.mkdtemp(prefix="beatvault_cache_")
+        try:
+            cache_file = os.path.join(tmp_cache, "temp_art.bin")
+            with open(cache_file, "wb") as f:
+                f.write(b"X" * 2048)
+
+            # Reject cleanup when worker is active
+            mock_worker = MagicMock()
+            mock_worker.stats = {"is_active": True}
+            self.api.current_worker = mock_worker
+            busy_res = self.api.clear_cache()
+            self.assertFalse(busy_res["success"])
+            self.assertTrue(os.path.exists(cache_file))
+
+            # Clean when idle
+            self.api.current_worker = None
+            clean_res = self.api.clear_cache()
+            self.assertTrue(clean_res["success"])
+            self.assertGreaterEqual(clean_res["freed_bytes"], 2048)
+            self.assertFalse(os.path.exists(tmp_cache))
+        finally:
+            shutil.rmtree(tmp_cache, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

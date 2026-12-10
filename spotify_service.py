@@ -134,6 +134,16 @@ class SpotifyService:
             duration_ms = item.get("duration", 0)
             uri = item.get("uri", "")
 
+            # Extract per-item image if present, else inherit album/playlist cover art
+            item_cover = ""
+            item_visual = item.get("visualIdentity", {}) if isinstance(item.get("visualIdentity"), dict) else {}
+            item_imgs = item_visual.get("image") or item.get("images") or []
+            if isinstance(item_imgs, list) and item_imgs:
+                item_cover = item_imgs[0].get("url", "") if isinstance(item_imgs[0], dict) else ""
+            elif isinstance(item.get("image"), str):
+                item_cover = item.get("image", "")
+            resolved_item_cover = item_cover or cover_url
+
             # Audio preview if available
             audio_preview = item.get("audioPreview", {}).get("url") if isinstance(item.get("audioPreview"), dict) else None
 
@@ -145,7 +155,7 @@ class SpotifyService:
                 "artist": track_artist.strip(),
                 "duration_ms": duration_ms,
                 "duration_formatted": self.format_duration(duration_ms),
-                "cover_url": "",
+                "cover_url": resolved_item_cover,
                 "audio_preview": audio_preview,
                 "status": "queued",
                 "status_message": "Queued",

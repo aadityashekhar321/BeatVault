@@ -230,6 +230,33 @@ class TestEmbedLyricsToMp3(unittest.TestCase):
         lrc_path = os.path.join(self.test_dir, "test_track.lrc")
         self.assertFalse(os.path.exists(lrc_path))
 
+    @patch("requests.get")
+    def test_fetch_lyrics_prefers_local_sidecar_lrc_offline(self, mock_get):
+        lrc_path = os.path.join(self.test_dir, "test_track.lrc")
+        with open(lrc_path, "w", encoding="utf-8") as f:
+            f.write("[00:02.50]Offline synced verse\n[00:06.00]Second line")
+
+        lyrics = LyricsService.fetch_lyrics("Test Track", "Artist", file_path=self.mp3_path)
+        self.assertIsNotNone(lyrics)
+        self.assertIn("[00:02.50]Offline synced verse", lyrics["synced"])
+        self.assertIn("Offline synced verse", lyrics["plain"])
+        mock_get.assert_not_called()
+
+    def test_load_local_lyrics_from_id3_tags(self):
+        from mutagen.id3 import ID3, USLT, TXXX
+        mp3_with_tags = os.path.join(self.test_dir, "tagged_track.mp3")
+        with open(mp3_with_tags, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 400)
+        tags = ID3()
+        tags.add(USLT(encoding=3, lang="eng", desc="Lyrics", text="Plain offline verse"))
+        tags.add(TXXX(encoding=3, desc="LYRICS", text="[00:01.00]Tagged synced verse"))
+        tags.save(mp3_with_tags)
+
+        local = LyricsService.load_local_lyrics(mp3_with_tags)
+        self.assertIsNotNone(local)
+        self.assertEqual(local["synced"], "[00:01.00]Tagged synced verse")
+        self.assertEqual(local["plain"], "Plain offline verse")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -334,6 +334,24 @@ class TestSmartDurationMatcher(unittest.TestCase):
         self.assertTrue(worker._is_cancelled(t1))
         self.assertFalse(worker._is_cancelled(t2))
 
+    @patch("downloader.requests.get")
+    def test_embed_artwork_disabled_skips_apic_frame(self, mock_get):
+        from mutagen.id3 import ID3
+        mp3_path = os.path.join(self.test_dir, "no_art.mp3")
+        valid_frame = b"\xff\xfb\x90\x00" + (b"\x00" * 413)  # 417-byte 128kbps 44.1kHz MPEG1 Layer3 frame
+        with open(mp3_path, "wb") as f:
+            f.write(valid_frame * 4)
+
+        track = {"title": "No Cover", "artist": "Test Artist", "cover_url": "https://example.com/art.jpg"}
+        worker = DownloadWorker([track], destination_folder=self.test_dir, embed_artwork=False)
+        worker._embed_id3_tags(mp3_path, track)
+
+        mock_get.assert_not_called()
+        tags = ID3(mp3_path)
+        self.assertEqual(tags.getall("APIC"), [])
+        self.assertEqual(str(tags["TIT2"].text[0]), "No Cover")
+        self.assertEqual(str(tags["TPE1"].text[0]), "Test Artist")
+
 
 if __name__ == "__main__":
     unittest.main()

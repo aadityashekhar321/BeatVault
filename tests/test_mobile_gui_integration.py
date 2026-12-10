@@ -398,7 +398,7 @@ class TestDesktopGUIFixesAndParity(unittest.TestCase):
     def test_lyrics_fallback_polite_empty_state(self):
         """6. Verify lyrics engine displays clean empty state without falling back to SAMPLE_LRC."""
         self.assertIn("No synchronized lyrics available for this track.", self.html)
-        self.assertIn("microphone-slash", self.html)
+        self.assertIn("mic_off", self.html)
         # Ensure SAMPLE_LRC is not assigned as fallback inside loadForTrack
         match = re.search(r"async loadForTrack\([\s\S]*?\{([\s\S]*?)\n\s{6}\},", self.html)
         self.assertTrue(match, "loadForTrack implementation should be found")
@@ -845,6 +845,75 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertNotIn('(MP3 320kbps)', self.mobile_html, "Mobile inspector meta count must not hardcode (MP3 320kbps)")
         self.assertNotIn('Synthesizing MP3 320kbps', self.mobile_html, "Mobile progress step must not hardcode MP3 320kbps")
 
+    def test_epic_artwork_showcase_mode(self):
+        """Verify Desktop GUI Artwork Showcase view, vinyl stage, spectrum visualizer, and modal transport controls."""
+        for el_id in (
+            'id="btnHeaderArtwork"',
+            'id="btnModeCover"',
+            'id="btnModeLyrics"',
+            'id="nowPlayingArtworkStage"',
+            'id="nowPlayingLyricsStage"',
+            'id="artworkAmbientBg"',
+            'id="artworkVinylDisc"',
+            'id="artworkStageCover"',
+            'id="artworkCanvasVisualizer"',
+            'id="artworkQualityBadge"',
+            'id="artworkTrackTitle"',
+            'id="btnArtworkLike"',
+            'id="artworkNextCard"',
+            'id="nowPlayingTransportBar"',
+            'id="nowPlayingSeek"',
+            'id="btnModalPlay"',
+            'id="modalVolume"',
+        ):
+            self.assertIn(el_id, self.gui_html, f"Artwork mode element {el_id} must exist in Desktop GUI")
+
+        self.assertIn("setMode(mode)", self.gui_html)
+        self.assertIn("syncNowPlayingMetadata()", self.gui_html)
+        self.assertIn("toggleFavorite()", self.gui_html)
+        self.assertIn("setBackgroundInert(", self.gui_html)
+        modal_match = re.search(r'id="nowPlayingModal"[\s\S]*?id="nowPlayingTransportBar"[\s\S]*?</footer>', self.gui_html)
+        self.assertTrue(modal_match, "nowPlayingModal section must exist")
+        self.assertNotIn('>HI-RES<', modal_match.group(0), "Artwork card must not hardcode HI-RES badge")
+
+    def test_karaoke_and_visualizer_hardening(self):
+        """Verify offline lyrics pass-through, race guard, XSS escaping, Shuffle Up-Next sync, responsiveness, and real spectrum analyzer."""
+        self.assertIn("this.activeRequestKey = key;", self.gui_html)
+        self.assertIn("if (this.activeRequestKey !== key) return;", self.gui_html)
+        self.assertIn("escapeHtml(str)", self.gui_html)
+        self.assertIn("App.ui.escapeHtml(l.text)", self.gui_html)
+        self.assertIn("analyzeAudioSource(src)", self.gui_html)
+        self.assertIn("decodeAudioData", self.gui_html)
+        self.assertIn("unplayedIndices[this.unplayedIndices.length - 1]", self.gui_html)
+        self.assertIn("calc(100vh-235px)", self.gui_html)
+        self.assertNotIn("fa-microphone-slash", self.gui_html, "Dead FontAwesome class must be replaced by Material Symbols")
+
+    def test_other_screens_fixes_and_sync(self):
+        """Verify fixes across Library, Settings, Queue, Inspector, Ingest, Search, Updater, Player, and Modals."""
+        # Library fixes: filtered index playback, bitrate sort, disk sync, donut SVG, conditional LRC
+        self.assertIn("filteredLibraryTracks", self.gui_html)
+        self.assertIn("sortMode === 'bitrate'", self.gui_html)
+        self.assertIn("syncFromDisk", self.gui_html)
+        self.assertIn('id="libraryDonutPrimary"', self.gui_html)
+        self.assertIn("t.has_lrc", self.gui_html)
+        # Settings & Queue accuracy: embedArtwork forwarding, real clear_cache, honest bitrate labels, cancel race fix, retry button
+        self.assertIn("embedArtwork", self.gui_html)
+        self.assertIn("clear_cache", self.gui_html)
+        self.assertNotIn("120MB freed", self.gui_html)
+        self.assertNotIn("128 kbps Opus", self.gui_html)
+        self.assertIn("retryCompletedTask", self.gui_html)
+        self.assertIn("queueBandwidthLinePath", self.gui_html)
+        self.assertNotIn("App.state.activeTasks.shift()", self.gui_html)
+        # Ingest, Search, Updater & Player safety
+        self.assertIn("search_single_song", self.gui_html)
+        self.assertIn('id="btnClearMediaUrl"', self.gui_html)
+        self.assertIn("this.latestRelease = res;", self.gui_html)
+        self.assertIn("playHistory", self.gui_html)
+        lap_match = re.search(r"async loadAndPlay\(track\) \{([\s\S]*?)\n\s{6}\},", self.gui_html)
+        self.assertTrue(lap_match, "loadAndPlay body must be found")
+        self.assertNotIn("rain_heavy.ogg", lap_match.group(1))
+        self.assertIn("if (applyAllChk) applyAllChk.checked = false;", self.gui_html)
+
 
 class TestMobileServerAndServiceWorkerRobustness(unittest.TestCase):
     """Test suite verifying mobile_server.py MIME types, CORS, and sw.js cache strategies."""
@@ -911,6 +980,27 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
 
         res_none = self.api.get_audio_data(None)
         self.assertFalse(res_none["success"])
+
+    def test_get_audio_data_extracts_embedded_apic_cover(self):
+        """get_audio_data should extract embedded ID3 APIC cover artwork as cover_data_url for offline Artwork/Karaoke display."""
+        import tempfile, shutil
+        from mutagen.id3 import ID3, APIC
+        tmp_dir = tempfile.mkdtemp(prefix="beatvault_cover_")
+        try:
+            mp3_path = os.path.join(tmp_dir, "cover_test.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write(b"\xff\xfb\x90\x00" + b"\x00" * 400)
+            tags = ID3()
+            tags.add(APIC(encoding=3, mime="image/png", type=3, desc="Front Cover", data=b"\x89PNG\r\n\x1a\nTEST"))
+            tags.save(mp3_path)
+
+            res = self.api.get_audio_data(mp3_path)
+            self.assertTrue(res["success"])
+            self.assertTrue(res["data_url"].startswith("data:audio/mpeg;base64,"))
+            self.assertIn("cover_data_url", res)
+            self.assertTrue(res["cover_data_url"].startswith("data:image/png;base64,"))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def test_scan_duplicates_edge_cases(self):
         """scan_duplicates should handle non-list tracks and invalid folder paths safely."""

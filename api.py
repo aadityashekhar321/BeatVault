@@ -1,8 +1,13 @@
 import os
 import sys
+import re
 import json
+import glob
+import shutil
 import base64
+import hashlib
 import logging
+import tempfile
 import threading
 import requests
 from typing import Dict, Any, List, Optional
@@ -289,9 +294,45 @@ class AppAPI:
             logger.error(f"Direct song search error: {e}")
             return {"success": False, "error": str(e)}
 
+    @staticmethod
+    def _extract_embedded_cover(file_path: str) -> Optional[str]:
+        """Extracts embedded cover art (ID3 APIC, FLAC picture, or MP4 covr) as a data URI."""
+        try:
+            ext = os.path.splitext(file_path)[1].lower()
+            if ext == ".mp3":
+                from mutagen.id3 import ID3
+                tags = ID3(file_path)
+                for frame in tags.getall("APIC"):
+                    if getattr(frame, "data", None):
+                        mime = getattr(frame, "mime", None) or "image/jpeg"
+                        b64 = base64.b64encode(frame.data).decode("utf-8")
+                        return f"data:{mime};base64,{b64}"
+            elif ext == ".flac":
+                from mutagen.flac import FLAC
+                audio = FLAC(file_path)
+                if getattr(audio, "pictures", None):
+                    pic = audio.pictures[0]
+                    if getattr(pic, "data", None):
+                        mime = getattr(pic, "mime", None) or "image/jpeg"
+                        b64 = base64.b64encode(pic.data).decode("utf-8")
+                        return f"data:{mime};base64,{b64}"
+            elif ext == ".m4a":
+                from mutagen.mp4 import MP4, MP4Cover
+                audio = MP4(file_path)
+                covers = audio.tags.get("covr") if audio.tags else None
+                if covers:
+                    raw = bytes(covers[0])
+                    mime = "image/png" if getattr(covers[0], "imageformat", None) == MP4Cover.FORMAT_PNG else "image/jpeg"
+                    b64 = base64.b64encode(raw).decode("utf-8")
+                    return f"data:{mime};base64,{b64}"
+        except Exception:
+            pass
+        return None
+
     def get_audio_data(self, file_path: str) -> Dict[str, Any]:
         """
-        Reads a local audio file (MP3, FLAC, WAV, M4A, etc.) and returns base64 audio data for the in-app player.
+        Reads a local audio file (MP3, FLAC, WAV, M4A, etc.) and returns base64 audio data
+        plus embedded cover art data URI when present for the in-app player.
         """
         if not file_path or not isinstance(file_path, str) or not os.path.exists(file_path):
             return {"success": False, "error": "File not found"}
@@ -310,25 +351,229 @@ class AppAPI:
             with open(file_path, "rb") as f:
                 encoded = base64.b64encode(f.read()).decode("utf-8")
             data_uri = f"data:{mime_type};base64,{encoded}"
-            return {"success": True, "data_url": data_uri, "mime_type": mime_type}
+            result: Dict[str, Any] = {"success": True, "data_url": data_uri, "mime_type": mime_type}
+            cover_data_url = self._extract_embedded_cover(file_path)
+            if cover_data_url:
+                result["cover_data_url"] = cover_data_url
+            return result
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def get_lyrics(self, title: str, artist: str = "", duration_sec: Optional[int] = None) -> Dict[str, Any]:
+    def get_lyrics(
+        self,
+        title: str = "",
+        artist: str = "",
+        duration_sec: Optional[int] = None,
+        file_path: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
-        Fetches synchronized and plain lyrics for the studio karaoke drawer.
+        Fetches synchronized and plain lyrics (preferring local .lrc / embedded ID3 tags,
+        falling back to LRCLIB).
         """
-        if not title:
+        if not title and not file_path:
             return {"success": False, "error": "Title is required"}
         try:
             from lyrics_service import LyricsService
-            lyrics = LyricsService.fetch_lyrics(title, artist, duration_sec)
+            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=file_path)
             if lyrics:
                 return {"success": True, "lyrics": lyrics}
             return {"success": False, "error": "No lyrics found"}
         except Exception as e:
             logger.error(f"Error fetching lyrics: {e}")
             return {"success": False, "error": str(e)}
+
+    def _get_temp_cache_paths(self) -> List[str]:
+        """Returns BeatVault temporary cache directories safe for cleanup telemetry."""
+        paths: List[str] = []
+        tmp_root = tempfile.gettempdir()
+        for prefix in ("beatvault_dl_*", "beatvault_cache_*", "beatvault_update_*"):
+            paths.extend(glob.glob(os.path.join(tmp_root, prefix)))
+        app_cache = os.path.join(os.path.dirname(self._get_config_path()), "cache")
+        if os.path.exists(app_cache):
+            paths.append(app_cache)
+        return paths
+
+    @staticmethod
+    def _measure_path_bytes(path: str) -> int:
+        if not path or not os.path.exists(path):
+            return 0
+        if os.path.isfile(path):
+            try:
+                return os.path.getsize(path)
+            except OSError:
+                return 0
+        total = 0
+        for root, _, files in os.walk(path):
+            for fname in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, fname))
+                except OSError:
+                    pass
+        return total
+
+    def get_library_tracks(self, folder_path: str = "") -> Dict[str, Any]:
+        """Scans the configured destination folder for downloaded audio files and real disk sizes."""
+        settings_res = self.get_settings()
+        default_dest = settings_res.get("settings", {}).get("destination_folder")
+        folder = self._resolve_safe_folder(folder_path or default_dest)
+
+        cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
+
+        if not folder or not os.path.isdir(folder):
+            return {
+                "success": True,
+                "folder": folder,
+                "tracks": [],
+                "stats": {
+                    "total_tracks": 0,
+                    "total_bytes": 0,
+                    "flac_bytes": 0,
+                    "mp3_bytes": 0,
+                    "cache_bytes": cache_bytes,
+                    "flac_count": 0
+                }
+            }
+
+        audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
+        tracks: List[Dict[str, Any]] = []
+        flac_bytes = 0
+        mp3_bytes = 0
+        flac_count = 0
+
+        try:
+            entries = sorted(
+                (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
+                key=lambda e: e.stat().st_mtime,
+                reverse=True
+            )
+            import mutagen
+            from mutagen.id3 import ID3
+
+            for entry in entries:
+                stat = entry.stat()
+                size_bytes = stat.st_size
+                size_mb = round(size_bytes / (1024 * 1024), 2)
+                ext = os.path.splitext(entry.name)[1].lower()
+                stem = os.path.splitext(entry.name)[0]
+                has_lrc = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
+
+                # Parse fallback title/artist from filename
+                clean_stem = re.sub(r"^\d+\.\s+", "", stem)
+                if " - " in clean_stem:
+                    f_title, f_artist = [p.strip() for p in clean_stem.split(" - ", 1)]
+                else:
+                    f_title, f_artist = clean_stem, "Unknown Artist"
+
+                title = f_title or entry.name
+                artist = f_artist or "Unknown Artist"
+                album = "Single"
+                duration_sec = 0
+                bitrate_kbps = 192
+                is_flac = ext == ".flac"
+
+                try:
+                    mf = mutagen.File(entry.path)
+                    if mf is not None and getattr(mf, "info", None) is not None:
+                        length = getattr(mf.info, "length", 0) or 0
+                        duration_sec = int(round(length))
+                        raw_br = getattr(mf.info, "bitrate", 0) or 0
+                        if raw_br > 0:
+                            bitrate_kbps = int(round(raw_br / 1000))
+                    if ext == ".mp3":
+                        tags = ID3(entry.path)
+                        if tags.get("TIT2"):
+                            title = str(tags["TIT2"].text[0])
+                        if tags.get("TPE1"):
+                            artist = str(tags["TPE1"].text[0])
+                        if tags.get("TALB"):
+                            album = str(tags["TALB"].text[0])
+                        if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
+                            has_lrc = True
+                    elif mf is not None and getattr(mf, "tags", None):
+                        t = mf.tags
+                        if t.get("title"):
+                            title = str(t["title"][0])
+                        if t.get("artist"):
+                            artist = str(t["artist"][0])
+                        if t.get("album"):
+                            album = str(t["album"][0])
+                except Exception:
+                    pass
+
+                dur_fmt = "0:00"
+                if duration_sec > 0:
+                    hrs = duration_sec // 3600
+                    mins = (duration_sec % 3600) // 60
+                    secs = duration_sec % 60
+                    dur_fmt = f"{hrs}:{mins:02d}:{secs:02d}" if hrs > 0 else f"{mins}:{secs:02d}"
+
+                if is_flac:
+                    quality_label = "FLAC Lossless"
+                    flac_bytes += size_bytes
+                    flac_count += 1
+                    bitrate_kbps = max(bitrate_kbps, 900)
+                else:
+                    ext_label = ext.lstrip(".").upper()
+                    quality_label = f"{bitrate_kbps}kbps {ext_label}" if bitrate_kbps > 0 else ext_label
+                    mp3_bytes += size_bytes
+
+                tracks.append({
+                    "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                    "title": title,
+                    "artist": artist,
+                    "album": album,
+                    "duration": dur_fmt,
+                    "duration_sec": duration_sec,
+                    "quality": quality_label,
+                    "bitrate": bitrate_kbps,
+                    "size_bytes": size_bytes,
+                    "size": size_mb,
+                    "file_path": entry.path,
+                    "destination_file": entry.path,
+                    "isFlac": is_flac,
+                    "has_lrc": has_lrc,
+                    "addedAt": int(stat.st_mtime * 1000)
+                })
+
+            return {
+                "success": True,
+                "folder": folder,
+                "tracks": tracks,
+                "stats": {
+                    "total_tracks": len(tracks),
+                    "total_bytes": flac_bytes + mp3_bytes,
+                    "flac_bytes": flac_bytes,
+                    "mp3_bytes": mp3_bytes,
+                    "cache_bytes": cache_bytes,
+                    "flac_count": flac_count
+                }
+            }
+        except Exception as e:
+            logger.error(f"Error scanning library folder: {e}")
+            return {"success": False, "error": str(e)}
+
+    def clear_cache(self) -> Dict[str, Any]:
+        """Safely clears BeatVault temporary download/cache files on disk without touching saved music."""
+        if self.current_worker and self.current_worker.stats.get("is_active"):
+            return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
+
+        freed_bytes = 0
+        for p in self._get_temp_cache_paths():
+            size_before = self._measure_path_bytes(p)
+            try:
+                if os.path.isdir(p):
+                    shutil.rmtree(p, ignore_errors=False)
+                elif os.path.isfile(p):
+                    os.remove(p)
+                freed_bytes += size_before
+            except Exception as e:
+                logger.debug(f"Skipped cache path {p}: {e}")
+
+        return {
+            "success": True,
+            "freed_bytes": freed_bytes,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 2)
+        }
 
     def scan_duplicates(self, tracks: List[Dict[str, Any]], folder: str) -> Dict[str, Any]:
         """
@@ -380,7 +625,8 @@ class AppAPI:
         filename_template: str = "title_artist",
         embed_lyrics: bool = True,
         save_lrc_file: bool = True,
-        concurrency: int = 2
+        concurrency: int = 2,
+        embed_artwork: Optional[bool] = None
     ) -> Dict[str, Any]:
         """
         Starts the download queue worker with configurable concurrency in a background thread.
@@ -435,6 +681,12 @@ class AppAPI:
         def on_finished(stats):
             self._send_event_to_frontend("download_finished", stats)
 
+        resolved_embed_artwork = (
+            bool(self.get_settings().get("settings", {}).get("embed_artwork", True))
+            if embed_artwork is None
+            else bool(embed_artwork)
+        )
+
         self.current_worker = DownloadWorker(
             tracks=tracks,
             destination_folder=destination_folder,
@@ -447,7 +699,8 @@ class AppAPI:
             on_progress=on_progress,
             on_track_complete=on_track_complete,
             on_duplicate_detected=on_duplicate_detected,
-            on_finished=on_finished
+            on_finished=on_finished,
+            embed_artwork=resolved_embed_artwork
         )
 
         self.worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)

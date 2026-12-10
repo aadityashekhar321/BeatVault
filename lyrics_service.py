@@ -69,11 +69,88 @@ class LyricsService:
         return entries
 
     @classmethod
-    def fetch_lyrics(cls, title: str, artist: str, duration_sec: Optional[int] = None) -> Optional[Dict[str, str]]:
+    def load_local_lyrics(cls, file_path: Optional[str]) -> Optional[Dict[str, str]]:
         """
-        Fetches lyrics from LRCLIB.
+        Loads lyrics from a companion .lrc file or embedded ID3/Vorbis tags
+        for offline Karaoke playback.
+        """
+        if not file_path or not isinstance(file_path, str) or not os.path.exists(file_path):
+            return None
+
+        synced = ""
+        plain = ""
+
+        # 1. Check companion .lrc file alongside audio file
+        base_path = os.path.splitext(file_path)[0]
+        lrc_path = f"{base_path}.lrc"
+        if os.path.isfile(lrc_path):
+            try:
+                with open(lrc_path, "r", encoding="utf-8") as f:
+                    content = f.read().strip()
+                if content:
+                    if re.search(r"\[\d{2}:\d{2}(?:\.\d{2,3})?\]", content):
+                        synced = content
+                        plain = "\n".join(e["text"] for e in cls.parse_lrc(content) if e.get("text"))
+                    else:
+                        plain = content
+            except Exception as e:
+                logger.debug(f"Could not read local LRC file {lrc_path}: {e}")
+
+        # 2. Check embedded audio tags if .lrc didn't provide both
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext == ".mp3" and (not synced or not plain):
+            try:
+                tags = ID3(file_path)
+                if not synced:
+                    for frame in tags.getall("TXXX"):
+                        if (getattr(frame, "desc", "") or "").upper() == "LYRICS" and getattr(frame, "text", None):
+                            txt = "\n".join(str(x) for x in frame.text).strip()
+                            if txt:
+                                synced = txt
+                                break
+                if not plain:
+                    for frame in tags.getall("USLT"):
+                        txt = (getattr(frame, "text", "") or "").strip()
+                        if txt:
+                            plain = txt
+                            break
+            except Exception as e:
+                logger.debug(f"Could not inspect MP3 lyrics tags in {file_path}: {e}")
+        elif ext == ".flac" and (not synced or not plain):
+            try:
+                from mutagen.flac import FLAC
+                flac_audio = FLAC(file_path)
+                if flac_audio.tags:
+                    raw = (flac_audio.tags.get("SYNCEDLYRICS") or flac_audio.tags.get("LYRICS") or [""])[0]
+                    raw = str(raw).strip()
+                    if raw:
+                        if re.search(r"\[\d{2}:\d{2}(?:\.\d{2,3})?\]", raw):
+                            synced = synced or raw
+                        else:
+                            plain = plain or raw
+            except Exception as e:
+                logger.debug(f"Could not inspect FLAC lyrics tags in {file_path}: {e}")
+
+        if synced or plain:
+            return {"plain": plain, "synced": synced}
+        return None
+
+    @classmethod
+    def fetch_lyrics(
+        cls,
+        title: str,
+        artist: str,
+        duration_sec: Optional[int] = None,
+        file_path: Optional[str] = None
+    ) -> Optional[Dict[str, str]]:
+        """
+        Loads local .lrc / embedded tags first (offline), then queries LRCLIB if synced lyrics are missing.
         Returns dict with 'plain' and 'synced' lyrics if found, else None.
         """
+        local_lyrics = cls.load_local_lyrics(file_path)
+        if local_lyrics and local_lyrics.get("synced"):
+            return local_lyrics
+
         clean_title = cls.clean_text(title)
         clean_artist = cls.clean_text(artist)
 
@@ -99,19 +176,20 @@ class LyricsService:
         # 2. Try search endpoint as fallback
         try:
             search_query = f"{clean_artist} {clean_title}".strip()
-            resp = requests.get(f"{cls.BASE_URL}/search", params={"q": search_query}, timeout=5)
-            if resp.status_code == 200:
-                results = resp.json()
-                if results and isinstance(results, list):
-                    best = results[0]
-                    plain = best.get("plainLyrics")
-                    synced = best.get("syncedLyrics")
-                    if plain or synced:
-                        return {"plain": plain or "", "synced": synced or ""}
+            if search_query:
+                resp = requests.get(f"{cls.BASE_URL}/search", params={"q": search_query}, timeout=5)
+                if resp.status_code == 200:
+                    results = resp.json()
+                    if results and isinstance(results, list):
+                        best = results[0]
+                        plain = best.get("plainLyrics")
+                        synced = best.get("syncedLyrics")
+                        if plain or synced:
+                            return {"plain": plain or "", "synced": synced or ""}
         except Exception as e:
             logger.debug(f"Search lyrics fetch error: {e}")
 
-        return None
+        return local_lyrics
 
     @classmethod
     def embed_lyrics_to_mp3(

@@ -40,7 +40,8 @@ class DownloadWorker:
         on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_track_complete: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_duplicate_detected: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
-        on_finished: Optional[Callable[[Dict[str, Any]], None]] = None
+        on_finished: Optional[Callable[[Dict[str, Any]], None]] = None,
+        embed_artwork: bool = True
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -49,6 +50,7 @@ class DownloadWorker:
         self.filename_template = filename_template  # "title_artist", "artist_title", "track_title_artist", "title_only"
         self.embed_lyrics = embed_lyrics
         self.save_lrc_file = save_lrc_file
+        self.embed_artwork = bool(embed_artwork)
         self.max_concurrency = max_concurrency  # strictly 2 as requested
 
         self.on_progress = on_progress
@@ -688,26 +690,28 @@ class DownloadWorker:
                 cover_url = track.get("cover_url", "")
 
             if cover_url:
-                try:
-                    img_resp = requests.get(cover_url, timeout=10)
-                    if img_resp.status_code == 200:
-                        mime_type = "image/jpeg"
-                        if "png" in cover_url.lower():
-                            mime_type = "image/png"
-                        elif "webp" in cover_url.lower():
-                            mime_type = "image/webp"
+                track["cover_url"] = cover_url
+                if self.embed_artwork:
+                    try:
+                        img_resp = requests.get(cover_url, timeout=10)
+                        if img_resp.status_code == 200:
+                            mime_type = "image/jpeg"
+                            if "png" in cover_url.lower():
+                                mime_type = "image/png"
+                            elif "webp" in cover_url.lower():
+                                mime_type = "image/webp"
 
-                        audio.tags.add(
-                            APIC(
-                                encoding=3,
-                                mime=mime_type,
-                                type=3,  # Front Cover
-                                desc="Front Cover",
-                                data=img_resp.content
+                            audio.tags.add(
+                                APIC(
+                                    encoding=3,
+                                    mime=mime_type,
+                                    type=3,  # Front Cover
+                                    desc="Front Cover",
+                                    data=img_resp.content
+                                )
                             )
-                        )
-                except Exception as img_err:
-                    logger.warning(f"Could not download song cover art: {img_err}")
+                    except Exception as img_err:
+                        logger.warning(f"Could not download song cover art: {img_err}")
 
             audio.save(v2_version=3)
         except Exception as e:
