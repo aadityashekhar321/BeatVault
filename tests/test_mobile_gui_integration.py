@@ -645,7 +645,7 @@ class TestLegacyFeaturesAdapted(unittest.TestCase):
         self.assertIn("prompt('Paste playlist or track URL", self.html)
 
     def test_theme_accent_swatches_and_persistence(self):
-        """5. Verify Studio Theme Accent switcher (Green, Cyan, Purple, Orange) and localStorage persistence."""
+        """5. Verify Studio Theme Accent switcher (Green, Cyan, Purple, Orange) updates live CSS tokens and persists."""
         self.assertIn("theme-accent-btn", self.html)
         self.assertIn('data-theme-accent="green"', self.html)
         self.assertIn('data-theme-accent="cyan"', self.html)
@@ -653,6 +653,10 @@ class TestLegacyFeaturesAdapted(unittest.TestCase):
         self.assertIn('data-theme-accent="orange"', self.html)
         self.assertIn("setThemeAccent", self.html)
         self.assertIn("beatvault_theme_accent", self.html)
+        self.assertIn('rgb(var(--primary-rgb) / <alpha-value>)', self.html)
+        self.assertIn('rgb(var(--primary-container-rgb) / <alpha-value>)', self.html)
+        for accent in ("green", "cyan", "purple", "orange"):
+            self.assertIn(f'html[data-accent="{accent}"]', self.html)
 
 
 class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):

@@ -33,11 +33,11 @@
             "inverse-on-surface": "#2c3039",
             "outline": "#869585",
             "outline-variant": "#3d4a3d",
-            "surface-tint": "#53e076",
-            "primary": "#53e076",
-            "on-primary": "#003914",
-            "primary-container": "#1db954",
-            "on-primary-container": "#004118",
+            "surface-tint": "rgb(var(--primary-rgb) / <alpha-value>)",
+            "primary": "rgb(var(--primary-rgb) / <alpha-value>)",
+            "on-primary": "var(--on-primary)",
+            "primary-container": "rgb(var(--primary-container-rgb) / <alpha-value>)",
+            "on-primary-container": "var(--on-primary-container)",
             "inverse-primary": "#006e2d",
             "secondary": "#4cd7f6",
             "on-secondary": "#003640",
@@ -59,9 +59,9 @@
             mono: ["JetBrains Mono", "Cascadia Code", "Consolas", "monospace"]
           },
           boxShadow: {
-            "glow-primary": "0 0 24px rgba(29, 185, 84, 0.35)",
+            "glow-primary": "0 0 24px rgb(var(--primary-container-rgb) / 0.35)",
             "glow-secondary": "0 0 24px rgba(76, 215, 246, 0.30)",
-            "glow-accent": "0 0 32px rgba(29, 185, 84, 0.22)",
+            "glow-accent": "0 0 32px rgb(var(--primary-container-rgb) / 0.22)",
             "elevation-1": "0 2px 10px rgba(0, 0, 0, 0.35)",
             "elevation-2": "0 10px 30px rgba(0, 0, 0, 0.50)"
           }
@@ -77,21 +77,38 @@
     }
 
     /* Dynamic Theme Accent System */
+    :root,
+    html[data-accent="green"] {
+      --primary: #53e076;
+      --primary-rgb: 83 224 118;
+      --primary-container: #1db954;
+      --primary-container-rgb: 29 185 84;
+      --on-primary: #003914;
+      --on-primary-container: #004118;
+    }
     html[data-accent="cyan"] {
       --primary: #4cd7f6;
+      --primary-rgb: 76 215 246;
       --primary-container: #03b5d3;
+      --primary-container-rgb: 3 181 211;
+      --on-primary: #003640;
+      --on-primary-container: #00232a;
     }
     html[data-accent="purple"] {
       --primary: #af8eff;
+      --primary-rgb: 175 142 255;
       --primary-container: #9333ea;
+      --primary-container-rgb: 147 51 234;
+      --on-primary: #27005d;
+      --on-primary-container: #ffffff;
     }
     html[data-accent="orange"] {
       --primary: #fb923c;
+      --primary-rgb: 251 146 60;
       --primary-container: #ea580c;
-    }
-    html[data-accent="green"], :root {
-      --primary: #53e076;
-      --primary-container: #1db954;
+      --primary-container-rgb: 234 88 12;
+      --on-primary: #431407;
+      --on-primary-container: #ffffff;
     }
     html, body {
       margin: 0;
@@ -102,6 +119,12 @@
       overflow-x: hidden;
       user-select: none;
       -webkit-font-smoothing: antialiased;
+    }
+    body {
+      background-image: radial-gradient(circle at 85% 0%, rgb(var(--primary-rgb) / 0.08), transparent 45%);
+    }
+    input[type="checkbox"] {
+      accent-color: var(--primary-container);
     }
 
     /* Tabular figures for telemetry, timers, and speeds */
@@ -122,7 +145,7 @@
       border-radius: 9999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: #53e076;
+      background: var(--primary);
     }
 
     /* Glassmorphism Classes */
@@ -159,8 +182,8 @@
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      background: #53e076;
-      box-shadow: 0 0 10px rgba(83, 224, 118, 0.7);
+      background: var(--primary);
+      box-shadow: 0 0 10px rgb(var(--primary-rgb) / 0.7);
       cursor: pointer;
       transition: transform 0.15s ease;
     }
@@ -225,7 +248,7 @@
       <div class="flex items-center justify-between min-w-0">
         <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="App.nav.goTo('ingest')">
           <div class="w-10 h-10 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
-            <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgba(83,224,118,0.4)]"/>
+            <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]"/>
           </div>
           <div class="sidebar-text flex flex-col min-w-0 transition-opacity duration-200">
             <span class="font-bold text-base tracking-tight text-on-surface truncate">BeatVault</span>
@@ -1257,7 +1280,7 @@
             <div class="bg-surface-container-low rounded-2xl p-5 shadow-sm border border-white/5 flex items-center justify-between gap-4">
               <div class="flex items-center gap-3.5">
                 <div class="w-11 h-11 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
-                  <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgba(83,224,118,0.4)]"/>
+                  <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]"/>
                 </div>
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
@@ -4170,6 +4193,16 @@
 
         const savedTargetQ = s.targetQuality || s.target_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_target_quality')) || 'mp3';
         App.state.targetQuality = (savedTargetQ === 'flac' || savedTargetQ === 'mp3') ? savedTargetQ : 'mp3';
+        document.querySelectorAll('.quality-btn').forEach(btn => {
+          const isSelected = btn.getAttribute('data-quality') === App.state.targetQuality;
+          if (isSelected) {
+            btn.classList.add('bg-primary-container', 'text-on-primary-container', 'font-bold', 'shadow-sm');
+            btn.classList.remove('text-on-surface-variant', 'font-medium');
+          } else {
+            btn.classList.remove('bg-primary-container', 'text-on-primary-container', 'font-bold', 'shadow-sm');
+            btn.classList.add('text-on-surface-variant', 'font-medium');
+          }
+        });
 
         // Sync quality cards with loaded audioQuality (defaults to '192' Recommended)
         const q = s.audioQuality || s.audio_quality || '192';
@@ -5197,7 +5230,7 @@
         current.className = 'lyric-line active-lyric-card relative overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
         const txt = current.querySelector('.lyric-text');
         if (txt) {
-          txt.className = 'lyric-text text-base font-extrabold text-on-surface tracking-tight truncate drop-shadow-[0_0_12px_rgba(83,224,118,0.5)]';
+          txt.className = 'lyric-text text-base font-extrabold text-on-surface tracking-tight truncate drop-shadow-[0_0_12px_rgb(var(--primary-rgb)/0.5)]';
         }
 
         // Smooth scroll to active line
@@ -5267,12 +5300,13 @@
         const barW = 4;
         const gap = 2;
 
+        const accentPrimary = (getComputedStyle(document.documentElement).getPropertyValue('--primary') || '').trim() || '#53e076';
         for (let i = 0; i < bars; i++) {
           const barH = Math.max(3, Math.floor(Math.random() * h * 0.9));
           const x = i * (barW + gap);
           const y = h - barH;
 
-          this.ctx.fillStyle = i % 2 === 0 ? '#53e076' : '#4cd7f6';
+          this.ctx.fillStyle = i % 2 === 0 ? accentPrimary : '#4cd7f6';
           this.ctx.fillRect(x, y, barW, barH);
         }
       },
