@@ -50,7 +50,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Actions Build:** Pushing changes under `BeatVault-Android/` triggers `.github/workflows/build-android-apk.yml` and uploads **`BeatVault-Android-v1.6.9-APK`** (`BeatVault-v1.6.9-android-debug.apk`) under the **Actions** tab.
+- **GitHub Releases & Actions:** Ready APK builds (`BeatVault-v1.6.9-android-debug.apk`) are uploaded automatically to [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases/latest) alongside **Actions** artifacts whenever `BeatVault-Android/` updates or a `v*` / `android-v*` tag is pushed.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 

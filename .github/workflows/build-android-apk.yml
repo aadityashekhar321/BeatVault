@@ -1,4 +1,4 @@
-name: Build BeatVault Android APK
+name: Build & Release BeatVault Android APK
 
 on:
   push:
@@ -7,7 +7,18 @@ on:
     paths:
       - 'BeatVault-Android/**'
       - '.github/workflows/build-android-apk.yml'
+    tags:
+      - 'v*'
+      - 'android-v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Target GitHub Release Tag (defaults to v<versionName>, e.g. v1.6.9)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
   test-and-build-apk:
@@ -35,6 +46,9 @@ jobs:
           echo "Using Python for Chaquopy: $PY_BIN"
           "$PY_BIN" --version
           echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
+          APP_VER="$(grep -oE 'versionName\s*=\s*"[^"]+"' BeatVault-Android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
+          APP_VER="${APP_VER:-1.6.9}"
+          echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
           "$PY_BIN" -m pip install --upgrade pip
           "$PY_BIN" -m pip install yt-dlp mutagen requests
           "$PY_BIN" -B -m unittest discover -s BeatVault-Android/tests -v
@@ -70,13 +84,44 @@ jobs:
             exit 1
           fi
           mkdir -p BeatVault-Android/dist
-          cp "$APK_SRC" BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
-          ls -lh BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
+          APK_OUT="BeatVault-Android/dist/BeatVault-v${APP_VER}-android-debug.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
+          ls -lh "$APK_OUT"
 
       - name: Upload BeatVault Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BeatVault-Android-v1.6.9-APK
-          path: BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
+          name: BeatVault-Android-v${{ env.APP_VER }}-APK
+          path: ${{ env.APK_OUT }}
           retention-days: 90
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TARGET_TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_RELEASE_TAG}" ]]; then
+            TARGET_TAG="${INPUT_RELEASE_TAG}"
+          else
+            TARGET_TAG="v${APP_VER}"
+          fi
+          echo "Publishing ${APK_OUT} to GitHub Release: ${TARGET_TAG}"
+          for attempt in 1 2 3; do
+            if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+              if gh release upload "$TARGET_TAG" "$APK_OUT" --clobber; then
+                exit 0
+              fi
+            else
+              if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault ${TARGET_TAG}" --generate-notes; then
+                exit 0
+              fi
+            fi
+            echo "Attempt ${attempt} retrying in 5s..."
+            sleep 5
+          done
+          echo "Failed to publish APK to GitHub Release ${TARGET_TAG}"
+          exit 1
