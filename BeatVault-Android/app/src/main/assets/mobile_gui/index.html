@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.6.9</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.0</div>
       </div>
     </div>
     <button type="button" id="headerStatusBtn" class="header-status-pill" aria-label="Engine and queue status">
@@ -1405,7 +1405,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.6.9 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.0 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -3311,7 +3311,7 @@
               dlBtn.textContent = 'Download BeatVault v' + res.latest_version + ' APK';
               dlBtn.classList.remove('hidden');
             } else if (res && res.success !== false) {
-              el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.6.9') + ').';
+              el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.0') + ').';
               if (res.apk_download_url) {
                 dlBtn.textContent = 'Download APK from GitHub Release';
                 dlBtn.classList.remove('hidden');

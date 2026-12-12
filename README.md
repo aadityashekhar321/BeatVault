@@ -6,9 +6,9 @@
 
 **Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
 
-[![Release](https://img.shields.io/badge/Release-v1.6.9--stable-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.7.0--stable-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-181%2F181%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-184%2F184%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -50,7 +50,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Releases & Actions:** Ready APK builds (`BeatVault-v1.6.9-android-debug.apk`) are uploaded automatically to [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases/latest) alongside **Actions** artifacts whenever `BeatVault-Android/` updates or a `v*` / `android-v*` tag is pushed.
+- **GitHub Releases & Actions:** Ready APK builds (`BeatVault-v1.7.0-android-debug.apk`) are uploaded automatically to [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases/latest) alongside **Actions** artifacts whenever `BeatVault-Android/` updates or a `v*` / `android-v*` tag is pushed.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
@@ -83,7 +83,7 @@ BeatVault/
 ├── lyrics_service.py               # LRCLIB synced lyrics (.lrc & ID3 USLT)
 ├── tray_and_media_service.py       # Windows system tray & global media keys
 ├── updater.py                      # GitHub release check & asset downloader
-├── version.py                      # Central release metadata (v1.6.9)
+├── version.py                      # Central release metadata (v1.7.0)
 ├── gui/index.html                  # Desktop Obsidian Sonic GUI
 ├── BeatVault-Android/              # Standalone native Android (.apk) project
 ├── .github/workflows/              # CI release (.exe) & Android APK build workflows
@@ -109,8 +109,8 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_platform_service.py` | 33 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers |
 | `test_updater.py` | 8 | Semver comparison & GitHub releases check |
 | `test_gui_integration.py` | 47 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
-| `test_android_backend.py` | 5 | Android Chaquopy API, SAF folder picker, FFmpegKit & HTTP 206 checks |
-| **Total** | **181** | **100% Passing** |
+| `test_android_backend.py` | 8 | Android Chaquopy API, SAF folder picker, FFmpegKit, Updater & HTTP 206 checks |
+| **Total** | **184** | **100% Passing** |
 
 ---
 

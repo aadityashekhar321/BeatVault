@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.6.9")
+        self.assertEqual(initial["app_version"], "1.7.0")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.6.9")
+                self.assertEqual(health["version"], "1.7.0")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -485,9 +485,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 return self._payload
 
         payload_with_apk = {
-            "tag_name": "android-v1.7.0",
-            "name": "BeatVault v1.7.0",
-            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.0",
+            "tag_name": "android-v1.8.0",
+            "name": "BeatVault v1.8.0",
+            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.8.0",
             "body": "Android background playback + MediaSession",
             "published_at": "2026-12-12T00:00:00Z",
             "assets": [
@@ -498,25 +498,25 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                     "download_count": 10,
                 },
                 {
-                    "name": "BeatVault-Android-v1.7.0.apk",
+                    "name": "BeatVault-Android-v1.8.0.apk",
                     "size": 32000000,
-                    "browser_download_url": "https://example.com/BeatVault-Android-v1.7.0.apk",
+                    "browser_download_url": "https://example.com/BeatVault-Android-v1.8.0.apk",
                     "download_count": 25,
                 },
             ],
         }
         with patch("updater.requests.get", return_value=FakeResp(200, payload_with_apk)):
-            res = UpdateChecker(current_version="1.6.9").check_for_updates()
+            res = UpdateChecker(current_version="1.7.0").check_for_updates()
             self.assertTrue(res["success"])
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "1.7.0")
-            self.assertEqual(res["apk_download_url"], "https://example.com/BeatVault-Android-v1.7.0.apk")
+            self.assertEqual(res["latest_version"], "1.8.0")
+            self.assertEqual(res["apk_download_url"], "https://example.com/BeatVault-Android-v1.8.0.apk")
             self.assertEqual(res["download_url"], res["apk_download_url"])
 
         payload_no_apk = {
-            "tag_name": "v1.6.9",
-            "name": "BeatVault v1.6.9",
-            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.6.9",
+            "tag_name": "v1.7.0",
+            "name": "BeatVault v1.7.0",
+            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.0",
             "assets": [
                 {
                     "name": "BeatVault_Setup.exe",
@@ -527,7 +527,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             ],
         }
         with patch("updater.requests.get", return_value=FakeResp(200, payload_no_apk)):
-            res2 = UpdateChecker(current_version="1.6.9").check_for_updates()
+            res2 = UpdateChecker(current_version="1.7.0").check_for_updates()
             self.assertTrue(res2["success"])
             self.assertFalse(res2["update_available"])
             self.assertEqual(res2["apk_download_url"], "")

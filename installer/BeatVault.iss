@@ -4,7 +4,7 @@
 ; =====================================================================
 
 #define MyAppName "BeatVault"
-#define MyAppVersion "1.6.9"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "Aaditya Shekhar"
 #define MyAppURL "https://github.com/aadityashekhar321/BeatVault"
 #define MyAppExeName "BeatVault.exe"
