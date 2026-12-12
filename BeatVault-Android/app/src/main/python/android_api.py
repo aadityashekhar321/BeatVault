@@ -1,0 +1,673 @@
+import os
+import re
+import glob
+import json
+import time
+import shutil
+import hashlib
+import logging
+import tempfile
+import threading
+from collections import deque
+from urllib.parse import quote
+from typing import Dict, Any, List, Optional, Tuple
+
+import requests
+
+from version import __version__, get_version_info
+from platform_service import PlatformService
+from duplicate_detector import DuplicateDetector
+from lyrics_service import LyricsService
+from downloader import DownloadWorker
+from updater import UpdateChecker
+import ffmpeg_bridge
+
+logger = logging.getLogger("android_api")
+
+
+class AndroidAppAPI:
+    """
+    Standalone Android BeatVault API backing the embedded mobile WebView UI.
+    Persists settings to Android app private filesDir, manages downloads via
+    DownloadWorker + JNI FFmpegKit, and scans the local mobile audio vault.
+    """
+
+    def __init__(self, app_files_dir: Optional[str] = None, default_music_dir: Optional[str] = None):
+        self.version = __version__
+        self._app_files_dir = os.path.abspath(
+            app_files_dir or os.path.join(os.path.expanduser("~"), ".beatvault_android")
+        )
+        os.makedirs(self._app_files_dir, exist_ok=True)
+        self._default_music_dir = os.path.abspath(
+            default_music_dir or os.path.join(os.path.expanduser("~"), "Music", "BeatVault")
+        )
+        self._platform_service = PlatformService()
+        self._update_checker = UpdateChecker(current_version=__version__)
+        self.current_worker: Optional[DownloadWorker] = None
+        self._worker_thread: Optional[threading.Thread] = None
+
+        self._event_lock = threading.Lock()
+        self._event_seq = 0
+        self._events: deque = deque(maxlen=500)
+
+    def _emit_event(self, event_name: str, data: Any) -> None:
+        with self._event_lock:
+            self._event_seq += 1
+            self._events.append({
+                "seq": self._event_seq,
+                "event": event_name,
+                "data": data,
+            })
+
+    def poll_events(self, since: int = 0) -> Dict[str, Any]:
+        with self._event_lock:
+            items = [e for e in self._events if e["seq"] > since]
+            latest_seq = self._event_seq
+        return {"events": items, "latest_seq": latest_seq}
+
+    def _get_config_path(self) -> str:
+        os.makedirs(self._app_files_dir, exist_ok=True)
+        return os.path.join(self._app_files_dir, "settings.json")
+
+    def get_default_folder(self) -> str:
+        os.makedirs(self._default_music_dir, exist_ok=True)
+        return self._default_music_dir
+
+    def _resolve_safe_folder(self, folder_path: Optional[str]) -> str:
+        if not folder_path or not isinstance(folder_path, str):
+            return self.get_default_folder()
+        cleaned = folder_path.strip().strip('"').strip("'")
+        if not cleaned or not os.path.isabs(cleaned):
+            return self.get_default_folder()
+        return os.path.normpath(cleaned)
+
+    @staticmethod
+    def _sync_setting_keys(data: Dict[str, Any], fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        src = dict(fallback or {})
+        src.update(data)
+
+        def pick(snake: str, camel: str, default: Any):
+            if snake in data:
+                return data[snake]
+            if camel in data:
+                return data[camel]
+            if snake in src:
+                return src[snake]
+            if camel in src:
+                return src[camel]
+            return default
+
+        quality = str(pick("audio_quality", "audioQuality", "192"))
+        src["audio_quality"] = quality
+        src["audioQuality"] = quality
+
+        target_q = str(pick("target_quality", "targetQuality", "mp3")).lower()
+        if target_q not in ("mp3", "flac"):
+            target_q = "mp3"
+        src["target_quality"] = target_q
+        src["targetQuality"] = target_q
+
+        template = str(pick("filename_template", "filenameTemplate", "title_artist"))
+        src["filename_template"] = template
+        src["filenameTemplate"] = template
+
+        try:
+            conc = int(pick("concurrency", "concurrency", 2))
+        except (ValueError, TypeError):
+            conc = 2
+        src["concurrency"] = max(1, min(conc, 4))
+
+        embed_lyrics = bool(pick("embed_lyrics", "embedLyrics", True))
+        src["embed_lyrics"] = embed_lyrics
+        src["embedLyrics"] = embed_lyrics
+
+        embed_artwork = bool(pick("embed_artwork", "embedArtwork", True))
+        src["embed_artwork"] = embed_artwork
+        src["embedArtwork"] = embed_artwork
+
+        auto_skip = bool(pick("auto_skip_duplicates", "autoSkipDupes", True))
+        src["auto_skip_duplicates"] = auto_skip
+        src["autoSkipDupes"] = auto_skip
+
+        accent = str(pick("theme_accent", "themeAccent", "green")).lower()
+        if accent not in ("green", "cyan", "purple", "orange"):
+            accent = "green"
+        src["theme_accent"] = accent
+        src["themeAccent"] = accent
+
+        wifi_only = bool(pick("wifi_only", "wifiOnly", False))
+        src["wifi_only"] = wifi_only
+        src["wifiOnly"] = wifi_only
+
+        export_pub = bool(pick("export_public_music", "exportPublicMusic", True))
+        src["export_public_music"] = export_pub
+        src["exportPublicMusic"] = export_pub
+
+        dest = data.get("destination_folder") or data.get("destinationFolder") or src.get("destination_folder") or src.get("destinationFolder")
+        if dest:
+            src["destination_folder"] = dest
+            src["destinationFolder"] = dest
+
+        return src
+
+    def get_settings(self) -> Dict[str, Any]:
+        default_folder = self.get_default_folder()
+        defaults = {
+            "concurrency": 2,
+            "audio_quality": "192",
+            "target_quality": "mp3",
+            "filename_template": "title_artist",
+            "embed_lyrics": True,
+            "embed_artwork": True,
+            "auto_skip_duplicates": True,
+            "theme_accent": "green",
+            "wifi_only": False,
+            "export_public_music": True,
+            "destination_folder": default_folder,
+            "destinationFolder": default_folder,
+        }
+        saved: Dict[str, Any] = {}
+        config_file = self._get_config_path()
+        if os.path.exists(config_file):
+            try:
+                with open(config_file, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, dict):
+                        saved = loaded
+            except Exception as e:
+                logger.warning(f"Error reading settings.json: {e}")
+
+        merged = self._sync_setting_keys(saved, defaults)
+        folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
+        merged["destination_folder"] = folder
+        merged["destinationFolder"] = folder
+        return {"success": True, "settings": merged, "app_version": self.version}
+
+    def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(settings, dict):
+            return {"success": False, "error": "Settings must be a dictionary"}
+        config_file = self._get_config_path()
+        try:
+            current = self.get_settings().get("settings", {})
+            merged = self._sync_setting_keys(settings, current)
+            raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
+            folder = self._resolve_safe_folder(raw_folder)
+            merged["destination_folder"] = folder
+            merged["destinationFolder"] = folder
+
+            os.makedirs(folder, exist_ok=True)
+            os.makedirs(os.path.dirname(config_file), exist_ok=True)
+            with open(config_file, "w", encoding="utf-8") as f:
+                json.dump(merged, f, indent=2, ensure_ascii=False)
+            return {"success": True, "settings": merged}
+        except Exception as e:
+            logger.error(f"Error saving settings: {e}")
+            return {"success": False, "error": str(e)}
+
+    def load_playlist(self, url: str) -> Dict[str, Any]:
+        if not url or not isinstance(url, str) or not url.strip():
+            return {"success": False, "error": "Invalid or empty URL"}
+        try:
+            data = self._platform_service.fetch_metadata(url.strip())
+            return {"success": True, "data": data}
+        except Exception as e:
+            logger.error(f"Error loading playlist: {e}")
+            return {"success": False, "error": str(e)}
+
+    def search_single_song(self, query: str) -> Dict[str, Any]:
+        if not query or not query.strip():
+            return {"success": False, "error": "Search query cannot be empty"}
+        try:
+            resp = requests.get(
+                "https://itunes.apple.com/search",
+                params={"term": query.strip(), "entity": "song", "limit": 8},
+                timeout=8,
+            )
+            if resp.status_code != 200:
+                return {"success": False, "error": f"Search returned status {resp.status_code}"}
+
+            results = resp.json().get("results", [])
+            tracks = []
+            for idx, item in enumerate(results):
+                dur_ms = item.get("trackTimeMillis", 0)
+                sec = int(dur_ms / 1000)
+                dur_fmt = f"{sec // 60}:{sec % 60:02d}" if sec > 0 else "0:00"
+                artwork = item.get("artworkUrl100", "")
+                if artwork:
+                    artwork = artwork.replace("100x100bb", "600x600bb")
+                tracks.append({
+                    "index": idx + 1,
+                    "id": f"direct_{item.get('trackId', idx + 1)}",
+                    "title": item.get("trackName", "Unknown Title"),
+                    "artist": item.get("artistName", "Unknown Artist"),
+                    "album": item.get("collectionName", "Single"),
+                    "duration_ms": dur_ms,
+                    "duration_formatted": dur_fmt,
+                    "duration": dur_fmt,
+                    "cover_url": artwork,
+                    "audio_preview": item.get("previewUrl", ""),
+                    "status": "queued",
+                    "status_message": "Ready",
+                    "progress": 0,
+                    "selected": True,
+                    "duplicate_info": None,
+                })
+            return {"success": True, "tracks": tracks}
+        except Exception as e:
+            logger.error(f"Direct song search error: {e}")
+            return {"success": False, "error": str(e)}
+
+    @staticmethod
+    def extract_embedded_cover_bytes(file_path: str) -> Optional[Tuple[bytes, str]]:
+        try:
+            ext = os.path.splitext(file_path)[1].lower()
+            if ext == ".mp3":
+                from mutagen.id3 import ID3
+                tags = ID3(file_path)
+                for frame in tags.getall("APIC"):
+                    if getattr(frame, "data", None):
+                        return bytes(frame.data), (getattr(frame, "mime", None) or "image/jpeg")
+            elif ext == ".flac":
+                from mutagen.flac import FLAC
+                audio = FLAC(file_path)
+                if getattr(audio, "pictures", None):
+                    pic = audio.pictures[0]
+                    if getattr(pic, "data", None):
+                        return bytes(pic.data), (getattr(pic, "mime", None) or "image/jpeg")
+            elif ext == ".m4a":
+                from mutagen.mp4 import MP4, MP4Cover
+                audio = MP4(file_path)
+                covers = audio.tags.get("covr") if audio.tags else None
+                if covers:
+                    mime = "image/png" if getattr(covers[0], "imageformat", None) == MP4Cover.FORMAT_PNG else "image/jpeg"
+                    return bytes(covers[0]), mime
+        except Exception:
+            pass
+        return None
+
+    def get_lyrics(
+        self,
+        title: str = "",
+        artist: str = "",
+        duration_sec: Optional[int] = None,
+        file_path: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not title and not file_path:
+            return {"success": False, "error": "Title is required"}
+        try:
+            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=file_path)
+            if lyrics:
+                return {"success": True, "lyrics": lyrics}
+            return {"success": False, "error": "No lyrics found"}
+        except Exception as e:
+            logger.error(f"Error fetching lyrics: {e}")
+            return {"success": False, "error": str(e)}
+
+    def _get_temp_cache_paths(self) -> List[str]:
+        paths: List[str] = []
+        tmp_root = tempfile.gettempdir()
+        for prefix in ("beatvault_dl_*", "spot_dl_*", "beatvault_cache_*"):
+            paths.extend(glob.glob(os.path.join(tmp_root, prefix)))
+        app_cache = os.path.join(self._app_files_dir, "cache")
+        if os.path.exists(app_cache):
+            paths.append(app_cache)
+        return paths
+
+    @staticmethod
+    def _measure_path_bytes(path: str) -> int:
+        if not path or not os.path.exists(path):
+            return 0
+        if os.path.isfile(path):
+            try:
+                return os.path.getsize(path)
+            except OSError:
+                return 0
+        total = 0
+        for root, _, files in os.walk(path):
+            for fname in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, fname))
+                except OSError:
+                    pass
+        return total
+
+    def get_library_tracks(self, folder_path: str = "") -> Dict[str, Any]:
+        settings = self.get_settings().get("settings", {})
+        folder = self._resolve_safe_folder(folder_path or settings.get("destination_folder"))
+        cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
+
+        # Free disk space on target partition
+        free_bytes = 0
+        try:
+            check_target = folder if os.path.exists(folder) else self._app_files_dir
+            free_bytes = shutil.disk_usage(check_target).free
+        except Exception:
+            pass
+
+        if not folder or not os.path.isdir(folder):
+            return {
+                "success": True,
+                "folder": folder,
+                "tracks": [],
+                "stats": {
+                    "total_tracks": 0,
+                    "total_bytes": 0,
+                    "flac_bytes": 0,
+                    "mp3_bytes": 0,
+                    "cache_bytes": cache_bytes,
+                    "free_bytes": free_bytes,
+                    "flac_count": 0,
+                },
+            }
+
+        audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
+        tracks: List[Dict[str, Any]] = []
+        flac_bytes = 0
+        mp3_bytes = 0
+        flac_count = 0
+
+        try:
+            entries = sorted(
+                (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
+                key=lambda e: e.stat().st_mtime,
+                reverse=True,
+            )
+            import mutagen
+            from mutagen.id3 import ID3
+
+            for entry in entries:
+                stat = entry.stat()
+                size_bytes = stat.st_size
+                size_mb = round(size_bytes / (1024 * 1024), 2)
+                ext = os.path.splitext(entry.name)[1].lower()
+                stem = os.path.splitext(entry.name)[0]
+                has_lrc = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
+
+                clean_stem = re.sub(r"^\d+\.\s+", "", stem)
+                if " - " in clean_stem:
+                    f_title, f_artist = [p.strip() for p in clean_stem.split(" - ", 1)]
+                else:
+                    f_title, f_artist = clean_stem, "Unknown Artist"
+
+                title = f_title or entry.name
+                artist = f_artist or "Unknown Artist"
+                album = "Single"
+                duration_sec = 0
+                bitrate_kbps = 192
+                is_flac = ext == ".flac"
+
+                try:
+                    mf = mutagen.File(entry.path)
+                    if mf is not None and getattr(mf, "info", None) is not None:
+                        length = getattr(mf.info, "length", 0) or 0
+                        duration_sec = int(round(length))
+                        raw_br = getattr(mf.info, "bitrate", 0) or 0
+                        if raw_br > 0:
+                            bitrate_kbps = int(round(raw_br / 1000))
+                    if ext == ".mp3":
+                        tags = ID3(entry.path)
+                        if tags.get("TIT2"):
+                            title = str(tags["TIT2"].text[0])
+                        if tags.get("TPE1"):
+                            artist = str(tags["TPE1"].text[0])
+                        if tags.get("TALB"):
+                            album = str(tags["TALB"].text[0])
+                        if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
+                            has_lrc = True
+                    elif mf is not None and getattr(mf, "tags", None):
+                        t = mf.tags
+                        if t.get("title"):
+                            title = str(t["title"][0])
+                        if t.get("artist"):
+                            artist = str(t["artist"][0])
+                        if t.get("album"):
+                            album = str(t["album"][0])
+                        if not has_lrc and t.get("lyrics"):
+                            has_lrc = True
+                except Exception:
+                    pass
+
+                dur_fmt = "0:00"
+                if duration_sec > 0:
+                    mins = duration_sec // 60
+                    secs = duration_sec % 60
+                    dur_fmt = f"{mins}:{secs:02d}"
+
+                if is_flac:
+                    quality_label = "FLAC Lossless"
+                    flac_bytes += size_bytes
+                    flac_count += 1
+                    bitrate_kbps = max(bitrate_kbps, 900)
+                else:
+                    ext_label = ext.lstrip(".").upper()
+                    quality_label = f"{bitrate_kbps}kbps {ext_label}" if bitrate_kbps > 0 else ext_label
+                    mp3_bytes += size_bytes
+
+                encoded_path = quote(entry.path, safe="")
+                tracks.append({
+                    "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                    "title": title,
+                    "artist": artist,
+                    "album": album,
+                    "duration": dur_fmt,
+                    "duration_sec": duration_sec,
+                    "quality": quality_label,
+                    "bitrate": bitrate_kbps,
+                    "size_bytes": size_bytes,
+                    "size": size_mb,
+                    "file_path": entry.path,
+                    "destination_file": entry.path,
+                    "stream_url": f"/api/stream?path={encoded_path}",
+                    "cover_url": f"/api/cover?path={encoded_path}",
+                    "isFlac": is_flac,
+                    "has_lrc": has_lrc,
+                    "addedAt": int(stat.st_mtime * 1000),
+                })
+
+            return {
+                "success": True,
+                "folder": folder,
+                "tracks": tracks,
+                "stats": {
+                    "total_tracks": len(tracks),
+                    "total_bytes": flac_bytes + mp3_bytes,
+                    "flac_bytes": flac_bytes,
+                    "mp3_bytes": mp3_bytes,
+                    "cache_bytes": cache_bytes,
+                    "free_bytes": free_bytes,
+                    "flac_count": flac_count,
+                },
+            }
+        except Exception as e:
+            logger.error(f"Error scanning library: {e}")
+            return {"success": False, "error": str(e)}
+
+    def delete_library_track(self, file_path: str) -> Dict[str, Any]:
+        if not file_path or not isinstance(file_path, str):
+            return {"success": False, "error": "Missing file path"}
+        settings = self.get_settings().get("settings", {})
+        library_dir = os.path.abspath(settings.get("destination_folder") or self.get_default_folder())
+        abs_target = os.path.abspath(file_path)
+        if os.path.commonpath([library_dir, abs_target]) != library_dir:
+            return {"success": False, "error": "Access denied outside mobile music library"}
+        try:
+            if os.path.exists(abs_target):
+                os.remove(abs_target)
+            lrc_path = f"{os.path.splitext(abs_target)[0]}.lrc"
+            if os.path.exists(lrc_path):
+                os.remove(lrc_path)
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def clear_cache(self) -> Dict[str, Any]:
+        if self.current_worker and self.current_worker.stats.get("is_active"):
+            return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
+        freed_bytes = 0
+        for p in self._get_temp_cache_paths():
+            size_before = self._measure_path_bytes(p)
+            try:
+                if os.path.isdir(p):
+                    shutil.rmtree(p, ignore_errors=False)
+                elif os.path.isfile(p):
+                    os.remove(p)
+                freed_bytes += size_before
+            except Exception:
+                pass
+        return {
+            "success": True,
+            "freed_bytes": freed_bytes,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+        }
+
+    def scan_duplicates(self, tracks: List[Dict[str, Any]], folder: str = "") -> Dict[str, Any]:
+        if not isinstance(tracks, list):
+            return {"success": False, "error": "Tracks must be a list"}
+        target_dir = self._resolve_safe_folder(folder or self.get_settings().get("settings", {}).get("destination_folder"))
+        os.makedirs(target_dir, exist_ok=True)
+        try:
+            detector = DuplicateDetector(target_dir)
+            duplicate_count = 0
+            results = []
+            for track in tracks:
+                if not isinstance(track, dict):
+                    continue
+                dup = detector.check_duplicate(track.get("title", ""), track.get("artist", ""))
+                copy_t = dict(track)
+                if dup:
+                    duplicate_count += 1
+                    copy_t["duplicate_info"] = dup
+                    copy_t["status"] = "duplicate"
+                    copy_t["status_message"] = f"Duplicate: {dup['existing_file_name']}"
+                else:
+                    copy_t["duplicate_info"] = None
+                    copy_t["status"] = "queued"
+                    copy_t["status_message"] = "Ready"
+                results.append(copy_t)
+            return {"success": True, "duplicate_count": duplicate_count, "tracks": results}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def start_download(
+        self,
+        tracks: List[Dict[str, Any]],
+        destination_folder: str = "",
+        playlist_title: str = "BeatVault Playlist",
+        audio_quality: str = "192",
+        filename_template: str = "title_artist",
+        embed_lyrics: bool = True,
+        save_lrc_file: bool = True,
+        concurrency: int = 2,
+        embed_artwork: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        if self.current_worker and self.current_worker.stats.get("is_active"):
+            if (self._worker_thread and not self._worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
+                self.current_worker.stats["is_active"] = False
+            else:
+                return {"success": False, "error": "A download session is already active"}
+
+        if not tracks or not isinstance(tracks, list):
+            return {"success": False, "error": "No tracks to download"}
+
+        settings = self.get_settings().get("settings", {})
+        if settings.get("wifi_only"):
+            net = ffmpeg_bridge.get_network_state()
+            if not net.get("connected", True):
+                return {"success": False, "error": "No internet connection detected"}
+            if not net.get("is_wifi", True):
+                return {"success": False, "error": "Wi-Fi Only mode is enabled in Settings"}
+
+        target_folder = self._resolve_safe_folder(destination_folder or settings.get("destination_folder"))
+        os.makedirs(target_folder, exist_ok=True)
+
+        try:
+            conc_val = max(1, min(int(concurrency), 4))
+        except (ValueError, TypeError):
+            conc_val = int(settings.get("concurrency", 2))
+
+        resolved_artwork = bool(settings.get("embed_artwork", True)) if embed_artwork is None else bool(embed_artwork)
+        export_pub = bool(settings.get("export_public_music", True))
+
+        def on_progress(payload):
+            self._emit_event("download_progress", payload)
+
+        def on_track_complete(payload):
+            self._emit_event("track_complete", payload)
+
+        def on_duplicate_detected(track, dup_info):
+            self._emit_event("duplicate_detected", {"track": track, "duplicate_info": dup_info})
+
+        def on_finished(stats):
+            self._emit_event("download_finished", stats)
+
+        self.current_worker = DownloadWorker(
+            tracks=tracks,
+            destination_folder=target_folder,
+            playlist_title=playlist_title,
+            audio_quality=audio_quality,
+            filename_template=filename_template,
+            embed_lyrics=embed_lyrics,
+            save_lrc_file=save_lrc_file,
+            max_concurrency=conc_val,
+            on_progress=on_progress,
+            on_track_complete=on_track_complete,
+            on_duplicate_detected=on_duplicate_detected,
+            on_finished=on_finished,
+            embed_artwork=resolved_artwork,
+            export_public_music=export_pub,
+        )
+
+        self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
+        self._worker_thread.start()
+        return {"success": True, "message": "Download started", "destination_folder": target_folder}
+
+    def respond_duplicate(self, decision: str = "skip", apply_to_all: bool = False) -> Dict[str, Any]:
+        if not self.current_worker:
+            return {"success": False, "error": "No active worker"}
+        norm = "replace" if decision == "overwrite" else str(decision)
+        self.current_worker.provide_duplicate_decision(norm, bool(apply_to_all))
+        return {"success": True}
+
+    def pause_download(self) -> Dict[str, Any]:
+        if not self.current_worker:
+            return {"success": False, "error": "No active download"}
+        self.current_worker.pause()
+        return {"success": True}
+
+    def resume_download(self) -> Dict[str, Any]:
+        if not self.current_worker:
+            return {"success": False, "error": "No active download"}
+        self.current_worker.resume()
+        return {"success": True}
+
+    def cancel_download(self) -> Dict[str, Any]:
+        if not self.current_worker:
+            return {"success": False, "error": "No active download"}
+        self.current_worker.cancel()
+        return {"success": True}
+
+    def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> Dict[str, Any]:
+        if not self.current_worker:
+            return {"success": False, "error": "No active download"}
+        self.current_worker.cancel_track(track_id=track_id, title=title, artist=artist)
+        return {"success": True}
+
+    def get_status(self) -> Dict[str, Any]:
+        if self.current_worker:
+            return {"success": True, "stats": self.current_worker.stats}
+        return {"success": False, "message": "Idle"}
+
+    def get_version_info(self) -> Dict[str, Any]:
+        return {"success": True, "info": get_version_info()}
+
+    def check_for_updates(self, manual: bool = False) -> Dict[str, Any]:
+        try:
+            return self._update_checker.check_for_updates(manual=manual)
+        except Exception as e:
+            return {
+                "success": False,
+                "update_available": False,
+                "current_version": self.version,
+                "latest_version": self.version,
+                "error": str(e),
+            }

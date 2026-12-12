@@ -1,0 +1,41 @@
+# BeatVault Android (`.apk`) Build & Verification Guide
+
+Isolated Native Android Studio / Gradle project for **BeatVault v1.6.9** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
+
+## Architecture Summary
+- **UI Layer:** Offline-capable WebView loading local HTTP loopback UI from `app/src/main/assets/mobile_gui/index.html` with 1:1 Desktop feature parity (Ingest, Inspector, Queue, Mobile Library, Artwork Vinyl Showcase + Audio Spectrum Visualizer + Synced Karaoke Lyrics, Settings & 4 Studio Accent Themes).
+- **Embedded Python Engine:** `Chaquopy 17.2.0` running `Python 3.11` (`yt-dlp`, `mutagen`, `requests`) + `ThreadingHTTPServer` (`mobile_server_bridge.py` + `android_api.py`) with HTTP `206 Partial Content` range audio streaming and `/api/cover` artwork extraction.
+- **Native JNI Audio Transcoding:** `dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9` invoked via JNI (`AndroidHostBridge.kt`), avoiding Android 10–15 `W^X` SELinux subprocess blocks.
+- **Storage & OS Integration:** Scoped `MediaStore` export into public `Music/BeatVault` (`StorageHelper.kt`), background Foreground Service notifications with Cancel (`DownloadForegroundService.kt`), native Android `ACTION_SEND` share-link ingest, hardware Back handling, and `FileProvider` track sharing.
+
+## Gradle & SDK Stack
+- Android Gradle Plugin: `8.7.3` (`build.gradle.kts`)
+- Kotlin Android Plugin: `1.9.24`
+- Chaquopy Plugin: `17.2.0` (`Python 3.11`)
+- Gradle Distribution: `8.9` (`gradle/wrapper/gradle-wrapper.properties`)
+- SDK Targets: `minSdk = 24`, `targetSdk = 35`, `compileSdk = 35`, Java `17`
+- ABIs: `armeabi-v7a`, `arm64-v8a`, `x86_64`
+
+## Building the Binary `.apk`
+
+### Option A: Android Studio (Recommended)
+1. Open **Android Studio** -> **Open** -> select this `BeatVault-Android` folder.
+2. Wait for Gradle Sync (downloads Android SDK 35 components, Chaquopy 17.2.0, Python 3.11 wheels, and `ffmpeg-kit-audio:8.1.9`).
+3. Click **Build -> Build Bundle(s) / APK(s) -> Build APK(s)** (or click **Run** to install directly on your USB-connected / Wi-Fi ADB phone).
+4. Generated APK path:
+   `app/build/outputs/apk/debug/app-debug.apk`
+
+### Option B: Command Line (Windows with JDK 17 + Android SDK 35 + Gradle)
+If you install JDK 17 and Google's `android` CLI / Android SDK (`platforms;android-35`, `build-tools;35.0.0`):
+```powershell
+cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
+gradle wrapper --gradle-version 8.9
+.\gradlew.bat assembleDebug
+```
+
+## Offline Backend & UI Integrity Tests
+Run all Python unit and local HTTP integration tests without requiring an Android device:
+```powershell
+cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
+python -B -m unittest discover -s tests -v
+```

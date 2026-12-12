@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BeatVault" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/obsidian_bg</item>
+        <item name="android:statusBarColor">@color/obsidian_bg</item>
+        <item name="android:navigationBarColor">@color/obsidian_nav</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <color name="obsidian_bg">#0F131C</color>
+    <color name="obsidian_nav">#0A0E16</color>
+</resources>

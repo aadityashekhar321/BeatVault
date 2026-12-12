@@ -1,0 +1,748 @@
+import os
+import time
+import shutil
+import logging
+import threading
+import tempfile
+import concurrent.futures
+from typing import Dict, Any, List, Optional, Callable
+
+import requests
+import yt_dlp
+from mutagen.mp3 import MP3
+from mutagen.flac import FLAC, Picture
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, APIC, COMM
+
+from duplicate_detector import DuplicateDetector
+from lyrics_service import LyricsService
+import ffmpeg_bridge
+
+logger = logging.getLogger("android_downloader")
+
+
+class DownloadWorker:
+    _serializable = False
+
+    def __init__(
+        self,
+        tracks: List[Dict[str, Any]],
+        destination_folder: str,
+        playlist_title: str = "BeatVault Playlist",
+        audio_quality: str = "192",
+        filename_template: str = "title_artist",
+        embed_lyrics: bool = True,
+        save_lrc_file: bool = True,
+        max_concurrency: int = 2,
+        on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_track_complete: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_duplicate_detected: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
+        on_finished: Optional[Callable[[Dict[str, Any]], None]] = None,
+        embed_artwork: bool = True,
+        export_public_music: bool = True,
+    ):
+        self.tracks = tracks
+        self.destination_folder = destination_folder
+        self.playlist_title = playlist_title
+        self.audio_quality = audio_quality
+        self.filename_template = filename_template
+        self.embed_lyrics = embed_lyrics
+        self.save_lrc_file = save_lrc_file
+        self.embed_artwork = bool(embed_artwork)
+        self.export_public_music = bool(export_public_music)
+        self.max_concurrency = max(1, min(int(max_concurrency or 2), 4))
+
+        self.on_progress = on_progress
+        self.on_track_complete = on_track_complete
+        self.on_duplicate_detected = on_duplicate_detected
+        self.on_finished = on_finished
+
+        self.detector = DuplicateDetector(destination_folder)
+
+        self._stop_event = threading.Event()
+        self._pause_event = threading.Event()
+        self._pause_event.set()
+        self._cancelled_track_keys = set()
+
+        self._stats_lock = threading.RLock()
+        self._detector_lock = threading.Lock()
+        self._duplicate_prompt_lock = threading.Lock()
+
+        self._duplicate_response_event = threading.Event()
+        self._duplicate_decision = None
+        self._apply_to_all_duplicates = False
+        self._remembered_duplicate_decision = None
+
+        self.stats = {
+            "total": len(tracks),
+            "completed": 0,
+            "skipped": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "duplicates": 0,
+            "is_active": False,
+            "is_paused": False,
+            "is_cancelled": False,
+            "active_tracks": [],
+        }
+
+    @staticmethod
+    def _get_track_key(track: Dict[str, Any]) -> str:
+        if track.get("id"):
+            return f"id:{track['id']}"
+        title = str(track.get("title", "")).strip().lower()
+        artist = str(track.get("artist", "")).strip().lower()
+        return f"ta:{title}|{artist}"
+
+    def _is_cancelled(self, track: Optional[Dict[str, Any]] = None) -> bool:
+        if self._stop_event.is_set():
+            return True
+        if track is not None:
+            key = self._get_track_key(track)
+            title_key = f"title:{str(track.get('title', '')).strip().lower()}"
+            with self._stats_lock:
+                if key in self._cancelled_track_keys or title_key in self._cancelled_track_keys:
+                    return True
+        return False
+
+    def _wait_if_paused(self, track: Optional[Dict[str, Any]] = None) -> bool:
+        if self._is_cancelled(track):
+            return False
+        if not self._pause_event.is_set():
+            prev_status = track.get("status", "downloading") if track is not None else "downloading"
+            prev_msg = track.get("status_message", "") if track is not None else ""
+            if track is not None:
+                track["status"] = "paused"
+                track["status_message"] = "Paused by user"
+                self._emit_progress(track, track.get("progress", 0), "", "Paused")
+            while not self._pause_event.is_set():
+                if self._is_cancelled(track):
+                    return False
+                self._pause_event.wait(timeout=0.2)
+            if self._is_cancelled(track):
+                return False
+            if track is not None:
+                track["status"] = "downloading" if prev_status == "paused" else prev_status
+                track["status_message"] = prev_msg if prev_msg and prev_msg != "Paused by user" else "Resuming download..."
+                self._emit_progress(track, track.get("progress", 0), "", "")
+        return not self._is_cancelled(track)
+
+    def cancel(self):
+        self._stop_event.set()
+        self._pause_event.set()
+        self._duplicate_response_event.set()
+        with self._stats_lock:
+            self.stats["is_cancelled"] = True
+            self.stats["is_paused"] = False
+            for t in list(self.stats.get("active_tracks", [])):
+                t["status"] = "cancelled"
+                t["status_message"] = "Cancelled by user"
+        ffmpeg_bridge.update_foreground_notification(False, "Download cancelled", 0, 0)
+
+    def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> bool:
+        matched = False
+        with self._stats_lock:
+            if track_id:
+                self._cancelled_track_keys.add(f"id:{track_id}")
+                matched = True
+            if title:
+                t_norm = str(title).strip().lower()
+                a_norm = str(artist or "").strip().lower()
+                self._cancelled_track_keys.add(f"ta:{t_norm}|{a_norm}")
+                self._cancelled_track_keys.add(f"title:{t_norm}")
+                matched = True
+            for t in list(self.stats.get("active_tracks", [])):
+                if (track_id and t.get("id") == track_id) or (
+                    title and str(t.get("title", "")).strip().lower() == str(title).strip().lower()
+                ):
+                    t["status"] = "cancelled"
+                    t["status_message"] = "Cancelled by user"
+                    matched = True
+        self._duplicate_response_event.set()
+        return matched
+
+    def pause(self):
+        self._pause_event.clear()
+        with self._stats_lock:
+            self.stats["is_paused"] = True
+            active_snapshot = list(self.stats.get("active_tracks", []))
+        for track in active_snapshot:
+            if track.get("status") not in ("completed", "failed", "cancelled", "skipped"):
+                track["status"] = "paused"
+                track["status_message"] = "Paused by user"
+                self._emit_progress(track, track.get("progress", 0), "", "Paused")
+        ffmpeg_bridge.update_foreground_notification(True, "Downloads paused", self.stats["completed"], self.stats["total"])
+
+    def resume(self):
+        with self._stats_lock:
+            self.stats["is_paused"] = False
+            active_snapshot = list(self.stats.get("active_tracks", []))
+        for track in active_snapshot:
+            if track.get("status") == "paused":
+                track["status"] = "downloading"
+                track["status_message"] = "Resuming download..."
+                self._emit_progress(track, track.get("progress", 0), "", "")
+        self._pause_event.set()
+        ffmpeg_bridge.update_foreground_notification(True, "Downloading music...", self.stats["completed"], self.stats["total"])
+
+    def provide_duplicate_decision(self, decision: str, apply_to_all: bool = False):
+        self._duplicate_decision = decision
+        if apply_to_all:
+            self._apply_to_all_duplicates = True
+            self._remembered_duplicate_decision = decision
+        self._duplicate_response_event.set()
+
+    def run(self):
+        with self._stats_lock:
+            self.stats["is_active"] = True
+
+        os.makedirs(self.destination_folder, exist_ok=True)
+        with self._detector_lock:
+            self.detector.refresh_cache()
+
+        ffmpeg_bridge.update_foreground_notification(
+            True,
+            f"Preparing {len(self.tracks)} track(s)...",
+            0,
+            len(self.tracks),
+        )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_concurrency) as executor:
+            futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
+            concurrent.futures.wait(futures)
+
+        with self._stats_lock:
+            self.stats["is_active"] = False
+            self.stats["active_tracks"] = []
+
+        ffmpeg_bridge.update_foreground_notification(
+            False,
+            f"Completed {self.stats['completed']} of {self.stats['total']} track(s)",
+            self.stats["completed"],
+            self.stats["total"],
+        )
+
+        if self.on_finished:
+            self.on_finished(self.stats)
+
+    def _target_extension(self) -> str:
+        raw_quality = str(self.audio_quality or "192").strip().lower()
+        return ".flac" if raw_quality in ("flac", "lossless") else ".mp3"
+
+    def _process_single_track(self, track: Dict[str, Any]):
+        if not self._wait_if_paused(track):
+            track["status"] = "cancelled"
+            track["status_message"] = "Cancelled by user"
+            track.pop("destination_file", None)
+            with self._stats_lock:
+                self.stats["cancelled"] += 1
+            self._emit_track_complete(track)
+            return
+
+        track_title = track.get("title", "Unknown Title")
+        track_artist = track.get("artist", "Unknown Artist")
+        track_index = track.get("index", 1)
+        target_ext = self._target_extension()
+
+        with self._stats_lock:
+            if track not in self.stats["active_tracks"]:
+                self.stats["active_tracks"].append(track)
+
+        track["status"] = "checking"
+        track["status_message"] = "Checking mobile library for duplicates..."
+        self._emit_progress(track, 5)
+
+        with self._detector_lock:
+            dup_info = self.detector.check_duplicate(track_title, track_artist)
+
+        allow_copy = False
+        allow_overwrite = False
+
+        if dup_info:
+            with self._stats_lock:
+                self.stats["duplicates"] += 1
+            track["duplicate_info"] = dup_info
+
+            decision = None
+            if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
+                decision = self._remembered_duplicate_decision
+            else:
+                with self._duplicate_prompt_lock:
+                    if self._is_cancelled(track):
+                        track["status"] = "cancelled"
+                        track["status_message"] = "Cancelled by user"
+                        track.pop("destination_file", None)
+                        with self._stats_lock:
+                            if track in self.stats["active_tracks"]:
+                                self.stats["active_tracks"].remove(track)
+                            self.stats["cancelled"] += 1
+                        self._emit_track_complete(track)
+                        return
+                    if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
+                        decision = self._remembered_duplicate_decision
+                    else:
+                        track["status"] = "duplicate_prompt"
+                        track["status_message"] = "Duplicate detected. Awaiting decision..."
+                        self._duplicate_response_event.clear()
+
+                        if self.on_duplicate_detected:
+                            self.on_duplicate_detected(track, dup_info)
+
+                        self._duplicate_response_event.wait()
+                        if self._is_cancelled(track):
+                            track["status"] = "cancelled"
+                            track["status_message"] = "Cancelled by user"
+                            track.pop("destination_file", None)
+                            with self._stats_lock:
+                                if track in self.stats["active_tracks"]:
+                                    self.stats["active_tracks"].remove(track)
+                                self.stats["cancelled"] += 1
+                            self._emit_track_complete(track)
+                            return
+                        decision = self._duplicate_decision
+
+            if decision == "skip":
+                track["status"] = "skipped"
+                track["status_message"] = f"Skipped (Already exists: {dup_info.get('existing_file_name', '')})"
+                track["destination_file"] = dup_info.get("existing_file_path", "")
+                with self._stats_lock:
+                    self.stats["skipped"] += 1
+                    if track in self.stats["active_tracks"]:
+                        self.stats["active_tracks"].remove(track)
+                self._emit_track_complete(track)
+                return
+            elif decision == "download_again":
+                allow_copy = True
+            elif decision == "replace":
+                allow_overwrite = True
+            else:
+                track["status"] = "skipped"
+                track["status_message"] = "Skipped"
+                track["destination_file"] = dup_info.get("existing_file_path", "")
+                with self._stats_lock:
+                    self.stats["skipped"] += 1
+                    if track in self.stats["active_tracks"]:
+                        self.stats["active_tracks"].remove(track)
+                self._emit_track_complete(track)
+                return
+
+        if not self._wait_if_paused(track):
+            track["status"] = "cancelled"
+            track["status_message"] = "Cancelled by user"
+            track.pop("destination_file", None)
+            with self._stats_lock:
+                if track in self.stats["active_tracks"]:
+                    self.stats["active_tracks"].remove(track)
+                self.stats["cancelled"] += 1
+            self._emit_track_complete(track)
+            return
+
+        with self._detector_lock:
+            if allow_overwrite and dup_info:
+                base_path = dup_info["existing_file_path"]
+                stem, _ = os.path.splitext(base_path)
+                target_path = f"{stem}{target_ext}"
+            else:
+                base_path, _ = self.detector.get_destination_filename(
+                    track_title,
+                    track_artist,
+                    track_index=track_index,
+                    template=self.filename_template,
+                    allow_copy=allow_copy,
+                )
+                stem, _ = os.path.splitext(base_path)
+                target_path = f"{stem}{target_ext}"
+
+        track["destination_file"] = target_path
+        track["status"] = "downloading"
+        track["status_message"] = "Resolving audio stream..."
+        self._emit_progress(track, 15)
+
+        success = self._download_and_convert(track, target_path)
+
+        with self._stats_lock:
+            if track in self.stats["active_tracks"]:
+                self.stats["active_tracks"].remove(track)
+
+            if self._is_cancelled(track) and not success:
+                track["status"] = "cancelled"
+                track["status_message"] = "Cancelled by user"
+                track.pop("destination_file", None)
+                self.stats["cancelled"] += 1
+            elif success:
+                track["status"] = "completed"
+                track["status_message"] = "Saved to Mobile Vault"
+                track["progress"] = 100
+                self.stats["completed"] += 1
+                ffmpeg_bridge.update_foreground_notification(
+                    True,
+                    f"Saved {track_title}",
+                    self.stats["completed"],
+                    self.stats["total"],
+                )
+            else:
+                track["status"] = "failed"
+                track["status_message"] = track.get("error_message", "Download failed")
+                track.pop("destination_file", None)
+                self.stats["failed"] += 1
+
+        with self._detector_lock:
+            self.detector.refresh_cache()
+
+        self._emit_track_complete(track)
+
+    def _emit_progress(self, track: Dict[str, Any], percent: float, speed_str: str = "", eta_str: str = ""):
+        track["progress"] = round(percent, 1)
+        track["percent"] = track["progress"]
+        track["speed"] = speed_str
+        track["eta"] = eta_str
+        if self.on_progress:
+            self.on_progress({
+                "track": track,
+                "stats": self.stats,
+                "percent": track["progress"],
+                "speed": speed_str,
+                "eta": eta_str,
+                "status": track.get("status", "downloading"),
+                "status_message": track.get("status_message", ""),
+            })
+
+    def _emit_track_complete(self, track: Dict[str, Any]):
+        track["percent"] = 100.0
+        track["progress"] = 100.0
+        track["speed"] = ""
+        track["eta"] = ""
+        if self.on_track_complete:
+            self.on_track_complete({
+                "track": track,
+                "stats": self.stats,
+                "percent": 100.0,
+                "speed": "",
+                "eta": "",
+                "status": track.get("status", "completed"),
+                "status_message": track.get("status_message", "Completed"),
+            })
+
+    def _smart_find_source(self, track: Dict[str, Any]) -> str:
+        if track.get("direct_source_url"):
+            return track["direct_source_url"]
+        title = track.get("title", "")
+        artist = track.get("artist", "")
+        target_duration = (track.get("duration_ms", 0) or 0) / 1000.0
+        fallback_query = f"ytsearch1:{artist} - {title} audio".strip()
+
+        if target_duration < 15:
+            return fallback_query
+
+        search_query = f"ytsearch5:{artist} - {title} audio".strip()
+        ydl_opts = {
+            "extract_flat": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+        }
+
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(search_query, download=False)
+                entries = info.get("entries", []) if info else []
+                if not entries:
+                    return fallback_query
+
+                title_lower = title.lower()
+                unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction"]
+                active_filter = [w for w in unwanted_tags if w not in title_lower]
+
+                best_url = None
+                smallest_diff = float("inf")
+                for entry in entries:
+                    if not entry:
+                        continue
+                    cand_title = (entry.get("title") or "").lower()
+                    cand_dur = entry.get("duration") or 0
+                    if any(w in cand_title for w in active_filter):
+                        continue
+                    if cand_dur > 0:
+                        diff = abs(cand_dur - target_duration)
+                        if diff <= 12 and diff < smallest_diff:
+                            smallest_diff = diff
+                            best_url = entry.get("url") or (
+                                f"https://www.youtube.com/watch?v={entry.get('id')}" if entry.get("id") else None
+                            )
+                if best_url:
+                    return best_url
+        except Exception as e:
+            logger.debug(f"Duration match fallback: {e}")
+
+        return fallback_query
+
+    def _download_and_convert(self, track: Dict[str, Any], final_output_path: str) -> bool:
+        title = track.get("title", "")
+        artist = track.get("artist", "")
+        target_duration = (track.get("duration_ms", 0) or 0) / 1000.0
+
+        if not self._wait_if_paused(track):
+            track["error_message"] = "Download cancelled by user"
+            return False
+
+        query = self._smart_find_source(track)
+
+        if not self._wait_if_paused(track):
+            track["error_message"] = "Download cancelled by user"
+            return False
+
+        temp_dir = tempfile.mkdtemp(prefix="beatvault_dl_")
+        temp_out_tmpl = os.path.join(temp_dir, "raw_audio.%(ext)s")
+
+        raw_quality = str(self.audio_quality or "192").strip().lower()
+        is_flac = raw_quality in ("flac", "lossless")
+        codec = "flac" if is_flac else "mp3"
+        bitrate = "320" if is_flac else (raw_quality if raw_quality.isdigit() else "192")
+        track["quality"] = "FLAC Lossless" if is_flac else f"{bitrate}kbps MP3"
+        track["isFlac"] = is_flac
+
+        def ytdl_progress_hook(d):
+            if not self._wait_if_paused(track):
+                raise Exception("Download cancelled by user")
+
+            status = d.get("status")
+            if status == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                downloaded = d.get("downloaded_bytes", 0)
+                speed = d.get("speed") or 0
+                eta = d.get("eta") or 0
+
+                percent = (downloaded / total * 60.0) if total > 0 else 30.0
+                speed_str = f"{speed / (1024 * 1024):.1f} MB/s" if speed > 1024 * 1024 else f"{speed / 1024:.0f} KB/s"
+                eta_str = f"{int(eta)}s" if eta else ""
+
+                track["status"] = "downloading"
+                track["status_message"] = f"Downloading ({speed_str})"
+                self._emit_progress(track, 18.0 + percent, speed_str, eta_str)
+            elif status == "finished":
+                track["status"] = "converting"
+                track["status_message"] = "Encoding FLAC Lossless..." if is_flac else f"Converting audio to {bitrate}k MP3..."
+                self._emit_progress(track, 80.0)
+
+        # Pure-Python download ONLY (zero external subprocesses) -> JNI FFmpegKit converts safely on Android 10–16
+        ydl_opts = {
+            "format": "bestaudio/best",
+            "outtmpl": temp_out_tmpl,
+            "continuedl": True,
+            "socket_timeout": 20,
+            "progress_hooks": [ytdl_progress_hook],
+            "quiet": True,
+            "no_warnings": True,
+            "extract_flat": False,
+            "noplaylist": True,
+        }
+
+        try:
+            yt_thumbnail = None
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(query, download=True)
+                if self._is_cancelled(track):
+                    track["error_message"] = "Download cancelled by user"
+                    return False
+                if not info:
+                    track["error_message"] = "No authorized audio source found"
+                    return False
+                entry = info.get("entries", [info])[0] if "entries" in info else info
+                yt_thumbnail = entry.get("thumbnail")
+                if not yt_thumbnail and entry.get("thumbnails"):
+                    yt_thumbnail = entry["thumbnails"][-1].get("url")
+
+            if not self._wait_if_paused(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
+
+            raw_audio_file = None
+            for fname in os.listdir(temp_dir):
+                fpath = os.path.join(temp_dir, fname)
+                if os.path.isfile(fpath) and not fname.endswith(".part") and os.path.getsize(fpath) > 0:
+                    raw_audio_file = fpath
+                    break
+
+            if not raw_audio_file:
+                track["error_message"] = "Audio stream download produced empty file"
+                return False
+
+            track["status"] = "converting"
+            track["status_message"] = "Encoding FLAC Lossless..." if is_flac else f"Converting audio to {bitrate}kbps MP3..."
+            self._emit_progress(track, 84.0)
+
+            ext = ".flac" if is_flac else ".mp3"
+            converted_file = os.path.join(temp_dir, f"converted_output{ext}")
+            ok, err_msg = ffmpeg_bridge.convert_audio(raw_audio_file, converted_file, codec=codec, bitrate=bitrate)
+            if not ok or not os.path.exists(converted_file):
+                track["error_message"] = err_msg or "Audio conversion failed"
+                return False
+
+            if self._is_cancelled(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
+
+            track["status"] = "converting"
+            track["status_message"] = "Embedding metadata & cover art..."
+            self._emit_progress(track, 91.0)
+            self._embed_tags(converted_file, track, is_flac=is_flac, yt_thumbnail=yt_thumbnail)
+
+            os.makedirs(os.path.dirname(os.path.abspath(final_output_path)), exist_ok=True)
+            if os.path.exists(final_output_path):
+                try:
+                    os.remove(final_output_path)
+                except Exception:
+                    pass
+            shutil.move(converted_file, final_output_path)
+
+            if not os.path.exists(final_output_path) or os.path.getsize(final_output_path) <= 0:
+                track["error_message"] = "Failed to verify saved audio file"
+                return False
+
+            if self.embed_lyrics and not self._is_cancelled(track):
+                track["status"] = "converting"
+                track["status_message"] = "Syncing LRCLIB lyrics..."
+                self._emit_progress(track, 96.0)
+                try:
+                    if not is_flac:
+                        LyricsService.embed_lyrics_to_mp3(
+                            final_output_path,
+                            title,
+                            artist,
+                            duration_sec=int(target_duration) if target_duration > 0 else None,
+                            save_lrc_file=self.save_lrc_file,
+                        )
+                    else:
+                        lyrics = LyricsService.fetch_lyrics(
+                            title, artist, duration_sec=int(target_duration) if target_duration > 0 else None
+                        )
+                        if lyrics and self.save_lrc_file:
+                            lrc_text = lyrics.get("synced") or lyrics.get("plain") or ""
+                            if lrc_text.strip():
+                                lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
+                                with open(lrc_path, "w", encoding="utf-8") as lf:
+                                    lf.write(lrc_text)
+                                flac_audio = FLAC(final_output_path)
+                                flac_audio["lyrics"] = lrc_text
+                                flac_audio.save()
+                except Exception as lyr_err:
+                    logger.debug(f"Lyrics sync skipped: {lyr_err}")
+
+            # Publish to Android's public Music/BeatVault directory via MediaStore
+            if self.export_public_music:
+                ms_uri = ffmpeg_bridge.export_to_mediastore(
+                    final_output_path,
+                    title=title,
+                    artist=artist,
+                    album=self.playlist_title or "BeatVault",
+                )
+                if ms_uri:
+                    track["mediastore_uri"] = ms_uri
+
+            return True
+
+        except Exception as e:
+            if self._is_cancelled(track):
+                track["error_message"] = "Download cancelled by user"
+            else:
+                logger.error(f"Download error for '{title}': {e}")
+                track["error_message"] = str(e)
+            return False
+        finally:
+            try:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            except Exception:
+                pass
+
+    def _resolve_cover_bytes(self, track: Dict[str, Any], yt_thumbnail: Optional[str]) -> Optional[tuple]:
+        cover_url = ""
+        track_uri = track.get("uri") or track.get("id") or ""
+        if "track:" in str(track_uri):
+            track_id = str(track_uri).split(":")[-1]
+            try:
+                oembed_resp = requests.get(
+                    f"https://open.spotify.com/oembed?url=https://open.spotify.com/track/{track_id}",
+                    timeout=5,
+                )
+                if oembed_resp.status_code == 200:
+                    cover_url = oembed_resp.json().get("thumbnail_url", "")
+            except Exception:
+                pass
+
+        if not cover_url and yt_thumbnail:
+            cover_url = yt_thumbnail
+        if not cover_url:
+            cover_url = track.get("cover_url", "")
+        if not cover_url:
+            return None
+
+        track["cover_url"] = cover_url
+        if not self.embed_artwork:
+            return None
+
+        try:
+            img_resp = requests.get(cover_url, timeout=10)
+            if img_resp.status_code == 200 and img_resp.content:
+                mime_type = "image/jpeg"
+                if "png" in cover_url.lower():
+                    mime_type = "image/png"
+                elif "webp" in cover_url.lower():
+                    mime_type = "image/webp"
+                return img_resp.content, mime_type
+        except Exception as e:
+            logger.warning(f"Cover download failed: {e}")
+        return None
+
+    def _embed_tags(
+        self,
+        audio_path: str,
+        track: Dict[str, Any],
+        is_flac: bool = False,
+        yt_thumbnail: Optional[str] = None,
+    ):
+        title = track.get("title", "")
+        artist = track.get("artist", "")
+        album = self.playlist_title or "BeatVault"
+        cover_data = self._resolve_cover_bytes(track, yt_thumbnail)
+
+        if is_flac:
+            try:
+                flac_audio = FLAC(audio_path)
+                if title:
+                    flac_audio["title"] = title
+                if artist:
+                    flac_audio["artist"] = artist
+                if album:
+                    flac_audio["album"] = album
+                flac_audio["comment"] = "Downloaded via BeatVault Android"
+                if cover_data:
+                    raw_bytes, mime_type = cover_data
+                    pic = Picture()
+                    pic.type = 3
+                    pic.mime = mime_type
+                    pic.desc = "Front Cover"
+                    pic.data = raw_bytes
+                    flac_audio.add_picture(pic)
+                flac_audio.save()
+            except Exception as e:
+                logger.warning(f"FLAC tag embedding failed: {e}")
+            return
+
+        try:
+            mp3_audio = MP3(audio_path, ID3=ID3)
+            try:
+                mp3_audio.add_tags()
+            except Exception:
+                pass
+            if title:
+                mp3_audio.tags.add(TIT2(encoding=3, text=title))
+            if artist:
+                mp3_audio.tags.add(TPE1(encoding=3, text=artist))
+            if album:
+                mp3_audio.tags.add(TALB(encoding=3, text=album))
+            mp3_audio.tags.add(COMM(encoding=3, lang="eng", desc="Source", text="Downloaded via BeatVault Android"))
+            if cover_data:
+                raw_bytes, mime_type = cover_data
+                mp3_audio.tags.add(APIC(encoding=3, mime=mime_type, type=3, desc="Front Cover", data=raw_bytes))
+            mp3_audio.save(v2_version=3)
+        except Exception as e:
+            logger.warning(f"ID3 tag embedding failed: {e}")

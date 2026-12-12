@@ -1,0 +1,76 @@
+name: Build BeatVault Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'BeatVault-Android/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  test-and-build-apk:
+    name: Test Backend & Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Python 3.11 for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Expose Python 3.11 path & verify Android backend tests
+        run: |
+          PY_BIN="$(which python)"
+          echo "Using Python for Chaquopy: $PY_BIN"
+          "$PY_BIN" --version
+          echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
+          "$PY_BIN" -m pip install --upgrade pip
+          "$PY_BIN" -m pip install yt-dlp mutagen requests
+          "$PY_BIN" -B -m unittest discover -s BeatVault-Android/tests -v
+
+      - name: Setup Android SDK & accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35 platform & build tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build BeatVault Android Debug APK
+        working-directory: BeatVault-Android
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify & rename output APK
+        run: |
+          APK_SRC="$(find BeatVault-Android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
+            echo "Error: Debug APK not produced!"
+            exit 1
+          fi
+          mkdir -p BeatVault-Android/dist
+          cp "$APK_SRC" BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
+          ls -lh BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
+
+      - name: Upload BeatVault Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatVault-Android-v1.6.9-APK
+          path: BeatVault-Android/dist/BeatVault-v1.6.9-android-debug.apk
+          retention-days: 90
+          if-no-files-found: error

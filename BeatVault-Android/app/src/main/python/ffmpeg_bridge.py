@@ -1,0 +1,203 @@
+"""
+Android Native Bridge Hooks for BeatVault Chaquopy Backend.
+Connects pure-Python downloader & HTTP server to Kotlin FFmpegKit, MediaStore,
+ForegroundService notifications, ConnectivityManager, and APK AssetManager.
+"""
+
+import os
+import json
+import base64
+import shutil
+import logging
+import subprocess
+from typing import Optional, Callable, Tuple, Dict, Any
+
+logger = logging.getLogger("ffmpeg_bridge")
+
+_android_host: Any = None
+_ffmpeg_runner: Optional[Callable[[str, str, str, str], bool]] = None
+_mediastore_exporter: Optional[Callable[[str, str, str, str], Optional[str]]] = None
+_foreground_notifier: Optional[Callable[[bool, str, int, int], None]] = None
+_asset_reader: Optional[Callable[[str], Optional[bytes]]] = None
+_connectivity_checker: Optional[Callable[[], Dict[str, bool]]] = None
+
+
+def register_android_host(host: Any) -> None:
+    """Called once at startup from Kotlin to register AndroidHostBridge."""
+    global _android_host
+    _android_host = host
+
+
+def set_android_ffmpeg_runner(runner: Optional[Callable[[str, str, str, str], bool]]) -> None:
+    global _ffmpeg_runner
+    _ffmpeg_runner = runner
+
+
+def set_android_mediastore_exporter(exporter: Optional[Callable[[str, str, str, str], Optional[str]]] = None) -> None:
+    global _mediastore_exporter
+    _mediastore_exporter = exporter
+
+
+def set_android_foreground_notifier(notifier: Optional[Callable[[bool, str, int, int], None]]) -> None:
+    global _foreground_notifier
+    _foreground_notifier = notifier
+
+
+def set_android_asset_reader(reader: Optional[Callable[[str], Optional[bytes]]]) -> None:
+    global _asset_reader
+    _asset_reader = reader
+
+
+def set_android_connectivity_checker(checker: Optional[Callable[[], Dict[str, bool]]]) -> None:
+    global _connectivity_checker
+    _connectivity_checker = checker
+
+
+def convert_audio(
+    input_path: str,
+    output_path: str,
+    codec: str = "mp3",
+    bitrate: str = "192",
+) -> Tuple[bool, str]:
+    """
+    Converts raw downloaded audio stream to MP3 or FLAC.
+    On Android, delegates in-process to Kotlin FFmpegKit via JNI (zero execve).
+    Falls back cleanly to desktop/CLI ffmpeg when running tests off-device.
+    """
+    if not input_path or not os.path.exists(input_path):
+        return False, f"Input audio file missing: {input_path}"
+
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    norm_codec = "flac" if str(codec).strip().lower() in ("flac", "lossless") else "mp3"
+    norm_bitrate = str(bitrate or "192").strip()
+    if not norm_bitrate.isdigit():
+        norm_bitrate = "192"
+
+    if _android_host is not None:
+        try:
+            ok = bool(_android_host.convertAudio(input_path, output_path, norm_codec, norm_bitrate))
+            if ok and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                return True, ""
+            return False, "Android FFmpegKit conversion returned failure or empty file"
+        except Exception as e:
+            logger.error(f"Android FFmpegKit host bridge error: {e}")
+            return False, str(e)
+
+    if _ffmpeg_runner is not None:
+        try:
+            ok = bool(_ffmpeg_runner(input_path, output_path, norm_codec, norm_bitrate))
+            if ok and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                return True, ""
+            return False, "FFmpegKit runner returned failure or empty file"
+        except Exception as e:
+            logger.error(f"FFmpeg runner error: {e}")
+            return False, str(e)
+
+    ffmpeg_exe = shutil.which("ffmpeg")
+    if not ffmpeg_exe:
+        try:
+            import static_ffmpeg  # type: ignore
+            static_ffmpeg.add_paths()
+            ffmpeg_exe = shutil.which("ffmpeg")
+        except Exception:
+            ffmpeg_exe = None
+
+    if not ffmpeg_exe:
+        return False, "FFmpeg executable unavailable in fallback mode"
+
+    if norm_codec == "flac":
+        cmd = [ffmpeg_exe, "-y", "-i", input_path, "-vn", "-c:a", "flac", output_path]
+    else:
+        cmd = [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            input_path,
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            f"{norm_bitrate}k",
+            output_path,
+        ]
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+            return True, ""
+        return False, (proc.stderr or proc.stdout or "FFmpeg conversion failed")[-300:]
+    except Exception as e:
+        return False, str(e)
+
+
+def export_to_mediastore(
+    file_path: str,
+    title: str = "",
+    artist: str = "",
+    album: str = "",
+) -> Optional[str]:
+    """Publishes finished audio file to Android public Music/BeatVault collection."""
+    if not file_path or not os.path.exists(file_path):
+        return None
+    if _android_host is not None:
+        try:
+            res = _android_host.exportToMediaStore(file_path, title or "", artist or "", album or "")
+            return str(res) if res else None
+        except Exception as e:
+            logger.warning(f"Android MediaStore export warning: {e}")
+            return None
+    if _mediastore_exporter is not None:
+        try:
+            return _mediastore_exporter(file_path, title or "", artist or "", album or "")
+        except Exception as e:
+            logger.warning(f"MediaStore export warning: {e}")
+            return None
+    return None
+
+
+def update_foreground_notification(active: bool, message: str, current: int = 0, total: int = 0) -> None:
+    if _android_host is not None:
+        try:
+            _android_host.updateNotification(bool(active), str(message or ""), int(current), int(total))
+            return
+        except Exception as e:
+            logger.debug(f"Android notification warning: {e}")
+    if _foreground_notifier is not None:
+        try:
+            _foreground_notifier(bool(active), str(message or ""), int(current), int(total))
+        except Exception as e:
+            logger.debug(f"Foreground notifier warning: {e}")
+
+
+def read_android_asset(rel_path: str) -> Optional[bytes]:
+    if _android_host is not None:
+        try:
+            b64 = _android_host.readAssetBase64(rel_path)
+            if b64:
+                return base64.b64decode(str(b64))
+        except Exception:
+            return None
+    if _asset_reader is not None:
+        try:
+            data = _asset_reader(rel_path)
+            return bytes(data) if data is not None else None
+        except Exception:
+            return None
+    return None
+
+
+def get_network_state() -> Dict[str, Any]:
+    if _android_host is not None:
+        try:
+            raw = _android_host.getNetworkJson()
+            if raw:
+                return json.loads(str(raw))
+        except Exception:
+            pass
+    if _connectivity_checker is not None:
+        try:
+            res = _connectivity_checker()
+            return dict(res) if res else {"connected": True, "is_wifi": True, "is_metered": False}
+        except Exception:
+            pass
+    return {"connected": True, "is_wifi": True, "is_metered": False}
