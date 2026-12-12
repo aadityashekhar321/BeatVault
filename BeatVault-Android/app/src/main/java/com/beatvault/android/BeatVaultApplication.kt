@@ -10,6 +10,7 @@ import com.chaquo.python.android.AndroidPlatform
 class BeatVaultApplication : Application() {
     companion object {
         const val CHANNEL_ID_DOWNLOADS = "beatvault_downloads"
+        const val CHANNEL_ID_MEDIA = "beatvault_playback"
     }
 
     override fun onCreate() {
@@ -22,16 +23,26 @@ class BeatVaultApplication : Application() {
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val nm = getSystemService(NotificationManager::class.java)
+            val dlChannel = NotificationChannel(
                 CHANNEL_ID_DOWNLOADS,
-                "BeatVault Downloads & Playback",
+                "BeatVault Downloads",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Shows progress while downloading and tagging songs on your device."
                 setShowBadge(false)
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm?.createNotificationChannel(channel)
+            val mediaChannel = NotificationChannel(
+                CHANNEL_ID_MEDIA,
+                "BeatVault Audio Playback",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Background playback controls while listening with screen off."
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            nm?.createNotificationChannel(dlChannel)
+            nm?.createNotificationChannel(mediaChannel)
         }
     }
 }

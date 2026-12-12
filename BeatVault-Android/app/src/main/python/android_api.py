@@ -47,6 +47,7 @@ class AndroidAppAPI:
         self._worker_thread: Optional[threading.Thread] = None
 
         self._event_lock = threading.Lock()
+        self._meta_lock = threading.Lock()
         self._event_seq = 0
         self._events: deque = deque(maxlen=500)
 
@@ -325,6 +326,27 @@ class AndroidAppAPI:
             "export_public_music": True,
         })
 
+    def _load_json_cache(self, filename: str) -> Dict[str, Any]:
+        path = os.path.join(self._app_files_dir, "cache", filename)
+        if not os.path.isfile(path):
+            return {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_json_cache(self, filename: str, data: Dict[str, Any]) -> None:
+        cache_dir = os.path.join(self._app_files_dir, "cache")
+        os.makedirs(cache_dir, exist_ok=True)
+        path = os.path.join(cache_dir, filename)
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+        except Exception:
+            pass
+
     def _find_saf_cache_path(self, entry: Dict[str, Any]) -> str:
         uri = str(entry.get("uri") or "")
         name = str(entry.get("name") or "audio.mp3")
@@ -349,16 +371,27 @@ class AndroidAppAPI:
             return None
 
         cache_path = self._find_saf_cache_path(match)
+        newly_copied = False
         if not (os.path.isfile(cache_path) and os.path.getsize(cache_path) > 0):
             ok = ffmpeg_bridge.materialize_saf_file(doc_uri, cache_path)
             if not ok or not os.path.isfile(cache_path):
                 return None
+            newly_copied = True
 
         lrc_uri = str(match.get("lrc_uri") or "")
         if lrc_uri:
             lrc_cache = f"{os.path.splitext(cache_path)[0]}.lrc"
             if not os.path.isfile(lrc_cache):
                 ffmpeg_bridge.materialize_saf_file(lrc_uri, lrc_cache)
+
+        if newly_copied:
+            meta = self._inspect_local_audio_metadata(
+                cache_path, str(match.get("name") or "audio.mp3"), has_lrc_default=bool(match.get("has_lrc"))
+            )
+            with self._meta_lock:
+                cache_map = self._load_json_cache("saf_meta_cache.json")
+                cache_map[doc_uri] = meta
+                self._save_json_cache("saf_meta_cache.json", cache_map)
 
         return cache_path
 
@@ -508,6 +541,8 @@ class AndroidAppAPI:
         try:
             # 1. Scan user-selected Android SAF folder when configured
             if custom_tree_uri:
+                with self._meta_lock:
+                    saf_meta_map = self._load_json_cache("saf_meta_cache.json")
                 saf_entries = sorted(
                     ffmpeg_bridge.list_saf_files(custom_tree_uri),
                     key=lambda e: int(e.get("last_modified_ms") or 0),
@@ -521,11 +556,18 @@ class AndroidAppAPI:
                     size_bytes = int(entry.get("size_bytes") or 0)
                     size_mb = round(size_bytes / (1024 * 1024), 2)
                     cache_candidate = self._find_saf_cache_path(entry)
-                    meta = self._inspect_local_audio_metadata(
-                        cache_candidate if os.path.isfile(cache_candidate) else "",
-                        name,
-                        has_lrc_default=bool(entry.get("has_lrc")),
-                    )
+                    cached_meta = saf_meta_map.get(uri) if isinstance(saf_meta_map.get(uri), dict) else None
+                    if os.path.isfile(cache_candidate):
+                        meta = self._inspect_local_audio_metadata(
+                            cache_candidate, name, has_lrc_default=bool(entry.get("has_lrc"))
+                        )
+                    elif cached_meta:
+                        meta = dict(cached_meta)
+                        meta["has_lrc"] = bool(entry.get("has_lrc") or meta.get("has_lrc"))
+                    else:
+                        meta = self._inspect_local_audio_metadata(
+                            "", name, has_lrc_default=bool(entry.get("has_lrc"))
+                        )
                     if meta["isFlac"]:
                         flac_bytes += size_bytes
                         flac_count += 1
@@ -646,6 +688,11 @@ class AndroidAppAPI:
                         os.remove(c_file)
                     except Exception:
                         pass
+            with self._meta_lock:
+                meta_map = self._load_json_cache("saf_meta_cache.json")
+                if file_path in meta_map:
+                    del meta_map[file_path]
+                    self._save_json_cache("saf_meta_cache.json", meta_map)
             return {"success": True}
 
         settings = self.get_settings().get("settings", {})
@@ -654,11 +701,23 @@ class AndroidAppAPI:
         if os.path.commonpath([library_dir, abs_target]) != library_dir:
             return {"success": False, "error": "Access denied outside mobile music library"}
         try:
+            fname = os.path.basename(abs_target)
             if os.path.exists(abs_target):
                 os.remove(abs_target)
             lrc_path = f"{os.path.splitext(abs_target)[0]}.lrc"
             if os.path.exists(lrc_path):
                 os.remove(lrc_path)
+            # Also delete matching public MediaStore copy so phone Music apps stay synced
+            subfolder = str(settings.get("public_subfolder") or "BeatVault")
+            stored_uri = ""
+            with self._meta_lock:
+                ms_map = self._load_json_cache("mediastore_uri_map.json")
+                entry = ms_map.pop(fname, None)
+                if isinstance(entry, dict):
+                    stored_uri = str(entry.get("uri") or "")
+                    subfolder = str(entry.get("subfolder") or subfolder)
+                    self._save_json_cache("mediastore_uri_map.json", ms_map)
+            ffmpeg_bridge.delete_mediastore_track(fname, subfolder, stored_uri)
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -761,6 +820,19 @@ class AndroidAppAPI:
             self._emit_event("download_progress", payload)
 
         def on_track_complete(payload):
+            tr = payload.get("track") if isinstance(payload, dict) else None
+            if isinstance(tr, dict):
+                if isinstance(tr.get("saf_meta"), dict) and tr.get("saf_uri"):
+                    with self._meta_lock:
+                        meta_map = self._load_json_cache("saf_meta_cache.json")
+                        meta_map[tr["saf_uri"]] = tr["saf_meta"]
+                        self._save_json_cache("saf_meta_cache.json", meta_map)
+                elif tr.get("mediastore_uri") and tr.get("destination_file"):
+                    fname = os.path.basename(str(tr["destination_file"]))
+                    with self._meta_lock:
+                        ms_map = self._load_json_cache("mediastore_uri_map.json")
+                        ms_map[fname] = {"uri": tr["mediastore_uri"], "subfolder": public_subfolder}
+                        self._save_json_cache("mediastore_uri_map.json", ms_map)
             self._emit_event("track_complete", payload)
 
         def on_duplicate_detected(track, dup_info):

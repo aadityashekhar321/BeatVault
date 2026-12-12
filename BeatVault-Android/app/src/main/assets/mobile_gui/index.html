@@ -1125,7 +1125,10 @@
             <div class="section-kicker">Download Pipeline</div>
             <h1 id="queue-heading" style="margin:0;">Active Queue</h1>
           </div>
-          <span class="detected-badge" id="globalSpeedBadge">0 KB/s</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span id="queuePausedBadge" class="badge-mini badge-warn hidden">PAUSED</span>
+            <span class="detected-badge" id="globalSpeedBadge">0 KB/s</span>
+          </div>
         </div>
 
         <div class="progress-track" style="height:8px;margin-top:12px;">
@@ -1144,10 +1147,10 @@
         </div>
 
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-          <button type="button" id="pauseQueueBtn" class="btn-ghost">Pause</button>
-          <button type="button" id="resumeQueueBtn" class="btn-ghost">Resume</button>
+          <button type="button" id="pauseQueueBtn" class="btn-ghost" disabled>Pause</button>
+          <button type="button" id="resumeQueueBtn" class="btn-ghost hidden">Resume</button>
           <button type="button" id="retryFailedBtn" class="btn-ghost hidden">Retry Failed</button>
-          <button type="button" id="cancelQueueBtn" class="btn-danger" style="margin-left:auto;">Cancel All</button>
+          <button type="button" id="cancelQueueBtn" class="btn-danger" style="margin-left:auto;" disabled>Cancel All</button>
         </div>
       </div>
 
@@ -1159,7 +1162,7 @@
       <ul id="queueActiveList" class="track-list"></ul>
       <ul id="queueHistoryList" class="track-list hidden"></ul>
       <div id="queueEmptyCard" class="card">
-        <p class="subtitle" style="margin:0;">No active downloads. Pick songs in Ingest or Inspector to save them directly to Music/BeatVault.</p>
+        <p class="subtitle" style="margin:0;">No active downloads. Pick songs in Ingest or Inspector to save them directly to your chosen phone folder.</p>
       </div>
     </section>
 
@@ -1407,6 +1410,7 @@
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
         <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;"></div>
+        <button type="button" id="apkDownloadBtn" class="btn-primary btn-block hidden" style="margin-top:10px;">Download Latest APK</button>
       </div>
     </section>
   </main>
@@ -1659,8 +1663,10 @@
         inspectorSearch: '',
         queueActive: [],
         queueHistory: [],
+        queuePaused: false,
         queueTab: 'active',
         queueStats: { completed: 0, skipped: 0, failed: 0, cancelled: 0, total: 0 },
+        latestApkUrl: '',
         eventSeq: 0,
         pollTimer: null,
         libraryTracks: [],
@@ -2204,6 +2210,7 @@
             };
           });
           App.queueStats = { completed: 0, skipped: 0, failed: 0, cancelled: 0, total: picked.length };
+          App.queuePaused = false;
           el('retryFailedBtn').classList.add('hidden');
           renderQueue();
           switchView('queue');
@@ -2290,13 +2297,15 @@
           openDuplicateModal(data.track || {}, data.duplicate_info || {});
         } else if (name === 'download_finished') {
           App.queueStats = data || App.queueStats;
+          App.queuePaused = false;
           stopPolling();
           el('engineDot').classList.remove('busy');
           el('engineStatusText').textContent = 'Ready';
           el('liveBannerCard').classList.add('hidden');
           var failedCount = Number(App.queueStats.failed || 0);
           el('retryFailedBtn').classList.toggle('hidden', failedCount === 0);
-          showToast('Saved ' + (App.queueStats.completed || 0) + ' of ' + (App.queueStats.total || 0) + ' track(s) to Music/BeatVault');
+          var savedFolder = App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault'));
+          showToast('Saved ' + (App.queueStats.completed || 0) + ' of ' + (App.queueStats.total || 0) + ' track(s) to ' + savedFolder);
           loadLibrary();
         }
       }
@@ -2330,14 +2339,23 @@
           : Math.round(speedTotalKbps) + ' KB/s';
 
         var badge = el('navQueueBadge');
+        var isPaused = Boolean(App.queuePaused || st.is_paused || activeWorking.some(function (i) { return i.status === 'paused'; }));
+        App.queuePaused = activeWorking.length > 0 ? isPaused : false;
+        el('queuePausedBadge').classList.toggle('hidden', !App.queuePaused);
+        el('pauseQueueBtn').disabled = activeWorking.length === 0 || App.queuePaused;
+        el('pauseQueueBtn').classList.toggle('hidden', activeWorking.length > 0 && App.queuePaused);
+        el('resumeQueueBtn').disabled = activeWorking.length === 0 || !App.queuePaused;
+        el('resumeQueueBtn').classList.toggle('hidden', !(activeWorking.length > 0 && App.queuePaused));
+        el('cancelQueueBtn').disabled = activeWorking.length === 0;
+
         if (activeWorking.length > 0) {
           badge.textContent = String(activeWorking.length);
           badge.classList.remove('hidden');
-          el('engineDot').classList.add('busy');
-          el('engineStatusText').textContent = activeWorking.length + ' Active';
-          el('overallStatusText').textContent = activeWorking[0].status_message || 'Processing...';
+          el('engineDot').classList.toggle('busy', !App.queuePaused);
+          el('engineStatusText').textContent = App.queuePaused ? 'Paused' : (activeWorking.length + ' Active');
+          el('overallStatusText').textContent = App.queuePaused ? 'Paused by user' : (activeWorking[0].status_message || 'Processing...');
           el('liveBannerCard').classList.remove('hidden');
-          el('liveBannerTitle').textContent = activeWorking[0].title + ' — ' + (activeWorking[0].status_message || 'Downloading');
+          el('liveBannerTitle').textContent = (App.queuePaused ? '[Paused] ' : '') + activeWorking[0].title + ' — ' + (activeWorking[0].status_message || 'Downloading');
           el('liveBannerBar').style.width = pct + '%';
         } else {
           badge.classList.add('hidden');
@@ -2409,7 +2427,8 @@
 
         var histList = el('queueHistoryList');
         histList.replaceChildren();
-        App.queueHistory.forEach(function (item, idx) {
+        var playableHist = App.queueHistory.filter(function (h) { return Boolean(h.stream_url); });
+        App.queueHistory.forEach(function (item) {
           var li = document.createElement('li');
           li.className = 'track-row';
           var img = document.createElement('img');
@@ -2436,7 +2455,8 @@
             playBtn.setAttribute('aria-label', 'Play ' + item.title);
             playBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
             playBtn.addEventListener('click', function () {
-              playTrackList(App.queueHistory.filter(function (h) { return Boolean(h.stream_url); }), idx);
+              var playIdx = playableHist.indexOf(item);
+              playTrackList(playableHist, playIdx >= 0 ? playIdx : 0);
             });
             li.appendChild(playBtn);
           }
@@ -2670,21 +2690,38 @@
 
       /* Audio Player, Artwork Spectrum, Synced Lyrics & MediaSession */
       function initSpectrumAudioContext() {
-        if (App.audioCtx) {
-          if (App.audioCtx.state === 'suspended') App.audioCtx.resume().catch(function () {});
-          return;
-        }
+        // Keep native Android <audio> hardware routing untouched so background lockscreen audio stays reliable
+      }
+
+      function syncMediaPositionState() {
+        if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
         try {
-          var Ctx = window.AudioContext || window.webkitAudioContext;
-          if (!Ctx) return;
-          App.audioCtx = new Ctx();
-          var src = App.audioCtx.createMediaElementSource(audioEl);
-          App.analyser = App.audioCtx.createAnalyser();
-          App.analyser.fftSize = 64;
-          src.connect(App.analyser);
-          App.analyser.connect(App.audioCtx.destination);
-          App.freqData = new Uint8Array(App.analyser.frequencyBinCount);
+          var dur = Number(audioEl.duration);
+          var pos = Number(audioEl.currentTime || 0);
+          if (isFinite(dur) && dur > 0) {
+            navigator.mediaSession.setPositionState({
+              duration: dur,
+              playbackRate: audioEl.playbackRate || 1,
+              position: Math.min(Math.max(0, pos), dur)
+            });
+          }
         } catch (_) {}
+      }
+
+      function syncAndroidPlaybackNotification() {
+        var track = App.player.queue[App.player.index];
+        if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.setPlaybackForegroundState === 'function') {
+          if (!track) {
+            window.BeatVaultAndroid.setPlaybackForegroundState(false, '', '', '');
+          } else {
+            window.BeatVaultAndroid.setPlaybackForegroundState(
+              Boolean(App.player.playing),
+              track.title || 'BeatVault Audio',
+              track.artist || 'Unknown Artist',
+              track.album || 'BeatVault Vault'
+            );
+          }
+        }
       }
 
       function drawSpectrumFrame(ts) {
@@ -2744,8 +2781,34 @@
           navigator.mediaSession.setActionHandler('pause', function () { togglePlay(); });
           navigator.mediaSession.setActionHandler('previoustrack', function () { prevTrack(); });
           navigator.mediaSession.setActionHandler('nexttrack', function () { nextTrack(); });
+          navigator.mediaSession.setActionHandler('seekbackward', function (details) {
+            audioEl.currentTime = Math.max(0, (audioEl.currentTime || 0) - (details && details.seekOffset ? details.seekOffset : 10));
+            syncMediaPositionState();
+          });
+          navigator.mediaSession.setActionHandler('seekforward', function (details) {
+            var dur = audioEl.duration || 0;
+            audioEl.currentTime = Math.min(dur || (audioEl.currentTime + 10), (audioEl.currentTime || 0) + (details && details.seekOffset ? details.seekOffset : 10));
+            syncMediaPositionState();
+          });
+          navigator.mediaSession.setActionHandler('seekto', function (details) {
+            if (details && typeof details.seekTime === 'number') {
+              audioEl.currentTime = Math.max(0, details.seekTime);
+              syncMediaPositionState();
+            }
+          });
         } catch (_) {}
       }
+
+      window.__beatvaultMediaCommand = function (cmd) {
+        if (cmd === 'toggle') togglePlay();
+        else if (cmd === 'next') nextTrack();
+        else if (cmd === 'prev') prevTrack();
+        else if (cmd === 'stop') {
+          audioEl.pause();
+          App.player.playing = false;
+          syncPlayerUI();
+        }
+      };
 
       function playTrackList(list, startIndex) {
         if (!Array.isArray(list) || !list.length) {
@@ -2878,6 +2941,8 @@
         if (el('nowPlayingDialog').open && !App.rafId) {
           App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
         }
+        syncAndroidPlaybackNotification();
+        syncMediaPositionState();
       }
 
       /* Lyrics Parser & Renderer */
@@ -3062,8 +3127,18 @@
         el('startDownloadBtn').addEventListener('click', function () { beginDownloadBatch(); });
 
         /* Queue */
-        el('pauseQueueBtn').addEventListener('click', function () { apiPost('/api/pause_download', {}); showToast('Downloads paused'); });
-        el('resumeQueueBtn').addEventListener('click', function () { apiPost('/api/resume_download', {}); showToast('Downloads resumed'); });
+        el('pauseQueueBtn').addEventListener('click', async function () {
+          await apiPost('/api/pause_download', {});
+          App.queuePaused = true;
+          renderQueue();
+          showToast('Downloads paused');
+        });
+        el('resumeQueueBtn').addEventListener('click', async function () {
+          await apiPost('/api/resume_download', {});
+          App.queuePaused = false;
+          renderQueue();
+          showToast('Downloads resumed');
+        });
         el('cancelQueueBtn').addEventListener('click', function () { apiPost('/api/cancel_download', {}); showToast('Cancelling queue...'); });
         el('retryFailedBtn').addEventListener('click', function () {
           var failed = App.queueActive.filter(function (i) { return i.status === 'failed'; }).map(function (i) { return i.raw; });
@@ -3156,7 +3231,8 @@
           el('trackMenuDialog').close();
           if (!t || !t.file_path) return;
           App.pendingDeletePath = t.file_path;
-          el('cdDesc').textContent = 'Permanently delete "' + t.title + '" from Music/BeatVault?';
+          var folderDisp = App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault'));
+          el('cdDesc').textContent = 'Permanently delete "' + t.title + '" from ' + folderDisp + '?';
           el('confirmDeleteDialog').showModal();
         });
         el('cdCancelBtn').addEventListener('click', function () { el('confirmDeleteDialog').close(); });
@@ -3224,13 +3300,36 @@
         });
         el('checkUpdateBtn').addEventListener('click', async function () {
           el('updateStatusLine').textContent = 'Checking GitHub releases...';
-          var res = await apiPost('/api/check_for_updates', { manual: true });
-          if (res && res.update_available) {
-            el('updateStatusLine').textContent = 'Update available: v' + res.latest_version;
-          } else if (res && res.success !== false) {
-            el('updateStatusLine').textContent = 'You are running the latest version (' + (res.current_version || '1.6.9') + ').';
+          var dlBtn = el('apkDownloadBtn');
+          dlBtn.classList.add('hidden');
+          try {
+            var res = await apiPost('/api/check_for_updates', { manual: true });
+            var apkUrl = (res && (res.apk_download_url || res.download_url || res.html_url)) || '';
+            App.latestApkUrl = apkUrl;
+            if (res && res.update_available) {
+              el('updateStatusLine').textContent = 'New release available: v' + res.latest_version;
+              dlBtn.textContent = 'Download BeatVault v' + res.latest_version + ' APK';
+              dlBtn.classList.remove('hidden');
+            } else if (res && res.success !== false) {
+              el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.6.9') + ').';
+              if (res.apk_download_url) {
+                dlBtn.textContent = 'Download APK from GitHub Release';
+                dlBtn.classList.remove('hidden');
+              }
+            } else {
+              el('updateStatusLine').textContent = (res && res.error) || 'Could not reach GitHub right now.';
+            }
+          } catch (_) {
+            el('updateStatusLine').textContent = 'Update check failed.';
+          }
+        });
+        el('apkDownloadBtn').addEventListener('click', function () {
+          var url = App.latestApkUrl;
+          if (!url) return;
+          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.openExternalUrl === 'function') {
+            window.BeatVaultAndroid.openExternalUrl(url);
           } else {
-            el('updateStatusLine').textContent = (res && res.error) || 'Could not reach GitHub right now.';
+            window.open(url, '_blank', 'noopener');
           }
         });
 
@@ -3312,6 +3411,7 @@
           el('npMuteBtn').setAttribute('aria-pressed', String(audioEl.muted));
         });
 
+        var lastMediaPosSec = -1;
         audioEl.addEventListener('timeupdate', function () {
           var dur = audioEl.duration || 0;
           var cur = audioEl.currentTime || 0;
@@ -3321,6 +3421,11 @@
           el('npCurrentTime').textContent = formatTime(cur);
           el('npDuration').textContent = formatTime(dur);
           updateActiveLyric(cur);
+          var sec = Math.floor(cur);
+          if (sec !== lastMediaPosSec) {
+            lastMediaPosSec = sec;
+            syncMediaPositionState();
+          }
         });
         audioEl.addEventListener('play', function () { App.player.playing = true; syncPlayerUI(); });
         audioEl.addEventListener('pause', function () { App.player.playing = false; syncPlayerUI(); });
@@ -3384,6 +3489,7 @@
           var st = await apiGet('/api/get_status');
           if (st && st.success && st.stats && st.stats.is_active) {
             App.queueStats = st.stats;
+            App.queuePaused = Boolean(st.stats.is_paused);
             App.queueActive = st.stats.active_tracks || [];
             renderQueue();
             startPolling();

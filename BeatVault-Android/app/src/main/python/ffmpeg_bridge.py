@@ -17,7 +17,9 @@ logger = logging.getLogger("ffmpeg_bridge")
 
 _android_host: Any = None
 _ffmpeg_runner: Optional[Callable[[str, str, str, str], bool]] = None
+_ffmpeg_canceller: Optional[Callable[[], None]] = None
 _mediastore_exporter: Optional[Callable[..., Optional[str]]] = None
+_mediastore_deleter: Optional[Callable[[str, str, str], bool]] = None
 _companion_exporter: Optional[Callable[[str, str, str], Optional[str]]] = None
 _saf_lister: Optional[Callable[[str], List[Dict[str, Any]]]] = None
 _saf_materializer: Optional[Callable[[str, str], bool]] = None
@@ -41,6 +43,16 @@ def set_android_ffmpeg_runner(runner: Optional[Callable[[str, str, str, str], bo
 def set_android_mediastore_exporter(exporter: Optional[Callable[..., Optional[str]]] = None) -> None:
     global _mediastore_exporter
     _mediastore_exporter = exporter
+
+
+def set_android_mediastore_deleter(deleter: Optional[Callable[[str, str, str], bool]] = None) -> None:
+    global _mediastore_deleter
+    _mediastore_deleter = deleter
+
+
+def set_android_ffmpeg_canceller(canceller: Optional[Callable[[], None]] = None) -> None:
+    global _ffmpeg_canceller
+    _ffmpeg_canceller = canceller
 
 
 def set_android_saf_handlers(
@@ -254,6 +266,35 @@ def delete_saf_file(audio_doc_uri: str, lrc_doc_uri: str = "") -> bool:
     if _saf_deleter is not None:
         try:
             return bool(_saf_deleter(audio_doc_uri, lrc_doc_uri or ""))
+        except Exception:
+            return False
+    return False
+
+
+def cancel_active_ffmpeg() -> None:
+    if _android_host is not None:
+        try:
+            _android_host.cancelActiveFfmpeg()
+            return
+        except Exception as e:
+            logger.debug(f"cancelActiveFfmpeg warning: {e}")
+    if _ffmpeg_canceller is not None:
+        try:
+            _ffmpeg_canceller()
+        except Exception:
+            pass
+
+
+def delete_mediastore_track(file_name: str, subfolder: str = "BeatVault", stored_uri: str = "") -> bool:
+    if _android_host is not None:
+        try:
+            return bool(_android_host.deleteMediaStoreTrack(file_name or "", subfolder or "BeatVault", stored_uri or ""))
+        except Exception as e:
+            logger.debug(f"deleteMediaStoreTrack warning: {e}")
+            return False
+    if _mediastore_deleter is not None:
+        try:
+            return bool(_mediastore_deleter(file_name or "", subfolder or "BeatVault", stored_uri or ""))
         except Exception:
             return False
     return False

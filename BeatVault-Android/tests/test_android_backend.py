@@ -22,6 +22,7 @@ import ffmpeg_bridge  # noqa: E402
 from android_api import AndroidAppAPI  # noqa: E402
 from downloader import DownloadWorker  # noqa: E402
 from mobile_server_bridge import BeatVaultMobileServer  # noqa: E402
+from updater import UpdateChecker  # noqa: E402
 
 
 # Minimal valid 1x1 transparent PNG
@@ -61,7 +62,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
     def tearDown(self):
         ffmpeg_bridge.register_android_host(None)
         ffmpeg_bridge.set_android_ffmpeg_runner(None)
+        ffmpeg_bridge.set_android_ffmpeg_canceller(None)
         ffmpeg_bridge.set_android_mediastore_exporter(None)
+        ffmpeg_bridge.set_android_mediastore_deleter(None)
         ffmpeg_bridge.set_android_saf_handlers()
         ffmpeg_bridge.set_android_foreground_notifier(None)
         ffmpeg_bridge.set_android_asset_reader(None)
@@ -471,6 +474,198 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(loc_res["settings"]["destination_display"], "Music/Workout Mix")
         finally:
             srv.stop()
+
+    def test_updater_prioritizes_apk_and_parses_android_tags(self):
+        class FakeResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+
+            def json(self):
+                return self._payload
+
+        payload_with_apk = {
+            "tag_name": "android-v1.7.0",
+            "name": "BeatVault v1.7.0",
+            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.0",
+            "body": "Android background playback + MediaSession",
+            "published_at": "2026-12-12T00:00:00Z",
+            "assets": [
+                {
+                    "name": "BeatVault_Setup.exe",
+                    "size": 50000000,
+                    "browser_download_url": "https://example.com/BeatVault_Setup.exe",
+                    "download_count": 10,
+                },
+                {
+                    "name": "BeatVault-Android-v1.7.0.apk",
+                    "size": 32000000,
+                    "browser_download_url": "https://example.com/BeatVault-Android-v1.7.0.apk",
+                    "download_count": 25,
+                },
+            ],
+        }
+        with patch("updater.requests.get", return_value=FakeResp(200, payload_with_apk)):
+            res = UpdateChecker(current_version="1.6.9").check_for_updates()
+            self.assertTrue(res["success"])
+            self.assertTrue(res["update_available"])
+            self.assertEqual(res["latest_version"], "1.7.0")
+            self.assertEqual(res["apk_download_url"], "https://example.com/BeatVault-Android-v1.7.0.apk")
+            self.assertEqual(res["download_url"], res["apk_download_url"])
+
+        payload_no_apk = {
+            "tag_name": "v1.6.9",
+            "name": "BeatVault v1.6.9",
+            "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.6.9",
+            "assets": [
+                {
+                    "name": "BeatVault_Setup.exe",
+                    "size": 50000000,
+                    "browser_download_url": "https://example.com/BeatVault_Setup.exe",
+                    "download_count": 5,
+                }
+            ],
+        }
+        with patch("updater.requests.get", return_value=FakeResp(200, payload_no_apk)):
+            res2 = UpdateChecker(current_version="1.6.9").check_for_updates()
+            self.assertTrue(res2["success"])
+            self.assertFalse(res2["update_available"])
+            self.assertEqual(res2["apk_download_url"], "")
+            self.assertEqual(res2["download_url"], "https://example.com/BeatVault_Setup.exe")
+
+    def test_cancel_invokes_ffmpeg_canceller_and_mediastore_delete_sync(self):
+        cancel_calls = []
+        ms_delete_calls = []
+        ffmpeg_bridge.set_android_ffmpeg_canceller(lambda: cancel_calls.append(True))
+        ffmpeg_bridge.set_android_mediastore_deleter(
+            lambda fn, sub, uri: (ms_delete_calls.append((fn, sub, uri)) or True)
+        )
+
+        worker = DownloadWorker(
+            tracks=[{"id": "c1", "title": "Song", "artist": "Artist"}],
+            destination_folder=self.music_dir,
+        )
+        worker.cancel()
+        self.assertTrue(worker.stats["is_cancelled"])
+        self.assertEqual(cancel_calls, [True])
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        mp3_path = os.path.join(self.music_dir, "Song - Artist.mp3")
+        lrc_path = os.path.join(self.music_dir, "Song - Artist.lrc")
+        with open(mp3_path, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        with open(lrc_path, "w", encoding="utf-8") as f:
+            f.write("[00:01.00]Line\n")
+        with api._meta_lock:
+            api._save_json_cache(
+                "mediastore_uri_map.json",
+                {
+                    "Song - Artist.mp3": {
+                        "uri": "content://media/external/audio/media/999",
+                        "subfolder": "BeatVault",
+                    }
+                },
+            )
+
+        del_res = api.delete_library_track(mp3_path)
+        self.assertTrue(del_res["success"])
+        self.assertFalse(os.path.exists(mp3_path))
+        self.assertFalse(os.path.exists(lrc_path))
+        self.assertEqual(
+            ms_delete_calls,
+            [("Song - Artist.mp3", "BeatVault", "content://media/external/audio/media/999")],
+        )
+
+    def test_saf_meta_cache_provides_duration_and_album_before_materialization(self):
+        chosen_dir = os.path.join(self.temp_root, "CustomSafCache")
+        os.makedirs(chosen_dir, exist_ok=True)
+        tree_uri = "content://com.android.externalstorage.documents/tree/primary%3ACustomSafCache"
+        uri_to_disk = {}
+
+        def make_two_sec_flac():
+            block_header = bytes([0x80, 0x00, 0x00, 0x22])
+            streaminfo = bytearray(34)
+            struct.pack_into(">HH", streaminfo, 0, 4096, 4096)
+            packed = (44100 << 44) | (1 << 41) | (15 << 36) | 88200
+            struct.pack_into(">Q", streaminfo, 10, packed)
+            return b"fLaC" + block_header + bytes(streaminfo)
+
+        def fake_export(local_path, title="", artist="", album="", tree_uri="", subfolder="BeatVault"):
+            fname = os.path.basename(local_path)
+            dest = os.path.join(chosen_dir, fname)
+            shutil.copy2(local_path, dest)
+            doc_uri = f"{tree_uri}/document/{urllib.parse.quote(fname, safe='')}"
+            uri_to_disk[doc_uri] = dest
+            return doc_uri
+
+        def fake_list_saf(t_uri):
+            out = []
+            for name in sorted(os.listdir(chosen_dir)):
+                if name.endswith(".flac"):
+                    full = os.path.join(chosen_dir, name)
+                    doc_uri = f"{t_uri}/document/{urllib.parse.quote(name, safe='')}"
+                    uri_to_disk[doc_uri] = full
+                    st = os.stat(full)
+                    out.append({
+                        "uri": doc_uri,
+                        "name": name,
+                        "mime_type": "audio/flac",
+                        "size_bytes": st.st_size,
+                        "last_modified_ms": int(st.st_mtime * 1000),
+                        "has_lrc": False,
+                        "lrc_uri": "",
+                    })
+            return out
+
+        def fake_jni_ffmpeg(in_path, out_path, codec, bitrate):
+            with open(out_path, "wb") as f:
+                f.write(make_two_sec_flac())
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(fake_jni_ffmpeg)
+        ffmpeg_bridge.set_android_mediastore_exporter(fake_export)
+        ffmpeg_bridge.set_android_saf_handlers(list_fn=fake_list_saf)
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.tmpl = opts["outtmpl"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, query, download=True):
+                raw_path = self.tmpl.replace("%(ext)s", "webm")
+                with open(raw_path, "wb") as f:
+                    f.write(b"RAW_AUDIO")
+                return {"title": query, "duration": 2}
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        api.apply_android_folder_selection(tree_uri, "Internal Storage/CustomSafCache")
+
+        trk = {"id": "saf_cache_1", "index": 1, "title": "Pulse Two", "artist": "Synth Demo", "duration_ms": 2000}
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value=None):
+            res = api.start_download([trk], playlist_title="Cache Test Album", audio_quality="flac")
+            self.assertTrue(res["success"])
+            api._worker_thread.join(timeout=10)
+
+        cache_json = os.path.join(self.files_dir, "cache", "saf_meta_cache.json")
+        self.assertTrue(os.path.isfile(cache_json))
+        saf_cache_dir = os.path.join(self.files_dir, "cache", "saf_cache")
+        self.assertEqual(os.listdir(saf_cache_dir) if os.path.isdir(saf_cache_dir) else [], [])
+
+        lib = api.get_library_tracks()
+        self.assertTrue(lib["success"])
+        self.assertEqual(len(lib["tracks"]), 1)
+        item = lib["tracks"][0]
+        self.assertEqual(item["duration_sec"], 2)
+        self.assertEqual(item["duration"], "0:02")
+        self.assertEqual(item["album"], "Cache Test Album")
+        self.assertTrue(item["isFlac"])
 
 
 if __name__ == "__main__":

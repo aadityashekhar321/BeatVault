@@ -129,7 +129,8 @@ class UpdateChecker:
                 raw_assets = data.get("assets", [])
 
                 assets_list: List[Dict[str, Any]] = []
-                installer_download_url = ""
+                apk_download_url = ""
+                fallback_download_url = ""
 
                 for a in raw_assets:
                     asset_info = {
@@ -140,16 +141,23 @@ class UpdateChecker:
                     }
                     assets_list.append(asset_info)
                     name_lower = asset_info["name"].lower()
-                    if name_lower.endswith(".exe") or "setup" in name_lower:
-                        installer_download_url = asset_info["download_url"]
+                    if name_lower.endswith(".apk"):
+                        apk_download_url = asset_info["download_url"]
+                    elif name_lower.endswith(".exe") or "setup" in name_lower:
+                        fallback_download_url = asset_info["download_url"]
 
+                installer_download_url = apk_download_url or fallback_download_url
                 if not installer_download_url and assets_list:
                     installer_download_url = assets_list[0].get("download_url", html_url)
                 elif not installer_download_url:
                     installer_download_url = html_url
 
                 clean_latest_v = tag_name.lstrip("vV") if tag_name else self.current_version
-                has_update = is_newer_version(tag_name, self.current_version)
+                if clean_latest_v.startswith("android-v"):
+                    clean_latest_v = clean_latest_v[len("android-v"):]
+                elif clean_latest_v.startswith("android-"):
+                    clean_latest_v = clean_latest_v[len("android-"):]
+                has_update = is_newer_version(clean_latest_v, self.current_version)
 
                 result.update({
                     "success": True,
@@ -160,6 +168,7 @@ class UpdateChecker:
                     "release_notes": body,
                     "html_url": html_url,
                     "download_url": installer_download_url,
+                    "apk_download_url": apk_download_url,
                     "published_at": published_at,
                     "assets": assets_list,
                     "status_message": (

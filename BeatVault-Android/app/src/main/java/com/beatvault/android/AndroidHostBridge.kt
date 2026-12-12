@@ -31,10 +31,21 @@ class AndroidHostBridge(private val context: Context) {
 
         val session = FFmpegKit.execute(command)
         val ok = ReturnCode.isSuccess(session.returnCode)
-        if (!ok) {
+        if (!ok && !ReturnCode.isCancel(session.returnCode)) {
             Log.e(TAG, "FFmpegKit failed (${session.returnCode}): ${session.failStackTrace}")
         }
         return ok
+    }
+
+    fun cancelActiveFfmpeg() {
+        try {
+            FFmpegKit.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun deleteMediaStoreTrack(fileName: String, subfolder: String, storedUriStr: String): Boolean {
+        return StorageHelper.deleteMediaStoreAudio(context, fileName, subfolder, storedUriStr)
     }
 
     fun exportToMediaStore(filePath: String, title: String, artist: String, album: String): String? {

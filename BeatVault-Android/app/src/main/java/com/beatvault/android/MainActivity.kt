@@ -4,9 +4,13 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -14,19 +18,31 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.chaquo.python.Python
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var splashOverlay: LinearLayout
     private var serverPort: Int = 0
     private var pendingSharedText: String? = null
+    private var lastBackPressTimeMs: Long = 0L
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -74,14 +90,109 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        webView = WebView(this)
-        setContentView(webView)
+        configureEdgeToEdgeSystemBars()
+        buildRootViews()
         configureWebView()
         requestRuntimePermissions()
+
+        PlaybackCommandBus.listener = { cmd ->
+            runOnUiThread {
+                val escaped = JSONObject.quote(cmd)
+                webView.evaluateJavascript(
+                    "window.__beatvaultMediaCommand && window.__beatvaultMediaCommand($escaped);",
+                    null
+                )
+            }
+        }
 
         pendingSharedText = extractSharedUrl(intent)
         startEmbeddedBackend()
         registerBackNavigation()
+    }
+
+    private fun configureEdgeToEdgeSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.parseColor("#080A0F")
+        window.navigationBarColor = Color.parseColor("#080A0F")
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+
+    private fun buildRootViews() {
+        val density = resources.displayMetrics.density
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#080A0F"))
+        }
+
+        webView = WebView(this)
+        rootContainer.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        splashOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#080A0F"))
+            val pad = (24 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+
+            val logo = ImageView(this@MainActivity).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                val sz = (78 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                    bottomMargin = (14 * density).toInt()
+                }
+            }
+            val title = TextView(this@MainActivity).apply {
+                text = "BEATVAULT"
+                setTextColor(Color.parseColor("#F1F5F9"))
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            val subtitle = TextView(this@MainActivity).apply {
+                text = "Starting embedded audio engine..."
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 12f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (6 * density).toInt()
+                    bottomMargin = (18 * density).toInt()
+                }
+            }
+            val spinner = ProgressBar(this@MainActivity)
+            addView(logo)
+            addView(title)
+            addView(subtitle)
+            addView(spinner)
+        }
+
+        rootContainer.addView(
+            splashOverlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        setContentView(rootContainer)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -129,6 +240,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
+        webView.setBackgroundColor(Color.parseColor("#080A0F"))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -158,6 +270,13 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (splashOverlay.visibility == View.VISIBLE) {
+                    splashOverlay.animate()
+                        .alpha(0f)
+                        .setDuration(200)
+                        .withEndAction { splashOverlay.visibility = View.GONE }
+                        .start()
+                }
                 val shared = pendingSharedText
                 if (!shared.isNullOrBlank()) {
                     pendingSharedText = null
@@ -183,7 +302,6 @@ class MainActivity : AppCompatActivity() {
                 val serverMod = py.getModule("mobile_server_bridge")
                 serverPort = serverMod.callAttr("start_server", appFilesDir, musicDir, "").toInt()
 
-                // Sync persisted SAF/MediaStore location into Python settings cleanly on startup
                 val treeUri = StorageHelper.getSavedTreeUri(applicationContext)
                 val display = StorageHelper.getSavedDisplayPath(applicationContext)
                 val sub = StorageHelper.getSavedPublicSubfolder(applicationContext)
@@ -212,9 +330,17 @@ class MainActivity : AppCompatActivity() {
                     "(window.__beatvaultHandleBack ? window.__beatvaultHandleBack() : false)"
                 ) { result ->
                     if (result != "true") {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                        isEnabled = true
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressTimeMs < 2000L) {
+                            finish()
+                        } else {
+                            lastBackPressTimeMs = now
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Press back again to exit BeatVault",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             }
@@ -222,6 +348,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PlaybackCommandBus.listener = null
+        try {
+            if (MediaPlaybackService.isRunning) {
+                stopService(Intent(this, MediaPlaybackService::class.java))
+            }
+        } catch (_: Exception) {
+        }
         webView.destroy()
         super.onDestroy()
     }
@@ -230,6 +363,47 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun shareTrack(filePath: String, title: String): Boolean {
             return StorageHelper.shareAudioFile(this@MainActivity, filePath, title)
+        }
+
+        @JavascriptInterface
+        fun setPlaybackForegroundState(isPlaying: Boolean, title: String, artist: String, album: String) {
+            try {
+                if (title.isBlank()) {
+                    if (MediaPlaybackService.isRunning) {
+                        applicationContext.stopService(Intent(applicationContext, MediaPlaybackService::class.java))
+                    }
+                    return
+                }
+                if (!isPlaying && !MediaPlaybackService.isRunning) {
+                    return
+                }
+                val intent = Intent(applicationContext, MediaPlaybackService::class.java).apply {
+                    action = if (isPlaying) {
+                        MediaPlaybackService.ACTION_START
+                    } else {
+                        MediaPlaybackService.ACTION_PAUSE
+                    }
+                    putExtra(MediaPlaybackService.EXTRA_PLAYING, isPlaying)
+                    putExtra(MediaPlaybackService.EXTRA_TITLE, title.ifBlank { "BeatVault Audio" })
+                    putExtra(MediaPlaybackService.EXTRA_ARTIST, artist.ifBlank { album.ifBlank { "BeatVault Vault" } })
+                }
+                ContextCompat.startForegroundService(applicationContext, intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String): Boolean {
+            if (!(url.startsWith("https://") || url.startsWith("http://"))) return false
+            return try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
 
         @JavascriptInterface

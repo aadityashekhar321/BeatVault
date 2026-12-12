@@ -246,6 +246,24 @@ object StorageHelper {
 
                 val resolver = context.contentResolver
                 val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+                // Deduplicate/replace any pre-existing MediaStore item with the exact same name & folder
+                try {
+                    val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+                    val selArgs = arrayOf(srcFile.name, "$relPath%")
+                    resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
+                        val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                        while (c.moveToNext()) {
+                            if (idCol >= 0) {
+                                val oldId = c.getLong(idCol)
+                                val oldUri = Uri.withAppendedPath(collection, oldId.toString())
+                                resolver.delete(oldUri, null, null)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+
                 val uri: Uri = resolver.insert(collection, values) ?: return null
 
                 resolver.openOutputStream(uri)?.use { outStream ->
@@ -363,6 +381,61 @@ object StorageHelper {
             Log.e(TAG, "copyContentUriToFile failed: ${e.message}")
             false
         }
+    }
+
+    fun deleteMediaStoreAudio(
+        context: Context,
+        fileName: String,
+        subfolder: String = "BeatVault",
+        storedUriStr: String = ""
+    ): Boolean {
+        var deletedAny = false
+        val resolver = context.contentResolver
+        if (storedUriStr.startsWith("content://")) {
+            try {
+                if (resolver.delete(Uri.parse(storedUriStr), null, null) > 0) {
+                    deletedAny = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val cleanName = fileName.trim()
+        if (cleanName.isBlank()) return deletedAny
+        val safeSub = sanitizeSubfolder(subfolder.ifBlank { getSavedPublicSubfolder(context) })
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relPath = "${Environment.DIRECTORY_MUSIC}/$safeSub"
+                val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+                val selArgs = arrayOf(cleanName, "$relPath%")
+                resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
+                    val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                    while (c.moveToNext()) {
+                        if (idCol >= 0) {
+                            val rowId = c.getLong(idCol)
+                            val rowUri = Uri.withAppendedPath(collection, rowId.toString())
+                            if (resolver.delete(rowUri, null, null) > 0) {
+                                deletedAny = true
+                            }
+                        }
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val publicFile = File(
+                    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), safeSub),
+                    cleanName
+                )
+                if (publicFile.exists() && publicFile.delete()) {
+                    deletedAny = true
+                    MediaScannerConnection.scanFile(context, arrayOf(publicFile.absolutePath), null, null)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteMediaStoreAudio warning: ${e.message}")
+        }
+        return deletedAny
     }
 
     fun deleteSafDocument(context: Context, audioDocUriStr: String, lrcDocUriStr: String = ""): Boolean {

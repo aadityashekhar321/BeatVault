@@ -106,14 +106,23 @@ class BeatVaultMobileServer:
             def log_message(self, format, *args):
                 pass
 
+            def _safe_write(self, data: bytes) -> None:
+                try:
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+
             def _send_json(self, data, status: int = 200):
                 raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(raw)
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self._safe_write(raw)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
 
             def _read_json_body(self) -> dict:
                 try:
@@ -191,7 +200,10 @@ class BeatVaultMobileServer:
                         chunk = f.read(min(65536, remaining))
                         if not chunk:
                             break
-                        self.wfile.write(chunk)
+                        try:
+                            self.wfile.write(chunk)
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            break
                         remaining -= len(chunk)
 
             def do_HEAD(self):
@@ -271,7 +283,7 @@ class BeatVaultMobileServer:
                             self.send_header("Content-Length", str(len(img_bytes)))
                             self.send_header("Cache-Control", "max-age=3600")
                             self.end_headers()
-                            self.wfile.write(img_bytes)
+                            self._safe_write(img_bytes)
                             return
                     # Fallback to bundled BeatVault artwork icon
                     fallback = server_ref._read_static("assets/icon_transparent.png") or b""
@@ -280,7 +292,7 @@ class BeatVaultMobileServer:
                     self.send_header("Content-Length", str(len(fallback)))
                     self.end_headers()
                     if fallback:
-                        self.wfile.write(fallback)
+                        self._safe_write(fallback)
                     return
 
                 rel = "index.html" if parsed.path in ("", "/") else parsed.path.lstrip("/")
@@ -291,7 +303,7 @@ class BeatVaultMobileServer:
                     self.send_header("Content-Length", str(len(data)))
                     self.send_header("Cache-Control", "no-cache")
                     self.end_headers()
-                    self.wfile.write(data)
+                    self._safe_write(data)
                     return
 
                 self.send_response(404)

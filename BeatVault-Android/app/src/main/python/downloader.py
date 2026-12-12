@@ -142,6 +142,7 @@ class DownloadWorker:
             for t in list(self.stats.get("active_tracks", [])):
                 t["status"] = "cancelled"
                 t["status_message"] = "Cancelled by user"
+        ffmpeg_bridge.cancel_active_ffmpeg()
         ffmpeg_bridge.update_foreground_notification(False, "Download cancelled", 0, 0)
 
     def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> bool:
@@ -203,7 +204,7 @@ class DownloadWorker:
 
         os.makedirs(self.destination_folder, exist_ok=True)
         with self._detector_lock:
-            self.detector.refresh_cache(extra_entries=self.extra_saf_entries)
+            self.detector.refresh_cache(extra_entries=list(self.extra_saf_entries))
 
         ffmpeg_bridge.update_foreground_notification(
             True,
@@ -343,6 +344,7 @@ class DownloadWorker:
             return
 
         with self._detector_lock:
+            saf_snapshot = list(self.extra_saf_entries)
             if allow_overwrite and dup_info:
                 existing_ref = str(dup_info.get("existing_file_path") or "")
                 if existing_ref.startswith("content://"):
@@ -356,7 +358,7 @@ class DownloadWorker:
             else:
                 saf_names = {
                     os.path.splitext(e.get("name", ""))[0] + ".mp3"
-                    for e in self.extra_saf_entries
+                    for e in saf_snapshot
                     if e.get("name")
                 }
                 base_path, _ = self.detector.get_destination_filename(
@@ -404,7 +406,7 @@ class DownloadWorker:
                 self.stats["failed"] += 1
 
         with self._detector_lock:
-            self.detector.refresh_cache(extra_entries=self.extra_saf_entries)
+            self.detector.refresh_cache(extra_entries=list(self.extra_saf_entries))
 
         self._emit_track_complete(track)
 
@@ -546,7 +548,11 @@ class DownloadWorker:
             "format": "bestaudio/best",
             "outtmpl": temp_out_tmpl,
             "continuedl": True,
+            "retries": 5,
+            "fragment_retries": 5,
+            "extractor_retries": 3,
             "socket_timeout": 20,
+            "extractor_args": {"youtube": {"player_client": ["android_vr", "android", "web"]}},
             "progress_hooks": [ytdl_progress_hook],
             "quiet": True,
             "no_warnings": True,
@@ -667,9 +673,38 @@ class DownloadWorker:
                     track["mediastore_uri"] = ms_uri
                     if self.custom_tree_uri:
                         saved_size = os.path.getsize(final_output_path) if os.path.isfile(final_output_path) else 0
+                        has_lrc_exported = os.path.isfile(lrc_path)
+                        duration_s = int(round(target_duration)) if target_duration > 0 else 0
+                        actual_bitrate = 900 if is_flac else (int(bitrate) if str(bitrate).isdigit() else 192)
+                        try:
+                            import mutagen
+                            mf = mutagen.File(final_output_path)
+                            if mf is not None and getattr(mf, "info", None) is not None:
+                                length_val = getattr(mf.info, "length", 0) or 0
+                                if length_val > 0:
+                                    duration_s = int(round(length_val))
+                                raw_br = getattr(mf.info, "bitrate", 0) or 0
+                                if raw_br > 0 and not is_flac:
+                                    actual_bitrate = int(round(raw_br / 1000))
+                        except Exception:
+                            pass
+                        track["saf_meta"] = {
+                            "uri": ms_uri,
+                            "name": os.path.basename(final_output_path),
+                            "title": title,
+                            "artist": artist,
+                            "album": self.playlist_title or "BeatVault",
+                            "duration_sec": duration_s,
+                            "duration": f"{duration_s // 60}:{duration_s % 60:02d}" if duration_s > 0 else "0:00",
+                            "bitrate": actual_bitrate,
+                            "quality": "FLAC Lossless" if is_flac else f"{actual_bitrate}kbps MP3",
+                            "isFlac": is_flac,
+                            "has_lrc": has_lrc_exported,
+                            "size_bytes": saved_size,
+                        }
                         track["saf_uri"] = ms_uri
                         track["destination_file"] = ms_uri
-                        if os.path.isfile(lrc_path):
+                        if has_lrc_exported:
                             ffmpeg_bridge.export_companion_to_tree(
                                 lrc_path, self.custom_tree_uri, "application/octet-stream"
                             )
@@ -680,11 +715,12 @@ class DownloadWorker:
                                     os.remove(tmp_f)
                                 except Exception:
                                     pass
-                        self.extra_saf_entries.append({
-                            "uri": ms_uri,
-                            "name": os.path.basename(final_output_path),
-                            "size_bytes": saved_size,
-                        })
+                        with self._detector_lock:
+                            self.extra_saf_entries.append({
+                                "uri": ms_uri,
+                                "name": track["saf_meta"]["name"],
+                                "size_bytes": saved_size,
+                            })
 
             return True
 
