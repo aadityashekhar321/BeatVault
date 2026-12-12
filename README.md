@@ -4,14 +4,14 @@
 
 # BeatVault
 
-**Multi-Platform Music Downloader, Synced Lyrics Workstation & Mobile PWA Companion**
+**Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
 
 [![Release](https://img.shields.io/badge/Release-v1.6.9--stable-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square&logo=windows)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
-[![Tests](https://img.shields.io/badge/Tests-190%2F190%20Passing-1DB954?style=flat-square&logo=checkmarx)](#-tests)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
+[![Tests](https://img.shields.io/badge/Tests-Passing-1DB954?style=flat-square&logo=checkmarx)](#-tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-[Quick Start](#-quick-start) • [Features](#-features) • [Mobile Companion](#-mobile-companion) • [Shortcuts](#-keyboard-shortcuts) • [Tests](#-tests)
+[Quick Start](#-quick-start) • [Features](#-features) • [Android APK](#-android-apk) • [Shortcuts](#-keyboard-shortcuts) • [Tests](#-tests)
 
 </div>
 
@@ -25,7 +25,7 @@
 - **Queue & Duplicate Protection:** Configurable `1x–4x` concurrent downloads, live pause/resume/cancel controls, and multi-format duplicate scanning (`mp3`, `flac`, `m4a`, `wav`, `ogg`, `opus`, `aac`) with fuzzy matching.
 - **Auto-Persisting Studio Settings & Themes:** Changes to bitrate, destination folder, filename template, concurrency, toggles, and all 4 accent themes (**Sonic Green**, **Cyber Cyan**, **Neon Purple**, **Sunset Amber**) persist in `%APPDATA%\BeatVault\settings.json`.
 - **Desktop Integration:** Windows Media Session controls, system tray controls, visibility-aware canvas audio visualizer, and GitHub release auto-updater.
-- **Mobile PWA Companion:** Serve `mobile/` on your local Wi-Fi (`:8080`) with instant QR pairing and offline Service Worker caching.
+- **Native Android App (`BeatVault-Android/`):** Standalone Kotlin + Chaquopy + FFmpegKit `.apk` with custom phone folder picker (SAF & MediaStore `Music/`), offline vault streaming, artwork showcase, and synced lyrics.
 
 ---
 
@@ -53,15 +53,9 @@ python build_installer.py  # Installer: dist/BeatVault-Setup.exe
 
 ---
 
-## Mobile Companion
+## Android APK
 
-Run the local LAN server from the project root and scan the printed QR code on any phone connected to the same Wi-Fi network:
-
-```powershell
-python mobile/mobile_server.py
-```
-
-Opens at `http://<your-local-ip>:8080` and supports **"Add to Home Screen"** PWA installation.
+Standalone native Android project lives cleanly in [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md). Pushing changes under `BeatVault-Android/` triggers `.github/workflows/build-android-apk.yml` to compile `BeatVault-v1.6.9-android-debug.apk`.
 
 ---
 
@@ -94,7 +88,7 @@ BeatVault/
 ├── updater.py                  # GitHub release check & asset downloader
 ├── version.py                  # Central release metadata (v1.6.9)
 ├── gui/index.html              # Desktop Obsidian Sonic GUI
-├── mobile/                     # Mobile PWA Companion & LAN server
+├── BeatVault-Android/          # Standalone native Android (.apk) project
 ├── installer/BeatVault.iss     # Inno Setup script
 └── tests/                      # Automated unit & integration test suite
 ```
@@ -105,18 +99,19 @@ BeatVault/
 
 ```powershell
 python run_tests.py
+python -B -m unittest discover -s BeatVault-Android/tests -v
 ```
 
-| Test Module | Tests | Scope |
-| :--- | :---: | :--- |
-| `test_api_settings.py` | 17 | Settings persistence, concurrency clamping, IPC validation |
-| `test_downloader.py` | 15 | Parallel queue, pause/resume, cancel cleanup, duration matching |
-| `test_duplicate_detector.py` | 30 | Multi-format scanning, ID3 inspection, fuzzy matching |
-| `test_lyrics_service.py` | 19 | LRCLIB client, `.lrc` generation, ID3 `USLT` embedding |
-| `test_platform_service.py` | 31 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers |
-| `test_updater.py` | 8 | Semver comparison & GitHub releases check |
-| `test_mobile_gui_integration.py` | 70 | Desktop GUI & Mobile PWA integration checks |
-| **Total** | **190** | **100% Passing** |
+| Test Module | Scope |
+| :--- | :--- |
+| `test_api_settings.py` | Settings persistence, concurrency clamping, IPC validation |
+| `test_downloader.py` | Parallel queue, pause/resume, cancel cleanup, duration matching |
+| `test_duplicate_detector.py` | Multi-format scanning, ID3 inspection, fuzzy matching |
+| `test_lyrics_service.py` | LRCLIB client, `.lrc` generation, ID3 `USLT` embedding |
+| `test_platform_service.py` | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers |
+| `test_updater.py` | Semver comparison & GitHub releases check |
+| `test_gui_integration.py` | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
+| `BeatVault-Android/tests/` | Android Chaquopy API, SAF folder picker, FFmpegKit & HTTP 206 checks |
 
 ---
 

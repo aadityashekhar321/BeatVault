@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
 """
-BeatVault - Mobile & Desktop GUI Integration QA Test Suite
-Comprehensive End-to-End Verification for:
-1. Mobile PWA & Assets (manifest.json, sw.js, icons, offline caching)
-2. Mobile Screen Architecture & Gestures (6 unified screens, mini-player tap/swipe, Obsidian Sonic tokens)
-3. Mobile Server (IP auto-discovery, HTTP binding, CORS, static & manifest serving)
-4. Desktop GUI Validation (HTML5 syntax, collapsible sidebar, pywebview API bridge, Obsidian Sonic tokens)
-5. Python Backend Bridge Parity (all API methods and aliases exported on BeatVaultApi)
+BeatVault - Desktop GUI & Backend Integration QA Test Suite
+End-to-End Verification for:
+1. Desktop GUI Validation (HTML5 syntax, collapsible sidebar, pywebview API bridge, Obsidian Sonic tokens)
+2. Python Backend Bridge Parity (all API methods and aliases exported on BeatVaultApi)
+3. Audio Workstation, Artwork/Karaoke, Settings Persistence & IPC Resilience
 """
 
 import os
 import sys
-import json
 import re
-import socket
-import threading
-import time
 import unittest
-import urllib.request
 from html.parser import HTMLParser
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUI_HTML_PATH = os.path.join(PROJECT_ROOT, "gui", "index.html")
-MOBILE_DIR = os.path.join(PROJECT_ROOT, "mobile")
-MOBILE_HTML_PATH = os.path.join(MOBILE_DIR, "index.html")
-MANIFEST_PATH = os.path.join(MOBILE_DIR, "manifest.json")
-SW_PATH = os.path.join(MOBILE_DIR, "sw.js")
-MOBILE_SERVER_PATH = os.path.join(MOBILE_DIR, "mobile_server.py")
-ASSETS_DIR = os.path.join(MOBILE_DIR, "assets")
 
 
 class HTMLSyntaxValidator(HTMLParser):
@@ -57,197 +44,6 @@ class HTMLSyntaxValidator(HTMLParser):
                 self.tags_stack.pop()
         else:
             self.errors.append(f"Unexpected closing tag: </{tag}>")
-
-
-class TestMobilePWAAndAssets(unittest.TestCase):
-    """Test suite for Mobile Progressive Web App specifications and assets."""
-
-    def test_manifest_json_structure_and_compliance(self):
-        """Verify mobile/manifest.json conforms to PWA standards with Obsidian Sonic palette."""
-        self.assertTrue(os.path.isfile(MANIFEST_PATH), "manifest.json must exist in mobile/")
-        with open(MANIFEST_PATH, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-
-        self.assertEqual(manifest.get("name"), "BeatVault Mobile — Studio Audio Workstation")
-        self.assertEqual(manifest.get("short_name"), "BeatVault")
-        self.assertEqual(manifest.get("display"), "standalone")
-        self.assertEqual(manifest.get("theme_color"), "#0f131c", "Theme color must be Obsidian Sonic #0f131c")
-        self.assertEqual(manifest.get("background_color"), "#0f131c", "Background color must be #0f131c")
-        self.assertIn("start_url", manifest)
-
-        # Icons validation
-        icons = manifest.get("icons", [])
-        self.assertGreaterEqual(len(icons), 2, "Manifest should define at least 192 and 512 icons")
-        icon_sizes = [i.get("sizes") for i in icons]
-        self.assertIn("192x192", icon_sizes)
-        self.assertIn("512x512", icon_sizes)
-
-        # Shortcuts validation
-        shortcuts = manifest.get("shortcuts", [])
-        self.assertGreaterEqual(len(shortcuts), 2, "Manifest should define app shortcuts")
-
-    def test_service_worker_implementation(self):
-        """Verify mobile/sw.js exists with cache-first and stale-while-revalidate logic."""
-        self.assertTrue(os.path.isfile(SW_PATH), "sw.js must exist in mobile/")
-        with open(SW_PATH, "r", encoding="utf-8") as f:
-            sw_code = f.read()
-
-        self.assertIn("CACHE_NAME", sw_code)
-        self.assertIn("addEventListener('install'", sw_code)
-        self.assertIn("addEventListener('activate'", sw_code)
-        self.assertIn("addEventListener('fetch'", sw_code)
-        self.assertIn("caches.open", sw_code)
-        self.assertIn("caches.match", sw_code)
-
-    def test_mobile_asset_files_exist(self):
-        """Verify all referenced assets exist in mobile/assets/."""
-        self.assertTrue(os.path.isdir(ASSETS_DIR), "mobile/assets/ directory must exist")
-        required_assets = [
-            "icon-192.png",
-            "icon-512.png",
-            "icon_transparent.png"
-        ]
-        for asset in required_assets:
-            path = os.path.join(ASSETS_DIR, asset)
-            self.assertTrue(os.path.isfile(path), f"Asset {asset} must exist in mobile/assets/")
-            self.assertGreater(os.path.getsize(path), 0, f"Asset {asset} must not be empty")
-
-
-class TestMobileHTMLAndScreens(unittest.TestCase):
-    """Test suite for mobile/index.html UI screens, gestures, and Obsidian Sonic design."""
-
-    @classmethod
-    def setUpClass(cls):
-        assert os.path.isfile(MOBILE_HTML_PATH), "mobile/index.html must exist"
-        with open(MOBILE_HTML_PATH, "r", encoding="utf-8") as f:
-            cls.html = f.read()
-
-    def test_html5_syntax_and_structure(self):
-        """Verify valid HTML5 syntax, viewport meta, and script tag closures."""
-        self.assertTrue(self.html.startswith("<!DOCTYPE html>"), "Must declare HTML5 doctype")
-        self.assertIn("name=\"viewport\"", self.html)
-        self.assertIn("viewport-fit=cover", self.html, "Must configure safe area viewport-fit=cover")
-        self.assertIn("manifest.json", self.html, "Must link to manifest.json")
-        self.assertIn("navigator.serviceWorker.register", self.html, "Must register Service Worker")
-
-        validator = HTMLSyntaxValidator()
-        validator.feed(self.html)
-        self.assertEqual(len(validator.errors), 0, f"HTML syntax errors found: {validator.errors}")
-
-    def test_all_six_unified_screens_present(self):
-        """Verify mobile/index.html contains all 6 unified screens."""
-        expected_screens = [
-            ("screen-home-ingest", "Home Ingest Screen"),
-            ("screen-playlist-inspector", "Playlist Inspector Screen"),
-            ("screen-active-downloads", "Active Downloads Screen"),
-            ("screen-offline-music-library", "Offline Music Library Screen"),
-            ("now-playing-player", "Now Playing & Synced Lyrics Screen"),
-            ("screen-app-settings", "App Settings Screen")
-        ]
-        for screen_id, screen_desc in expected_screens:
-            self.assertIn(
-                screen_id,
-                self.html,
-                f"Missing screen '{screen_id}' ({screen_desc}) in mobile/index.html"
-            )
-
-    def test_persistent_mini_player_and_gestures(self):
-        """Verify persistent bottom mini-player with tap expansion and swipe up/down gesture logic."""
-        self.assertIn('id="persistent-mini-player"', self.html, "Must contain persistent mini-player")
-        self.assertIn('openNowPlayingModal', self.html, "Mini-player must trigger openNowPlayingModal")
-        self.assertIn('touchstart', self.html, "Swipe gesture touchstart listener must be registered")
-        self.assertIn('touchend', self.html, "Swipe gesture touchend listener must be registered")
-        self.assertIn('closeNowPlayingModal', self.html, "Must contain modal close handler")
-
-    def test_obsidian_sonic_palette_design_tokens(self):
-        """Verify Obsidian Sonic design tokens (#0f131c, #53e076, #4cd7f6)."""
-        html_lower = self.html.lower()
-        self.assertIn("#0f131c", html_lower, "Must use Obsidian Dark background token #0f131c")
-        self.assertIn("#53e076", html_lower, "Must use Sonic Green accent token #53e076")
-        self.assertIn("#4cd7f6", html_lower, "Must use Cyber Cyan secondary token #4cd7f6")
-        self.assertIn("assets/icon_transparent.png", self.html, "Must reference transparent Vinyl Safe icon")
-
-    def test_synced_karaoke_lyrics_engine(self):
-        """Verify LRC parser, synced lyric highlighting, and micro-equalizer animations."""
-        self.assertIn("parseLrc", self.html, "Must contain LRC parser function")
-        self.assertIn("lyric-active", self.html, "Must contain active lyric halo styling")
-        self.assertIn("eq-bounce", self.html, "Must contain animated equalizer keyframes")
-
-    def test_multi_platform_source_selectors(self):
-        """Verify Spotify, YouTube, Apple Music, and SoundCloud platform selection buttons."""
-        self.assertIn("data-platform=\"spotify\"", self.html)
-        self.assertIn("data-platform=\"youtube\"", self.html)
-        self.assertIn("data-platform=\"applemusic\"", self.html)
-        self.assertIn("data-platform=\"soundcloud\"", self.html)
-
-
-class TestMobileServer(unittest.TestCase):
-    """Test suite for mobile/mobile_server.py network binding, IP detection, and asset delivery."""
-
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, MOBILE_DIR)
-        import mobile_server
-        cls.mobile_server = mobile_server
-        cls.test_port = 8992
-
-        cls.prev_dir = os.getcwd()
-        os.chdir(MOBILE_DIR)
-
-        cls.httpd = mobile_server.ReusableTCPServer(
-            ("127.0.0.1", cls.test_port),
-            mobile_server.BeatVaultHTTPRequestHandler
-        )
-        cls.server_thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
-        cls.server_thread.start()
-        time.sleep(0.4)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.httpd.shutdown()
-        cls.httpd.server_close()
-        os.chdir(cls.prev_dir)
-
-    def test_ip_auto_detection(self):
-        """Verify get_local_ip detects a valid IPv4 address."""
-        ip = self.mobile_server.get_local_ip()
-        self.assertIsInstance(ip, str)
-        parts = ip.split(".")
-        self.assertEqual(len(parts), 4, f"IP must have 4 octets, got: {ip}")
-        for part in parts:
-            self.assertTrue(part.isdigit() and 0 <= int(part) <= 255)
-
-    def test_server_serves_html_and_cors(self):
-        """Verify GET / returns 200 OK with CORS header."""
-        url = f"http://127.0.0.1:{self.test_port}/"
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn("text/html", resp.headers.get("Content-Type", ""))
-            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
-
-    def test_server_serves_manifest_json(self):
-        """Verify GET /manifest.json returns 200 OK with application/manifest+json MIME type."""
-        url = f"http://127.0.0.1:{self.test_port}/manifest.json"
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn("application/manifest+json", resp.headers.get("Content-Type", ""))
-
-    def test_server_serves_service_worker(self):
-        """Verify GET /sw.js returns 200 OK."""
-        url = f"http://127.0.0.1:{self.test_port}/sw.js"
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            self.assertEqual(resp.status, 200)
-
-    def test_server_serves_png_asset(self):
-        """Verify GET /assets/icon-192.png returns 200 OK with image/png MIME type."""
-        url = f"http://127.0.0.1:{self.test_port}/assets/icon-192.png"
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            self.assertEqual(resp.status, 200)
-            self.assertIn("image/png", resp.headers.get("Content-Type", ""))
 
 
 class TestDesktopGUIValidation(unittest.TestCase):
@@ -530,80 +326,6 @@ class TestDesktopCleanStateAndDynamicLogic(unittest.TestCase):
         self.assertIn("1024", self.html, "formatBytes must use 1024 divisor")
 
 
-class TestMobileCleanStateAndDynamicLogic(unittest.TestCase):
-    """Test suite ensuring Mobile GUI initializes in clean, dynamic empty state without mock leaks."""
-
-    @classmethod
-    def setUpClass(cls):
-        assert os.path.isfile(MOBILE_HTML_PATH), "mobile/index.html must exist"
-        with open(MOBILE_HTML_PATH, "r", encoding="utf-8") as f:
-            cls.html = f.read()
-
-    def test_mobile_url_input_no_preset_value(self):
-        """1. Verify mobile url-input has no hardcoded value attribute."""
-        match = re.search(r'<input id="url-input"[^>]*>', self.html)
-        self.assertTrue(match, "url-input element must be present in mobile/index.html")
-        tag = match.group(0)
-        self.assertNotIn('value="', tag, "url-input must not contain a hardcoded value attribute")
-        self.assertNotIn('value="https://open.spotify.com', tag, "Spotify URL leak removed from url-input")
-
-    def test_no_preset_dummy_tracks_loaded_on_launch(self):
-        """2. Verify mobile app initializes TRACKS_REPO, activeDownloads, completedDownloads, and inspectorTracks as empty arrays on launch."""
-        self.assertIn("let TRACKS_REPO = [];", self.html, "TRACKS_REPO must initialize empty")
-        self.assertIn("let activeDownloads = [];", self.html, "activeDownloads must initialize empty")
-        self.assertIn("let completedDownloads = [];", self.html, "completedDownloads must initialize empty")
-        self.assertIn("let inspectorTracks = [];", self.html, "inspectorTracks must initialize empty")
-        self.assertIn("beatvault_mobile_library", self.html, "Must check localStorage beatvault_mobile_library")
-
-    def test_mobile_inspector_empty_state_exists(self):
-        """3. Verify #mobileInspectorEmptyState exists and displays elegant empty state when 0 tracks loaded."""
-        self.assertIn('id="mobileInspectorEmptyState"', self.html, "Must have #mobileInspectorEmptyState container")
-        self.assertIn("No Playlist Loaded", self.html, "Empty state must display 'No Playlist Loaded'")
-        self.assertIn("Paste a music link on the Ingest screen", self.html)
-        self.assertIn("Go to Ingest", self.html, "Must have 'Go to Ingest' button")
-        self.assertIn('id="inspector-header-card"', self.html, "Inspector header must have #inspector-header-card")
-
-    def test_mobile_vault_empty_state_exists(self):
-        """4. Verify #mobileVaultEmptyState exists and displays elegant empty state when library is empty."""
-        self.assertIn('id="mobileVaultEmptyState"', self.html, "Must have #mobileVaultEmptyState container")
-        self.assertIn("Your Offline Vault is Empty", self.html, "Must display 'Your Offline Vault is Empty'")
-        self.assertIn("Download Music Now", self.html, "Must have 'Download Music Now' button")
-        self.assertIn('id="library-track-count">0 Tracks<', self.html, "Library track count must start at 0 Tracks")
-
-    def test_mobile_mini_player_and_overlay_standby_state(self):
-        """5. Verify mini player and now playing overlay start in idle/standby state."""
-        self.assertIn('>No Track Playing<', self.html, "Mini player title must default to 'No Track Playing'")
-        self.assertIn('>Choose a song from Vault or Queue<', self.html, "Mini player artist must default to Vault prompt")
-        self.assertIn('>No Track Selected<', self.html, "Overlay title must default to 'No Track Selected'")
-        self.assertIn('>Standby<', self.html, "Overlay artist must default to 'Standby'")
-        self.assertIn('>Queue Empty<', self.html, "Overlay up next must default to 'Queue Empty'")
-        self.assertIn('setPlayerIdleState', self.html, "Must define setPlayerIdleState method")
-
-    def test_mobile_history_reads_local_storage_and_empty_state(self):
-        """6. Verify mobile history reads from beatvault_mobile_history and has clean empty state."""
-        self.assertIn("beatvault_mobile_history", self.html, "Must use localStorage beatvault_mobile_history key")
-        self.assertIn('id="mobileHistoryEmptyState"', self.html, "Must define #mobileHistoryEmptyState")
-        self.assertIn("No Recent Links", self.html, "Empty state must display 'No Recent Links'")
-        self.assertTrue(re.search(r'id="history-count"[^>]*>0</span>', self.html), "History count must default to 0")
-
-    def test_mobile_engine_auto_detection(self):
-        """7. Verify engine auto-detection on typing/pasting for Spotify, YouTube, Apple Music, and SoundCloud."""
-        self.assertIn("handleUrlInputChange", self.html, "Must define handleUrlInputChange handler")
-        self.assertIn("spotify.com", self.html)
-        self.assertIn("youtube.com", self.html)
-        self.assertIn("apple.com", self.html)
-        self.assertIn("soundcloud.com", self.html)
-
-    def test_mobile_media_session_api_integration(self):
-        """8. Verify Mobile Media Session API configuration for Android notification shade & lockscreen controls."""
-        self.assertIn("'mediaSession' in navigator", self.html, "Must check for mediaSession support")
-        self.assertIn("navigator.mediaSession.metadata", self.html, "Must set MediaMetadata")
-        self.assertIn("navigator.mediaSession.setActionHandler('play'", self.html, "Must set play handler")
-        self.assertIn("navigator.mediaSession.setActionHandler('pause'", self.html, "Must set pause handler")
-        self.assertIn("navigator.mediaSession.setActionHandler('previoustrack'", self.html, "Must set prev handler")
-        self.assertIn("navigator.mediaSession.setActionHandler('nexttrack'", self.html, "Must set next handler")
-
-
 class TestLegacyFeaturesAdapted(unittest.TestCase):
     """Test suite ensuring all legacy UI/UX features are cleanly adapted into Obsidian Sonic GUI."""
 
@@ -666,7 +388,7 @@ class TestLegacyFeaturesAdapted(unittest.TestCase):
 
 
 class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
-    """Test suite verifying user-requested audio workstation and GUI logic enhancements."""
+    """Test suite verifying user-requested audio workstation and Desktop GUI logic enhancements."""
 
     @classmethod
     def setUpClass(cls):
@@ -674,12 +396,8 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
             cls.gui_html = f.read()
 
-        assert os.path.isfile(MOBILE_HTML_PATH), "mobile/index.html must exist"
-        with open(MOBILE_HTML_PATH, "r", encoding="utf-8") as f:
-            cls.mobile_html = f.read()
-
     def test_settings_recommended_badge_on_standard_quality(self):
-        """1. Verify RECOMMENDED badge is associated with Standard (192 kbps) and removed from 320 kbps in GUI & Mobile."""
+        """1. Verify RECOMMENDED badge is associated with Standard (192 kbps) and removed from 320 kbps in GUI."""
         match_320 = re.search(r'data-quality="320"[\s\S]*?Ultra Quality \(320 kbps\)[\s\S]*?</div>', self.gui_html)
         self.assertTrue(match_320, "Ultra Quality (320 kbps) section should exist in GUI")
         self.assertNotIn("RECOMMENDED", match_320.group(0), "Ultra Quality must not have RECOMMENDED badge in GUI")
@@ -687,14 +405,8 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         match_192 = re.search(r'data-quality="192"[\s\S]*?Standard \(192 kbps\)[\s\S]*?RECOMMENDED', self.gui_html)
         self.assertTrue(match_192, "Standard (192 kbps) section must feature RECOMMENDED badge in GUI")
 
-        mobile_192 = re.search(r'value="192"[\s\S]*?Standard Quality — 192 kbps MP3[\s\S]*?RECOMMENDED', self.mobile_html)
-        self.assertTrue(mobile_192, "Standard Quality 192 kbps must feature RECOMMENDED badge in mobile/index.html")
-
-        mobile_320 = re.search(r'value="320"[\s\S]*?Ultra Quality — 320 kbps MP3[\s\S]*?HQ AUDIO', self.mobile_html)
-        self.assertTrue(mobile_320, "Ultra Quality 320 kbps must feature HQ AUDIO badge in mobile/index.html, not RECOMMENDED")
-
     def test_inspector_target_quality_defaults_to_mp3(self):
-        """2. Verify target quality in Inspector defaults to MP3 (192kbps) in both GUI & Mobile, not FLAC."""
+        """2. Verify target quality in Inspector defaults to MP3 (192kbps) in GUI, not FLAC."""
         self.assertIn("targetQuality: 'mp3'", self.gui_html, "App.state.targetQuality must default to 'mp3'")
         
         mp3_btn_match = re.search(r'<button[^>]*data-quality="mp3"[^>]*>', self.gui_html)
@@ -705,13 +417,8 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertTrue(flac_btn_match, "FLAC quality button must exist in HTML")
         self.assertNotIn("bg-primary-container", flac_btn_match.group(0), "FLAC button must not be styled active by default")
 
-        # Mobile Inspector target quality checks
-        self.assertIn("inspectorTargetQuality = localStorage.getItem('beatvault_mobile_audio_quality') || '192'", self.mobile_html, "Mobile inspector quality must default to 192kbps from settings")
-        self.assertIn("btn-insp-q-320", self.mobile_html, "Mobile inspector must feature MP3 320k selector button")
-        self.assertIn("btn-insp-q-192", self.mobile_html, "Mobile inspector must feature MP3 192k selector button")
-
     def test_unified_version_synchronization(self):
-        """Verify unified version 2.5.0 across GUI and Mobile files."""
+        """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
         self.assertEqual(__version__, "1.6.9")
         self.assertEqual(BUILD_ID, "2026.11-STABLE")
@@ -721,11 +428,8 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.6.9</span>', self.gui_html)
         self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.6.9</span>', self.gui_html)
 
-        # Mobile GUI
-        self.assertIn('v1.6.9 (Build 2026.11)', self.mobile_html)
-
     def test_converting_to_mp3_status_in_downloader_and_queue(self):
-        """3. Verify downloader emits converting status and both GUI & Mobile queues render dynamic 'Converting to MP3...' text."""
+        """3. Verify downloader emits converting status and GUI queue renders dynamic 'Converting to MP3...' text."""
         from downloader import DownloadWorker
         worker = DownloadWorker([], "/fake/dest")
         track = {"title": "Test", "artist": "Artist", "id": "t1"}
@@ -746,65 +450,27 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("t.status === 'converting'", self.gui_html)
         self.assertIn("animate-pulse", self.gui_html)
 
-        # Mobile queue checks
-        self.assertIn("Converting to MP3...", self.mobile_html)
-        self.assertIn("task.status === 'converting'", self.mobile_html)
-
     def test_real_bandwidth_display_without_fake_multipliers(self):
         """4. Verify real bandwidth is tracked from download_progress and fake (activeCount * 2.4) is removed."""
         self.assertNotIn("(activeCount * 2.4)", self.gui_html, "Fake bandwidth multiplier (activeCount * 2.4) must be removed")
         self.assertIn("queueBandwidthVal", self.gui_html)
         self.assertIn("totalMBs", self.gui_html)
 
-        # Mobile speed calculation checks
-        self.assertIn("download-speed-ticker", self.mobile_html)
-        self.assertIn("totalMBs", self.mobile_html, "Mobile queue must sum real speeds into totalMBs")
-
     def test_playback_controls_volume_and_context_navigation(self):
-        """5. Verify volume controls (setVolume, mute toggle) and next/prev across multiple contexts (library, inspector, completed)."""
-        # Desktop checks
+        """5. Verify volume controls (setVolume, mute toggle) and next/prev across multiple contexts."""
         self.assertIn("setVolume(val)", self.gui_html)
         self.assertIn("btnPlayerMute", self.gui_html)
         self.assertIn("getActiveTrackList()", self.gui_html)
         self.assertIn("playbackContext", self.gui_html)
 
-        # Mobile checks
-        self.assertIn("setVolume(val)", self.mobile_html, "Mobile must feature setVolume handler")
-        self.assertIn("player-volume-slider", self.mobile_html, "Mobile must feature volume slider")
-        self.assertIn("btn-player-mute", self.mobile_html, "Mobile must feature mute toggle")
-        self.assertIn("playbackContext", self.mobile_html, "Mobile must feature playbackContext tracking")
-        self.assertIn("getActiveTrackList()", self.mobile_html, "Mobile must feature getActiveTrackList")
-        self.assertIn("playInspectorTrack", self.mobile_html, "Mobile inspector must allow playing tracks")
-        self.assertIn("playCompletedTrack", self.mobile_html, "Mobile queue must allow playing completed tracks")
-
     def test_lyrics_and_now_playing_song_thumbnail_display(self):
         """6. Verify lyrics modal & mini-player display song thumbnail instead of app logo when track is playing."""
-        # Desktop GUI
         self.assertIn("const songCover = p.cover_url || p.cover || p.thumbnail;", self.gui_html)
         self.assertIn("npCover.classList.remove('opacity-30', 'p-12', 'object-contain');", self.gui_html)
         self.assertIn("npCover.classList.add('object-cover', 'opacity-100');", self.gui_html)
 
-        # Mobile Mini-Player & Now Playing Overlay
-        self.assertIn("getSongCover(track", self.mobile_html, "Mobile must use getSongCover helper")
-        self.assertIn("miniCover.src = songCover;", self.mobile_html, "Mini cover must show playing song cover")
-        self.assertIn("ovThumb.src = songCover;", self.mobile_html, "Now Playing thumb must show playing song cover")
-
-    def test_dynamic_offline_storage_metrics(self):
-        """7. Verify offline storage metrics in settings and vault compute real sizes without hardcoded FLAC 780MB."""
-        self.assertIn("library-cached-size", self.mobile_html, "Vault header must feature library-cached-size id")
-        self.assertIn("updateStorageFootprint()", self.mobile_html, "Settings must update dynamic storage footprint")
-        self.assertIn("storage-audio-val", self.mobile_html, "Audio size must be dynamic in storage gauge")
-        self.assertIn("storage-free-val", self.mobile_html, "Free space must be dynamic in storage gauge")
-
-    def test_mobile_touch_gestures(self):
-        """8. Verify pull-down gesture to dismiss Now Playing sheet and track card swipe interactions."""
-        self.assertIn("now-playing-drag-handle", self.mobile_html, "Now playing sheet must have grab handle")
-        self.assertIn("initNowPlayingGestures", self.mobile_html, "Now playing pull-down gesture must be initialized")
-        self.assertIn("closeNowPlayingModal()", self.mobile_html)
-        self.assertIn("openContextMenu", self.mobile_html, "Track card swipe must link to context actions")
-
     def test_pause_resume_buttons_and_api(self):
-        """9. Verify download pause, resume, cancel buttons dispatch API calls and update UI state cleanly."""
+        """7. Verify download pause, resume, cancel buttons dispatch API calls and update UI state cleanly."""
         self.assertIn("btnPauseAll", self.gui_html)
         self.assertIn("btnResumeAll", self.gui_html)
         self.assertIn("btnCancelAll", self.gui_html)
@@ -817,7 +483,7 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertNotIn("return 'Downloads/BeatVault'", self.gui_html, "Mock must not return relative Downloads/BeatVault path")
 
     def test_settings_quality_synchronization_with_inspector(self):
-        """Verify that audio quality settings seamlessly synchronize with Inspector in both GUI and Mobile."""
+        """Verify that audio quality settings seamlessly synchronize with Inspector in GUI."""
         from api import BeatVaultApi
         api = BeatVaultApi(None)
         res = api.get_settings()
@@ -844,12 +510,6 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn('id="ingestQualityBadgeText"', self.gui_html)
         self.assertIn('id="nowPlayingQualityPill"', self.gui_html)
         self.assertNotIn("track.quality || 'FLAC 24b'", self.gui_html)
-
-        # Mobile Inspector & Settings default checks
-        self.assertIn('id="btn-insp-q-192" onclick="setInspectorTargetQuality(\'192\')" class="px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-primary text-on-primary', self.mobile_html)
-        self.assertIn('input type="radio" name="audio_quality" value="192" checked', self.mobile_html)
-        self.assertNotIn('(MP3 320kbps)', self.mobile_html, "Mobile inspector meta count must not hardcode (MP3 320kbps)")
-        self.assertNotIn('Synthesizing MP3 320kbps', self.mobile_html, "Mobile progress step must not hardcode MP3 320kbps")
 
     def test_epic_artwork_showcase_mode(self):
         """Verify Desktop GUI Artwork Showcase view, vinyl stage, spectrum visualizer, and modal transport controls."""
@@ -919,44 +579,6 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertTrue(lap_match, "loadAndPlay body must be found")
         self.assertNotIn("rain_heavy.ogg", lap_match.group(1))
         self.assertIn("if (applyAllChk) applyAllChk.checked = false;", self.gui_html)
-
-
-class TestMobileServerAndServiceWorkerRobustness(unittest.TestCase):
-    """Test suite verifying mobile_server.py MIME types, CORS, and sw.js cache strategies."""
-
-    def test_mobile_server_mime_types(self):
-        """Verify mobile_server.py maps audio, text LRC, manifest, and script MIME types accurately."""
-        sys.path.insert(0, MOBILE_DIR)
-        from mobile_server import BeatVaultHTTPRequestHandler
-
-        # Create dummy instance for testing guess_type
-        class DummyHandler(BeatVaultHTTPRequestHandler):
-            def __init__(self):
-                pass
-
-        handler = DummyHandler()
-        self.assertEqual(handler.guess_type("music.mp3"), "audio/mpeg")
-        self.assertEqual(handler.guess_type("audio.flac"), "audio/flac")
-        self.assertEqual(handler.guess_type("lyrics.lrc"), "text/plain; charset=utf-8")
-        self.assertEqual(handler.guess_type("manifest.json"), "application/manifest+json")
-        self.assertEqual(handler.guess_type("app.webmanifest"), "application/manifest+json")
-        self.assertEqual(handler.guess_type("stream.opus"), "audio/opus")
-        self.assertEqual(handler.guess_type("track.wav"), "audio/wav")
-        self.assertEqual(handler.guess_type("track.m4a"), "audio/mp4")
-
-    def test_mobile_server_cors_and_options_preflight(self):
-        """Verify BeatVaultHTTPRequestHandler implements do_OPTIONS for CORS preflight on LAN."""
-        from mobile_server import BeatVaultHTTPRequestHandler
-        self.assertTrue(hasattr(BeatVaultHTTPRequestHandler, "do_OPTIONS"), "Handler must implement do_OPTIONS")
-
-    def test_service_worker_cache_first_and_network_first_api(self):
-        """Verify sw.js implements Cache-First for assets and Network-First for APIs with offline fallback."""
-        with open(SW_PATH, "r", encoding="utf-8") as f:
-            sw_code = f.read()
-
-        self.assertIn("isAudioStream", sw_code, "Audio streams must bypass SW for range requests")
-        self.assertIn("isApiRequest", sw_code, "API requests must be distinguished for Network-First strategy")
-        self.assertIn("Offline mode active", sw_code, "Safe offline JSON fallback must be returned when offline")
 
 
 class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
