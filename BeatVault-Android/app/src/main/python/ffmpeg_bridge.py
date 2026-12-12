@@ -1,7 +1,8 @@
 """
 Android Native Bridge Hooks for BeatVault Chaquopy Backend.
 Connects pure-Python downloader & HTTP server to Kotlin FFmpegKit, MediaStore,
-ForegroundService notifications, ConnectivityManager, and APK AssetManager.
+SAF Document Trees (user-chosen folders), ForegroundService notifications,
+ConnectivityManager, and APK AssetManager.
 """
 
 import os
@@ -10,13 +11,17 @@ import base64
 import shutil
 import logging
 import subprocess
-from typing import Optional, Callable, Tuple, Dict, Any
+from typing import Optional, Callable, Tuple, Dict, Any, List
 
 logger = logging.getLogger("ffmpeg_bridge")
 
 _android_host: Any = None
 _ffmpeg_runner: Optional[Callable[[str, str, str, str], bool]] = None
-_mediastore_exporter: Optional[Callable[[str, str, str, str], Optional[str]]] = None
+_mediastore_exporter: Optional[Callable[..., Optional[str]]] = None
+_companion_exporter: Optional[Callable[[str, str, str], Optional[str]]] = None
+_saf_lister: Optional[Callable[[str], List[Dict[str, Any]]]] = None
+_saf_materializer: Optional[Callable[[str, str], bool]] = None
+_saf_deleter: Optional[Callable[[str, str], bool]] = None
 _foreground_notifier: Optional[Callable[[bool, str, int, int], None]] = None
 _asset_reader: Optional[Callable[[str], Optional[bytes]]] = None
 _connectivity_checker: Optional[Callable[[], Dict[str, bool]]] = None
@@ -33,9 +38,22 @@ def set_android_ffmpeg_runner(runner: Optional[Callable[[str, str, str, str], bo
     _ffmpeg_runner = runner
 
 
-def set_android_mediastore_exporter(exporter: Optional[Callable[[str, str, str, str], Optional[str]]] = None) -> None:
+def set_android_mediastore_exporter(exporter: Optional[Callable[..., Optional[str]]] = None) -> None:
     global _mediastore_exporter
     _mediastore_exporter = exporter
+
+
+def set_android_saf_handlers(
+    list_fn: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    copy_fn: Optional[Callable[[str, str], bool]] = None,
+    delete_fn: Optional[Callable[[str, str], bool]] = None,
+    companion_fn: Optional[Callable[[str, str, str], Optional[str]]] = None,
+) -> None:
+    global _saf_lister, _saf_materializer, _saf_deleter, _companion_exporter
+    _saf_lister = list_fn
+    _saf_materializer = copy_fn
+    _saf_deleter = delete_fn
+    _companion_exporter = companion_fn
 
 
 def set_android_foreground_notifier(notifier: Optional[Callable[[bool, str, int, int], None]]) -> None:
@@ -135,24 +153,110 @@ def export_to_mediastore(
     title: str = "",
     artist: str = "",
     album: str = "",
+    tree_uri: str = "",
+    subfolder: str = "",
 ) -> Optional[str]:
-    """Publishes finished audio file to Android public Music/BeatVault collection."""
+    """Publishes finished audio file to user-chosen SAF tree OR MediaStore Music subfolder."""
     if not file_path or not os.path.exists(file_path):
         return None
     if _android_host is not None:
         try:
-            res = _android_host.exportToMediaStore(file_path, title or "", artist or "", album or "")
+            if tree_uri or subfolder:
+                res = _android_host.exportToDestination(
+                    file_path, title or "", artist or "", album or "", tree_uri or "", subfolder or ""
+                )
+            else:
+                res = _android_host.exportToMediaStore(file_path, title or "", artist or "", album or "")
             return str(res) if res else None
         except Exception as e:
-            logger.warning(f"Android MediaStore export warning: {e}")
+            logger.warning(f"Android export warning: {e}")
             return None
     if _mediastore_exporter is not None:
         try:
-            return _mediastore_exporter(file_path, title or "", artist or "", album or "")
+            try:
+                return _mediastore_exporter(file_path, title or "", artist or "", album or "", tree_uri or "", subfolder or "")
+            except TypeError:
+                return _mediastore_exporter(file_path, title or "", artist or "", album or "")
         except Exception as e:
             logger.warning(f"MediaStore export warning: {e}")
             return None
     return None
+
+
+def export_companion_to_tree(
+    file_path: str,
+    tree_uri: str,
+    mime_type: str = "application/octet-stream",
+) -> Optional[str]:
+    if not file_path or not tree_uri or not os.path.exists(file_path):
+        return None
+    if _android_host is not None:
+        try:
+            res = _android_host.exportCompanionToTree(file_path, tree_uri, mime_type)
+            return str(res) if res else None
+        except Exception as e:
+            logger.warning(f"SAF companion export warning: {e}")
+            return None
+    if _companion_exporter is not None:
+        try:
+            return _companion_exporter(file_path, tree_uri, mime_type)
+        except Exception as e:
+            logger.warning(f"Mock companion export warning: {e}")
+    return None
+
+
+def list_saf_files(tree_uri: str) -> List[Dict[str, Any]]:
+    if not tree_uri:
+        return []
+    if _android_host is not None:
+        try:
+            raw = str(_android_host.listSafAudioFilesJson(tree_uri) or "[]")
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, list) else []
+        except Exception as e:
+            logger.warning(f"list_saf_files warning: {e}")
+            return []
+    if _saf_lister is not None:
+        try:
+            items = _saf_lister(tree_uri)
+            return list(items) if items else []
+        except Exception as e:
+            logger.warning(f"Mock list_saf_files warning: {e}")
+    return []
+
+
+def materialize_saf_file(doc_uri: str, dest_path: str) -> bool:
+    if not doc_uri or not dest_path:
+        return False
+    if _android_host is not None:
+        try:
+            return bool(_android_host.copySafUriToFile(doc_uri, dest_path))
+        except Exception as e:
+            logger.warning(f"materialize_saf_file warning: {e}")
+            return False
+    if _saf_materializer is not None:
+        try:
+            return bool(_saf_materializer(doc_uri, dest_path))
+        except Exception:
+            return False
+    return False
+
+
+def delete_saf_file(audio_doc_uri: str, lrc_doc_uri: str = "") -> bool:
+    if not audio_doc_uri:
+        return False
+    if _android_host is not None:
+        try:
+            return bool(_android_host.deleteSafFile(audio_doc_uri, lrc_doc_uri or ""))
+        except Exception as e:
+            logger.warning(f"delete_saf_file warning: {e}")
+            return False
+    if _saf_deleter is not None:
+        try:
+            return bool(_saf_deleter(audio_doc_uri, lrc_doc_uri or ""))
+        except Exception:
+            return False
+    return False
 
 
 def update_foreground_notification(active: bool, message: str, current: int = 0, total: int = 0) -> None:

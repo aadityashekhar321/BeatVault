@@ -11,8 +11,9 @@ SUPPORTED_AUDIO_EXTENSIONS = (".mp3", ".flac", ".m4a", ".opus", ".ogg", ".wav")
 
 
 class DuplicateDetector:
-    def __init__(self, target_directory: str):
+    def __init__(self, target_directory: str, extra_entries: Optional[List[Dict[str, Any]]] = None):
         self.target_directory = target_directory
+        self._extra_entries = list(extra_entries or [])
         self._cache = {}
         self._cached_dir_mtime = None
         self.refresh_cache()
@@ -67,45 +68,69 @@ class DuplicateDetector:
         """Returns SequenceMatcher ratio between two normalized strings."""
         return SequenceMatcher(None, a, b).ratio()
 
-    def refresh_cache(self):
-        """Scans the target directory and caches existing audio file metadata."""
-        if not self.target_directory or not os.path.exists(self.target_directory):
-            self._cache = {}
-            self._cached_dir_mtime = None
-            return
+    def refresh_cache(self, extra_entries: Optional[List[Dict[str, Any]]] = None):
+        """Scans the target directory and optional SAF tree entries for duplicate detection."""
+        if extra_entries is not None:
+            self._extra_entries = list(extra_entries)
 
         current_files = {}
-        try:
-            self._cached_dir_mtime = os.stat(self.target_directory).st_mtime
-            for entry in os.scandir(self.target_directory):
-                if entry.is_file() and entry.name.lower().endswith(SUPPORTED_AUDIO_EXTENSIONS):
-                    stat = entry.stat()
-                    file_info = {
-                        "path": entry.path,
-                        "name": entry.name,
-                        "size": stat.st_size,
-                        "size_formatted": self.format_file_size(stat.st_size),
-                        "mtime": stat.st_mtime,
-                        "id3_title": "",
-                        "id3_artist": "",
-                        "normalized_name": self.normalize_text(os.path.splitext(entry.name)[0])
-                    }
+        if self.target_directory and os.path.exists(self.target_directory):
+            try:
+                self._cached_dir_mtime = os.stat(self.target_directory).st_mtime
+                for entry in os.scandir(self.target_directory):
+                    if entry.is_file() and entry.name.lower().endswith(SUPPORTED_AUDIO_EXTENSIONS):
+                        stat = entry.stat()
+                        file_info = {
+                            "path": entry.path,
+                            "name": entry.name,
+                            "size": stat.st_size,
+                            "size_formatted": self.format_file_size(stat.st_size),
+                            "mtime": stat.st_mtime,
+                            "id3_title": "",
+                            "id3_artist": "",
+                            "normalized_name": self.normalize_text(os.path.splitext(entry.name)[0])
+                        }
 
-                    # Read embedded tags if available
-                    try:
-                        if entry.name.lower().endswith(".mp3"):
-                            audio = EasyID3(entry.path)
-                        else:
-                            audio = mutagen.File(entry.path, easy=True)
-                        if audio:
-                            file_info["id3_title"] = audio.get("title", [""])[0]
-                            file_info["id3_artist"] = audio.get("artist", [""])[0]
-                    except Exception:
-                        pass
+                        # Read embedded tags if available
+                        try:
+                            if entry.name.lower().endswith(".mp3"):
+                                audio = EasyID3(entry.path)
+                            else:
+                                audio = mutagen.File(entry.path, easy=True)
+                            if audio:
+                                file_info["id3_title"] = audio.get("title", [""])[0]
+                                file_info["id3_artist"] = audio.get("artist", [""])[0]
+                        except Exception:
+                            pass
 
-                    current_files[entry.path] = file_info
-        except Exception:
-            pass
+                        current_files[entry.path] = file_info
+            except Exception:
+                pass
+        else:
+            self._cached_dir_mtime = None
+
+        for saf in self._extra_entries:
+            name = saf.get("name", "")
+            uri = saf.get("uri", "")
+            if not name or not uri or not name.lower().endswith(SUPPORTED_AUDIO_EXTENSIONS):
+                continue
+            size_b = int(saf.get("size_bytes", 0) or 0)
+            stem = os.path.splitext(name)[0]
+            clean_stem = re.sub(r"^\d+\.\s+", "", stem)
+            if " - " in clean_stem:
+                s_title, s_artist = [p.strip() for p in clean_stem.split(" - ", 1)]
+            else:
+                s_title, s_artist = clean_stem, ""
+            current_files[uri] = {
+                "path": uri,
+                "name": name,
+                "size": size_b,
+                "size_formatted": self.format_file_size(size_b),
+                "mtime": (saf.get("last_modified_ms", 0) or 0) / 1000.0,
+                "id3_title": s_title,
+                "id3_artist": s_artist,
+                "normalized_name": self.normalize_text(stem),
+            }
 
         self._cache = current_files
 
@@ -243,13 +268,14 @@ class DuplicateDetector:
         artist: str,
         track_index: int = 1,
         template: str = "title_artist",
-        allow_copy: bool = True
+        allow_copy: bool = True,
+        existing_names: Optional[set] = None
     ) -> Tuple[str, str]:
         """
         Determines the output filename based on user-selected naming template:
         - 'title_artist': 'Song - Artist.mp3' (Default)
         - 'artist_title': 'Artist - Song.mp3'
-        - 'track_title_artist' / 'track_title': '01. Song - Artist.mp3'
+        - 'track_title_artist' / 'index_title_artist' / 'track_title': '01. Song - Artist.mp3'
         - 'title_only' / 'title': 'Song.mp3'
         If allow_copy is True and the file already exists, appends (1), (2), etc.
         Guarantees existing files are never overwritten without explicit permission.
@@ -260,7 +286,7 @@ class DuplicateDetector:
 
         if template == "artist_title" and clean_artist:
             base_name = f"{clean_artist} - {clean_title}"
-        elif template in ("track_title_artist", "track_title"):
+        elif template in ("track_title_artist", "index_title_artist", "track_title"):
             prefix = f"{int(track_index):02d}. " if track_index else ""
             if clean_artist:
                 base_name = f"{prefix}{clean_title} - {clean_artist}"
@@ -277,8 +303,9 @@ class DuplicateDetector:
         ext = ".mp3"
         filename = f"{base_name}{ext}"
         full_path = os.path.join(self.target_directory, filename)
+        lower_existing = {str(n).lower() for n in (existing_names or ())}
 
-        if not allow_copy or not os.path.exists(full_path):
+        if not allow_copy or (not os.path.exists(full_path) and filename.lower() not in lower_existing):
             return full_path, filename
 
         # Find safe incremental suffix
@@ -286,6 +313,6 @@ class DuplicateDetector:
         while True:
             candidate_filename = f"{base_name} ({counter}){ext}"
             candidate_path = os.path.join(self.target_directory, candidate_filename)
-            if not os.path.exists(candidate_path):
+            if not os.path.exists(candidate_path) and candidate_filename.lower() not in lower_existing:
                 return candidate_path, candidate_filename
             counter += 1

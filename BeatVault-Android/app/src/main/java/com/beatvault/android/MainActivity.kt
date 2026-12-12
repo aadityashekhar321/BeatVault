@@ -32,6 +32,45 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions requested gracefully */ }
 
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri == null) {
+            return@registerForActivityResult
+        }
+        try {
+            val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+        } catch (_: Exception) {
+        }
+
+        val displayPath = StorageHelper.saveChosenTreeUri(applicationContext, treeUri)
+        val uriString = treeUri.toString()
+        val payload = JSONObject().apply {
+            put("custom_tree_uri", uriString)
+            put("destination_display", displayPath)
+            put("mode", "saf")
+        }
+
+        Thread {
+            try {
+                val py = Python.getInstance()
+                val bridge = py.getModule("mobile_server_bridge")
+                val apiObj = bridge.callAttr("get_api")
+                apiObj?.callAttr("apply_android_folder_selection", uriString, displayPath)
+            } catch (_: Exception) {
+            }
+            val quoted = JSONObject.quote(payload.toString())
+            runOnUiThread {
+                Toast.makeText(this, "Save location: $displayPath", Toast.LENGTH_SHORT).show()
+                webView.evaluateJavascript(
+                    "window.onAndroidFolderPicked && window.onAndroidFolderPicked(JSON.parse($quoted));",
+                    null
+                )
+            }
+        }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -144,6 +183,17 @@ class MainActivity : AppCompatActivity() {
                 val serverMod = py.getModule("mobile_server_bridge")
                 serverPort = serverMod.callAttr("start_server", appFilesDir, musicDir, "").toInt()
 
+                // Sync persisted SAF/MediaStore location into Python settings cleanly on startup
+                val treeUri = StorageHelper.getSavedTreeUri(applicationContext)
+                val display = StorageHelper.getSavedDisplayPath(applicationContext)
+                val sub = StorageHelper.getSavedPublicSubfolder(applicationContext)
+                val apiObj = serverMod.callAttr("get_api")
+                if (treeUri.isNotBlank()) {
+                    apiObj?.callAttr("apply_android_folder_selection", treeUri, display)
+                } else {
+                    apiObj?.callAttr("set_public_subfolder", sub)
+                }
+
                 runOnUiThread {
                     webView.loadUrl("http://127.0.0.1:$serverPort/index.html")
                 }
@@ -183,6 +233,49 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickDestinationFolder() {
+            runOnUiThread {
+                try {
+                    val saved = StorageHelper.getSavedTreeUri(applicationContext)
+                    val initial: Uri? = if (saved.isNotBlank()) Uri.parse(saved) else null
+                    folderPickerLauncher.launch(initial)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Folder picker unavailable: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setPublicMusicSubfolder(subfolder: String): String {
+            val display = StorageHelper.savePublicSubfolder(applicationContext, subfolder)
+            val cleanSub = StorageHelper.getSavedPublicSubfolder(applicationContext)
+            Thread {
+                try {
+                    val py = Python.getInstance()
+                    val apiObj = py.getModule("mobile_server_bridge").callAttr("get_api")
+                    apiObj?.callAttr("set_public_subfolder", cleanSub)
+                } catch (_: Exception) {
+                }
+            }.start()
+            return JSONObject().apply {
+                put("custom_tree_uri", "")
+                put("public_subfolder", cleanSub)
+                put("destination_display", display)
+                put("mode", "mediastore")
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun resetDestinationFolder(): String {
+            return setPublicMusicSubfolder("BeatVault")
+        }
+
+        @JavascriptInterface
+        fun getStorageSummary(): String {
+            return StorageHelper.getStorageConfigJson(applicationContext)
+        }
+
+        @JavascriptInterface
         fun showNativeToast(message: String) {
             runOnUiThread {
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
@@ -191,7 +284,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getPublicMusicPathHint(): String {
-            return "/storage/emulated/0/Music/BeatVault"
+            return StorageHelper.getSavedDisplayPath(applicationContext)
         }
     }
 }

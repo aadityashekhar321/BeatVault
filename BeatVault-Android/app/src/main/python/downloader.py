@@ -39,6 +39,9 @@ class DownloadWorker:
         on_finished: Optional[Callable[[Dict[str, Any]], None]] = None,
         embed_artwork: bool = True,
         export_public_music: bool = True,
+        custom_tree_uri: str = "",
+        public_subfolder: str = "BeatVault",
+        extra_saf_entries: Optional[List[Dict[str, Any]]] = None,
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -49,6 +52,9 @@ class DownloadWorker:
         self.save_lrc_file = save_lrc_file
         self.embed_artwork = bool(embed_artwork)
         self.export_public_music = bool(export_public_music)
+        self.custom_tree_uri = str(custom_tree_uri or "").strip()
+        self.public_subfolder = str(public_subfolder or "BeatVault").strip() or "BeatVault"
+        self.extra_saf_entries = list(extra_saf_entries or [])
         self.max_concurrency = max(1, min(int(max_concurrency or 2), 4))
 
         self.on_progress = on_progress
@@ -56,7 +62,7 @@ class DownloadWorker:
         self.on_duplicate_detected = on_duplicate_detected
         self.on_finished = on_finished
 
-        self.detector = DuplicateDetector(destination_folder)
+        self.detector = DuplicateDetector(destination_folder, extra_entries=self.extra_saf_entries)
 
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
@@ -197,7 +203,7 @@ class DownloadWorker:
 
         os.makedirs(self.destination_folder, exist_ok=True)
         with self._detector_lock:
-            self.detector.refresh_cache()
+            self.detector.refresh_cache(extra_entries=self.extra_saf_entries)
 
         ffmpeg_bridge.update_foreground_notification(
             True,
@@ -338,16 +344,28 @@ class DownloadWorker:
 
         with self._detector_lock:
             if allow_overwrite and dup_info:
-                base_path = dup_info["existing_file_path"]
-                stem, _ = os.path.splitext(base_path)
-                target_path = f"{stem}{target_ext}"
+                existing_ref = str(dup_info.get("existing_file_path") or "")
+                if existing_ref.startswith("content://"):
+                    existing_name = dup_info.get("existing_file_name") or f"{track_title} - {track_artist}"
+                    stem, _ = os.path.splitext(self.detector.sanitize_filename(existing_name))
+                    target_path = os.path.join(self.destination_folder, f"{stem}{target_ext}")
+                    track["_replace_saf_uri"] = existing_ref
+                else:
+                    stem, _ = os.path.splitext(existing_ref)
+                    target_path = f"{stem}{target_ext}"
             else:
+                saf_names = {
+                    os.path.splitext(e.get("name", ""))[0] + ".mp3"
+                    for e in self.extra_saf_entries
+                    if e.get("name")
+                }
                 base_path, _ = self.detector.get_destination_filename(
                     track_title,
                     track_artist,
                     track_index=track_index,
                     template=self.filename_template,
                     allow_copy=allow_copy,
+                    existing_names=saf_names,
                 )
                 stem, _ = os.path.splitext(base_path)
                 target_path = f"{stem}{target_ext}"
@@ -386,7 +404,7 @@ class DownloadWorker:
                 self.stats["failed"] += 1
 
         with self._detector_lock:
-            self.detector.refresh_cache()
+            self.detector.refresh_cache(extra_entries=self.extra_saf_entries)
 
         self._emit_track_complete(track)
 
@@ -627,16 +645,46 @@ class DownloadWorker:
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
 
-            # Publish to Android's public Music/BeatVault directory via MediaStore
-            if self.export_public_music:
+            # Publish to user-chosen SAF folder OR Android's public Music/<subfolder> directory
+            lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
+            if self.custom_tree_uri or self.export_public_music:
+                if self.custom_tree_uri and track.get("_replace_saf_uri"):
+                    old_uri = track["_replace_saf_uri"]
+                    try:
+                        ffmpeg_bridge.delete_saf_file(old_uri, "")
+                    except Exception:
+                        pass
+
                 ms_uri = ffmpeg_bridge.export_to_mediastore(
                     final_output_path,
                     title=title,
                     artist=artist,
                     album=self.playlist_title or "BeatVault",
+                    tree_uri=self.custom_tree_uri,
+                    subfolder=self.public_subfolder,
                 )
                 if ms_uri:
                     track["mediastore_uri"] = ms_uri
+                    if self.custom_tree_uri:
+                        saved_size = os.path.getsize(final_output_path) if os.path.isfile(final_output_path) else 0
+                        track["saf_uri"] = ms_uri
+                        track["destination_file"] = ms_uri
+                        if os.path.isfile(lrc_path):
+                            ffmpeg_bridge.export_companion_to_tree(
+                                lrc_path, self.custom_tree_uri, "application/octet-stream"
+                            )
+                        # Clean up internal staging file so user's chosen phone folder holds the single saved copy
+                        for tmp_f in (final_output_path, lrc_path):
+                            if os.path.isfile(tmp_f):
+                                try:
+                                    os.remove(tmp_f)
+                                except Exception:
+                                    pass
+                        self.extra_saf_entries.append({
+                            "uri": ms_uri,
+                            "name": os.path.basename(final_output_path),
+                            "size_bytes": saved_size,
+                        })
 
             return True
 

@@ -148,6 +148,23 @@ class AndroidAppAPI:
             src["destination_folder"] = dest
             src["destinationFolder"] = dest
 
+        custom_tree = str(pick("custom_tree_uri", "customTreeUri", "") or "").strip()
+        src["custom_tree_uri"] = custom_tree
+        src["customTreeUri"] = custom_tree
+
+        raw_sub = str(pick("public_subfolder", "publicSubfolder", "BeatVault") or "BeatVault")
+        clean_sub = re.sub(r'[:*?"<>|]', "", raw_sub.replace("\\", "/").replace("..", "")).strip().strip("/")
+        clean_sub = re.sub(r"/+", "/", clean_sub) or "BeatVault"
+        src["public_subfolder"] = clean_sub
+        src["publicSubfolder"] = clean_sub
+
+        default_display = f"Music/{clean_sub}"
+        disp = str(pick("destination_display", "destinationDisplay", default_display) or default_display).strip()
+        if not custom_tree:
+            disp = default_display
+        src["destination_display"] = disp
+        src["destinationDisplay"] = disp
+
         return src
 
     def get_settings(self) -> Dict[str, Any]:
@@ -163,6 +180,9 @@ class AndroidAppAPI:
             "theme_accent": "green",
             "wifi_only": False,
             "export_public_music": True,
+            "custom_tree_uri": "",
+            "public_subfolder": "BeatVault",
+            "destination_display": "Music/BeatVault",
             "destination_folder": default_folder,
             "destinationFolder": default_folder,
         }
@@ -285,6 +305,63 @@ class AndroidAppAPI:
             pass
         return None
 
+    def apply_android_folder_selection(self, tree_uri: str, display_path: str = "") -> Dict[str, Any]:
+        clean_uri = str(tree_uri or "").strip()
+        clean_disp = str(display_path or "").strip() or "Custom Phone Folder"
+        return self.save_settings({
+            "custom_tree_uri": clean_uri,
+            "destination_display": clean_disp,
+            "export_public_music": True,
+        })
+
+    def set_public_subfolder(self, subfolder: str = "BeatVault") -> Dict[str, Any]:
+        raw = str(subfolder or "BeatVault").replace("\\", "/").replace("..", "").strip().strip("/")
+        clean_sub = re.sub(r'[:*?"<>|]', "", raw)
+        clean_sub = re.sub(r"/+", "/", clean_sub) or "BeatVault"
+        return self.save_settings({
+            "custom_tree_uri": "",
+            "public_subfolder": clean_sub,
+            "destination_display": f"Music/{clean_sub}",
+            "export_public_music": True,
+        })
+
+    def _find_saf_cache_path(self, entry: Dict[str, Any]) -> str:
+        uri = str(entry.get("uri") or "")
+        name = str(entry.get("name") or "audio.mp3")
+        size_b = int(entry.get("size_bytes") or 0)
+        mtime_ms = int(entry.get("last_modified_ms") or 0)
+        ext = os.path.splitext(name)[1].lower() or ".mp3"
+        digest = hashlib.sha1(f"{uri}|{size_b}|{mtime_ms}".encode("utf-8", errors="replace")).hexdigest()[:16]
+        cache_dir = os.path.join(self._app_files_dir, "cache", "saf_cache")
+        os.makedirs(cache_dir, exist_ok=True)
+        return os.path.join(cache_dir, f"{digest}{ext}")
+
+    def materialize_saf_uri(self, doc_uri: str) -> Optional[str]:
+        if not doc_uri or not str(doc_uri).startswith("content://"):
+            return None
+        settings = self.get_settings().get("settings", {})
+        tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        if not tree_uri:
+            return None
+        saf_entries = ffmpeg_bridge.list_saf_files(tree_uri)
+        match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
+        if not match:
+            return None
+
+        cache_path = self._find_saf_cache_path(match)
+        if not (os.path.isfile(cache_path) and os.path.getsize(cache_path) > 0):
+            ok = ffmpeg_bridge.materialize_saf_file(doc_uri, cache_path)
+            if not ok or not os.path.isfile(cache_path):
+                return None
+
+        lrc_uri = str(match.get("lrc_uri") or "")
+        if lrc_uri:
+            lrc_cache = f"{os.path.splitext(cache_path)[0]}.lrc"
+            if not os.path.isfile(lrc_cache):
+                ffmpeg_bridge.materialize_saf_file(lrc_uri, lrc_cache)
+
+        return cache_path
+
     def get_lyrics(
         self,
         title: str = "",
@@ -295,7 +372,10 @@ class AndroidAppAPI:
         if not title and not file_path:
             return {"success": False, "error": "Title is required"}
         try:
-            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=file_path)
+            resolved_path = file_path
+            if resolved_path and str(resolved_path).startswith("content://"):
+                resolved_path = self.materialize_saf_uri(resolved_path) or resolved_path
+            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=resolved_path)
             if lyrics:
                 return {"success": True, "lyrics": lyrics}
             return {"success": False, "error": "No lyrics found"}
@@ -331,9 +411,83 @@ class AndroidAppAPI:
                     pass
         return total
 
+    def _inspect_local_audio_metadata(self, file_path: str, file_name: str, has_lrc_default: bool = False) -> Dict[str, Any]:
+        ext = os.path.splitext(file_name)[1].lower()
+        stem = os.path.splitext(file_name)[0]
+        clean_stem = re.sub(r"^\d+\.\s+", "", stem)
+        if " - " in clean_stem:
+            f_title, f_artist = [p.strip() for p in clean_stem.split(" - ", 1)]
+        else:
+            f_title, f_artist = clean_stem, "Unknown Artist"
+
+        title = f_title or file_name
+        artist = f_artist or "Unknown Artist"
+        album = "Single"
+        duration_sec = 0
+        bitrate_kbps = 192
+        is_flac = ext == ".flac"
+        has_lrc = has_lrc_default
+
+        if file_path and os.path.isfile(file_path):
+            try:
+                import mutagen
+                from mutagen.id3 import ID3
+                mf = mutagen.File(file_path)
+                if mf is not None and getattr(mf, "info", None) is not None:
+                    length = getattr(mf.info, "length", 0) or 0
+                    duration_sec = int(round(length))
+                    raw_br = getattr(mf.info, "bitrate", 0) or 0
+                    if raw_br > 0:
+                        bitrate_kbps = int(round(raw_br / 1000))
+                if ext == ".mp3":
+                    tags = ID3(file_path)
+                    if tags.get("TIT2"):
+                        title = str(tags["TIT2"].text[0])
+                    if tags.get("TPE1"):
+                        artist = str(tags["TPE1"].text[0])
+                    if tags.get("TALB"):
+                        album = str(tags["TALB"].text[0])
+                    if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
+                        has_lrc = True
+                elif mf is not None and getattr(mf, "tags", None):
+                    t = mf.tags
+                    if t.get("title"):
+                        title = str(t["title"][0])
+                    if t.get("artist"):
+                        artist = str(t["artist"][0])
+                    if t.get("album"):
+                        album = str(t["album"][0])
+                    if not has_lrc and t.get("lyrics"):
+                        has_lrc = True
+            except Exception:
+                pass
+
+        dur_fmt = f"{duration_sec // 60}:{duration_sec % 60:02d}" if duration_sec > 0 else "0:00"
+        if is_flac:
+            quality_label = "FLAC Lossless"
+            bitrate_kbps = max(bitrate_kbps, 900)
+        else:
+            ext_label = ext.lstrip(".").upper() or "MP3"
+            quality_label = f"{bitrate_kbps}kbps {ext_label}" if bitrate_kbps > 0 else ext_label
+
+        return {
+            "title": title,
+            "artist": artist,
+            "album": album,
+            "duration": dur_fmt,
+            "duration_sec": duration_sec,
+            "quality": quality_label,
+            "bitrate": bitrate_kbps,
+            "isFlac": is_flac,
+            "has_lrc": has_lrc,
+        }
+
     def get_library_tracks(self, folder_path: str = "") -> Dict[str, Any]:
         settings = self.get_settings().get("settings", {})
         folder = self._resolve_safe_folder(folder_path or settings.get("destination_folder"))
+        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        destination_display = str(settings.get("destination_display") or "Music/BeatVault")
+        public_subfolder = str(settings.get("public_subfolder") or "BeatVault")
         cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
 
         # Free disk space on target partition
@@ -344,129 +498,116 @@ class AndroidAppAPI:
         except Exception:
             pass
 
-        if not folder or not os.path.isdir(folder):
-            return {
-                "success": True,
-                "folder": folder,
-                "tracks": [],
-                "stats": {
-                    "total_tracks": 0,
-                    "total_bytes": 0,
-                    "flac_bytes": 0,
-                    "mp3_bytes": 0,
-                    "cache_bytes": cache_bytes,
-                    "free_bytes": free_bytes,
-                    "flac_count": 0,
-                },
-            }
-
         audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
         tracks: List[Dict[str, Any]] = []
         flac_bytes = 0
         mp3_bytes = 0
         flac_count = 0
+        seen_names = set()
 
         try:
-            entries = sorted(
-                (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
-                key=lambda e: e.stat().st_mtime,
-                reverse=True,
-            )
-            import mutagen
-            from mutagen.id3 import ID3
+            # 1. Scan user-selected Android SAF folder when configured
+            if custom_tree_uri:
+                saf_entries = sorted(
+                    ffmpeg_bridge.list_saf_files(custom_tree_uri),
+                    key=lambda e: int(e.get("last_modified_ms") or 0),
+                    reverse=True,
+                )
+                for entry in saf_entries:
+                    uri = str(entry.get("uri") or "")
+                    name = str(entry.get("name") or "")
+                    if not uri or not name:
+                        continue
+                    size_bytes = int(entry.get("size_bytes") or 0)
+                    size_mb = round(size_bytes / (1024 * 1024), 2)
+                    cache_candidate = self._find_saf_cache_path(entry)
+                    meta = self._inspect_local_audio_metadata(
+                        cache_candidate if os.path.isfile(cache_candidate) else "",
+                        name,
+                        has_lrc_default=bool(entry.get("has_lrc")),
+                    )
+                    if meta["isFlac"]:
+                        flac_bytes += size_bytes
+                        flac_count += 1
+                    else:
+                        mp3_bytes += size_bytes
 
-            for entry in entries:
-                stat = entry.stat()
-                size_bytes = stat.st_size
-                size_mb = round(size_bytes / (1024 * 1024), 2)
-                ext = os.path.splitext(entry.name)[1].lower()
-                stem = os.path.splitext(entry.name)[0]
-                has_lrc = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
+                    encoded_uri = quote(uri, safe="")
+                    seen_names.add(name.lower())
+                    tracks.append({
+                        "id": f"saf-{hashlib.md5(uri.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                        "title": meta["title"],
+                        "artist": meta["artist"],
+                        "album": meta["album"],
+                        "duration": meta["duration"],
+                        "duration_sec": meta["duration_sec"],
+                        "quality": meta["quality"],
+                        "bitrate": meta["bitrate"],
+                        "size_bytes": size_bytes,
+                        "size": size_mb,
+                        "file_path": uri,
+                        "destination_file": uri,
+                        "saf_uri": uri,
+                        "lrc_uri": str(entry.get("lrc_uri") or ""),
+                        "is_saf": True,
+                        "stream_url": f"/api/stream?path={encoded_uri}",
+                        "cover_url": f"/api/cover?path={encoded_uri}",
+                        "isFlac": meta["isFlac"],
+                        "has_lrc": meta["has_lrc"],
+                        "addedAt": int(entry.get("last_modified_ms") or 0),
+                    })
 
-                clean_stem = re.sub(r"^\d+\.\s+", "", stem)
-                if " - " in clean_stem:
-                    f_title, f_artist = [p.strip() for p in clean_stem.split(" - ", 1)]
-                else:
-                    f_title, f_artist = clean_stem, "Unknown Artist"
+            # 2. Scan internal vault folder for locally stored tracks
+            if folder and os.path.isdir(folder):
+                entries = sorted(
+                    (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
+                    key=lambda e: e.stat().st_mtime,
+                    reverse=True,
+                )
+                for entry in entries:
+                    if custom_tree_uri and entry.name.lower() in seen_names:
+                        continue
+                    stat = entry.stat()
+                    size_bytes = stat.st_size
+                    size_mb = round(size_bytes / (1024 * 1024), 2)
+                    stem = os.path.splitext(entry.name)[0]
+                    has_lrc_disk = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
+                    meta = self._inspect_local_audio_metadata(entry.path, entry.name, has_lrc_default=has_lrc_disk)
 
-                title = f_title or entry.name
-                artist = f_artist or "Unknown Artist"
-                album = "Single"
-                duration_sec = 0
-                bitrate_kbps = 192
-                is_flac = ext == ".flac"
+                    if meta["isFlac"]:
+                        flac_bytes += size_bytes
+                        flac_count += 1
+                    else:
+                        mp3_bytes += size_bytes
 
-                try:
-                    mf = mutagen.File(entry.path)
-                    if mf is not None and getattr(mf, "info", None) is not None:
-                        length = getattr(mf.info, "length", 0) or 0
-                        duration_sec = int(round(length))
-                        raw_br = getattr(mf.info, "bitrate", 0) or 0
-                        if raw_br > 0:
-                            bitrate_kbps = int(round(raw_br / 1000))
-                    if ext == ".mp3":
-                        tags = ID3(entry.path)
-                        if tags.get("TIT2"):
-                            title = str(tags["TIT2"].text[0])
-                        if tags.get("TPE1"):
-                            artist = str(tags["TPE1"].text[0])
-                        if tags.get("TALB"):
-                            album = str(tags["TALB"].text[0])
-                        if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
-                            has_lrc = True
-                    elif mf is not None and getattr(mf, "tags", None):
-                        t = mf.tags
-                        if t.get("title"):
-                            title = str(t["title"][0])
-                        if t.get("artist"):
-                            artist = str(t["artist"][0])
-                        if t.get("album"):
-                            album = str(t["album"][0])
-                        if not has_lrc and t.get("lyrics"):
-                            has_lrc = True
-                except Exception:
-                    pass
-
-                dur_fmt = "0:00"
-                if duration_sec > 0:
-                    mins = duration_sec // 60
-                    secs = duration_sec % 60
-                    dur_fmt = f"{mins}:{secs:02d}"
-
-                if is_flac:
-                    quality_label = "FLAC Lossless"
-                    flac_bytes += size_bytes
-                    flac_count += 1
-                    bitrate_kbps = max(bitrate_kbps, 900)
-                else:
-                    ext_label = ext.lstrip(".").upper()
-                    quality_label = f"{bitrate_kbps}kbps {ext_label}" if bitrate_kbps > 0 else ext_label
-                    mp3_bytes += size_bytes
-
-                encoded_path = quote(entry.path, safe="")
-                tracks.append({
-                    "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
-                    "title": title,
-                    "artist": artist,
-                    "album": album,
-                    "duration": dur_fmt,
-                    "duration_sec": duration_sec,
-                    "quality": quality_label,
-                    "bitrate": bitrate_kbps,
-                    "size_bytes": size_bytes,
-                    "size": size_mb,
-                    "file_path": entry.path,
-                    "destination_file": entry.path,
-                    "stream_url": f"/api/stream?path={encoded_path}",
-                    "cover_url": f"/api/cover?path={encoded_path}",
-                    "isFlac": is_flac,
-                    "has_lrc": has_lrc,
-                    "addedAt": int(stat.st_mtime * 1000),
-                })
+                    encoded_path = quote(entry.path, safe="")
+                    tracks.append({
+                        "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                        "title": meta["title"],
+                        "artist": meta["artist"],
+                        "album": meta["album"],
+                        "duration": meta["duration"],
+                        "duration_sec": meta["duration_sec"],
+                        "quality": meta["quality"],
+                        "bitrate": meta["bitrate"],
+                        "size_bytes": size_bytes,
+                        "size": size_mb,
+                        "file_path": entry.path,
+                        "destination_file": entry.path,
+                        "is_saf": False,
+                        "stream_url": f"/api/stream?path={encoded_path}",
+                        "cover_url": f"/api/cover?path={encoded_path}",
+                        "isFlac": meta["isFlac"],
+                        "has_lrc": meta["has_lrc"],
+                        "addedAt": int(stat.st_mtime * 1000),
+                    })
 
             return {
                 "success": True,
                 "folder": folder,
+                "custom_tree_uri": custom_tree_uri,
+                "public_subfolder": public_subfolder,
+                "destination_display": destination_display,
                 "tracks": tracks,
                 "stats": {
                     "total_tracks": len(tracks),
@@ -485,6 +626,28 @@ class AndroidAppAPI:
     def delete_library_track(self, file_path: str) -> Dict[str, Any]:
         if not file_path or not isinstance(file_path, str):
             return {"success": False, "error": "Missing file path"}
+
+        if file_path.startswith("content://"):
+            settings = self.get_settings().get("settings", {})
+            tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+            if not tree_uri:
+                return {"success": False, "error": "No custom folder configured"}
+            saf_entries = ffmpeg_bridge.list_saf_files(tree_uri)
+            match = next((e for e in saf_entries if e.get("uri") == file_path), None)
+            if not match:
+                return {"success": False, "error": "Track not found in selected folder"}
+            ok = ffmpeg_bridge.delete_saf_file(file_path, str(match.get("lrc_uri") or ""))
+            if not ok:
+                return {"success": False, "error": "Failed to delete file from chosen phone folder"}
+            cached = self._find_saf_cache_path(match)
+            for c_file in (cached, f"{os.path.splitext(cached)[0]}.lrc"):
+                if os.path.isfile(c_file):
+                    try:
+                        os.remove(c_file)
+                    except Exception:
+                        pass
+            return {"success": True}
+
         settings = self.get_settings().get("settings", {})
         library_dir = os.path.abspath(settings.get("destination_folder") or self.get_default_folder())
         abs_target = os.path.abspath(file_path)
@@ -523,10 +686,13 @@ class AndroidAppAPI:
     def scan_duplicates(self, tracks: List[Dict[str, Any]], folder: str = "") -> Dict[str, Any]:
         if not isinstance(tracks, list):
             return {"success": False, "error": "Tracks must be a list"}
-        target_dir = self._resolve_safe_folder(folder or self.get_settings().get("settings", {}).get("destination_folder"))
+        settings = self.get_settings().get("settings", {})
+        target_dir = self._resolve_safe_folder(folder or settings.get("destination_folder"))
         os.makedirs(target_dir, exist_ok=True)
+        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        saf_entries = ffmpeg_bridge.list_saf_files(custom_tree_uri) if custom_tree_uri else []
         try:
-            detector = DuplicateDetector(target_dir)
+            detector = DuplicateDetector(target_dir, extra_entries=saf_entries)
             duplicate_count = 0
             results = []
             for track in tracks:
@@ -587,6 +753,9 @@ class AndroidAppAPI:
 
         resolved_artwork = bool(settings.get("embed_artwork", True)) if embed_artwork is None else bool(embed_artwork)
         export_pub = bool(settings.get("export_public_music", True))
+        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        public_subfolder = str(settings.get("public_subfolder") or "BeatVault").strip() or "BeatVault"
+        saf_entries = ffmpeg_bridge.list_saf_files(custom_tree_uri) if custom_tree_uri else []
 
         def on_progress(payload):
             self._emit_event("download_progress", payload)
@@ -615,6 +784,9 @@ class AndroidAppAPI:
             on_finished=on_finished,
             embed_artwork=resolved_artwork,
             export_public_music=export_pub,
+            custom_tree_uri=custom_tree_uri,
+            public_subfolder=public_subfolder,
+            extra_saf_entries=saf_entries,
         )
 
         self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)

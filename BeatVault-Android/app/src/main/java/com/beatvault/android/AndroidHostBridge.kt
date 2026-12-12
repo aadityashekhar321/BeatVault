@@ -41,6 +41,50 @@ class AndroidHostBridge(private val context: Context) {
         return StorageHelper.exportAudioToPublicMusic(context, filePath, title, artist, album)
     }
 
+    fun exportToDestination(
+        filePath: String,
+        title: String,
+        artist: String,
+        album: String,
+        treeUriStr: String,
+        subfolder: String
+    ): String? {
+        return StorageHelper.exportAudioToPublicMusic(
+            context = context,
+            localFilePath = filePath,
+            title = title,
+            artist = artist,
+            album = album,
+            treeUriStr = treeUriStr,
+            subfolder = subfolder
+        )
+    }
+
+    fun exportCompanionToTree(filePath: String, treeUriStr: String, mimeType: String): String? {
+        return StorageHelper.exportFileToTree(context, filePath, treeUriStr, mimeType)
+    }
+
+    fun listSafAudioFilesJson(treeUriStr: String): String {
+        return StorageHelper.listAudioFilesInTreeJson(context, treeUriStr)
+    }
+
+    fun copySafUriToFile(docUriStr: String, destPath: String): Boolean {
+        return StorageHelper.copyContentUriToFile(context, docUriStr, destPath)
+    }
+
+    fun deleteSafFile(audioDocUriStr: String, lrcDocUriStr: String): Boolean {
+        return StorageHelper.deleteSafDocument(context, audioDocUriStr, lrcDocUriStr)
+    }
+
+    fun getStorageConfigJson(): String {
+        return StorageHelper.getStorageConfigJson(context)
+    }
+
+    fun setPublicSubfolder(subfolder: String): String {
+        StorageHelper.savePublicSubfolder(context, subfolder)
+        return StorageHelper.getStorageConfigJson(context)
+    }
+
     fun updateNotification(active: Boolean, message: String, current: Int, total: Int) {
         try {
             val intent = Intent(context, DownloadForegroundService::class.java).apply {

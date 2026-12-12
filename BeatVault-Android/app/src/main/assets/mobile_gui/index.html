@@ -1080,6 +1080,14 @@
             </button>
           </div>
         </div>
+
+        <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:12px;background:var(--bg-void);border:1px solid var(--border);">
+          <div class="truncate" style="min-width:0;flex:1;">
+            <div class="mono" style="font-size:10px;color:var(--accent);text-transform:uppercase;">Save To Phone Folder</div>
+            <div class="truncate mono" style="font-size:12px;color:var(--text-primary);margin-top:2px;" id="insLocationDisplay">Music/BeatVault</div>
+          </div>
+          <button type="button" id="insChooseFolderBtn" class="btn-ghost">Choose Folder</button>
+        </div>
       </div>
 
       <div class="card">
@@ -1164,7 +1172,10 @@
             <h1 id="library-heading" style="margin:0;">My Library</h1>
             <div class="truncate mono" style="font-size:11px;color:var(--text-secondary);margin-top:4px;" id="libraryPathHint">Music/BeatVault</div>
           </div>
-          <button type="button" id="refreshLibBtn" class="btn-ghost">Scan</button>
+          <div style="display:flex;gap:8px;flex-shrink:0;">
+            <button type="button" id="libChooseFolderBtn" class="btn-ghost">Folder</button>
+            <button type="button" id="refreshLibBtn" class="btn-ghost">Scan</button>
+          </div>
         </div>
 
         <div style="display:flex;gap:8px;margin-top:12px;">
@@ -1241,6 +1252,38 @@
       </div>
 
       <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <h2 style="margin:0;">Save Location on Phone</h2>
+          <span class="badge-mini" id="setLocationModeBadge">MEDIASTORE</span>
+        </div>
+        <div style="padding:10px 12px;border-radius:12px;background:var(--bg-void);border:1px solid var(--border);margin-bottom:10px;">
+          <div class="mono" style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Current Save Folder</div>
+          <div class="mono truncate" style="font-size:12px;color:var(--text-primary);margin-top:3px;" id="setLocationDisplay">Music/BeatVault</div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" id="chooseFolderBtn" class="btn-primary" style="flex:1;">Choose Folder on Phone</button>
+          <button type="button" id="resetFolderBtn" class="btn-ghost">Reset Default</button>
+        </div>
+
+        <div class="chip-row" style="margin-bottom:10px;" role="group" aria-label="Quick Music folder presets">
+          <button type="button" class="chip-btn folder-preset" data-subfolder="BeatVault">Music/BeatVault</button>
+          <button type="button" class="chip-btn folder-preset" data-subfolder="Hindi">Music/Hindi</button>
+          <button type="button" class="chip-btn folder-preset" data-subfolder="Workout">Music/Workout</button>
+          <button type="button" class="chip-btn folder-preset" data-subfolder="Favorites">Music/Favorites</button>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div class="input-box" style="flex:1;">
+            <label for="setSubfolderInput" class="visually-hidden">Custom Music subfolder name</label>
+            <input id="setSubfolderInput" type="text" class="text-input" placeholder="Custom Music subfolder (e.g. Hindi)" style="min-block-size:38px;font-size:13px;">
+          </div>
+          <button type="button" id="applySubfolderBtn" class="btn-ghost">Apply</button>
+        </div>
+        <p class="subtitle" style="margin:8px 0 0;font-size:11px;">Tip: In Android's folder picker, open or create any subfolder (e.g. Download/Songs or Music/Hindi) and tap "Use this folder".</p>
+      </div>
+
+      <div class="card">
         <h2>Download Pipeline</h2>
         <div class="setting-row">
           <div>
@@ -1251,7 +1294,7 @@
           <select id="setTemplate" class="btn-ghost" style="background:var(--bg-void);">
             <option value="title_artist">Title - Artist</option>
             <option value="artist_title">Artist - Title</option>
-            <option value="index_title_artist">01. Title - Artist</option>
+            <option value="track_title_artist">01. Title - Artist</option>
           </select>
         </div>
 
@@ -1752,6 +1795,23 @@
         window.scrollTo(0, 0);
       }
 
+      function renderLocationUI() {
+        var display = App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault'));
+        var isSaf = Boolean(App.settings.customTreeUri);
+        if (el('insLocationDisplay')) el('insLocationDisplay').textContent = display;
+        if (el('setLocationDisplay')) el('setLocationDisplay').textContent = display;
+        if (el('setLocationModeBadge')) el('setLocationModeBadge').textContent = isSaf ? 'CUSTOM FOLDER' : 'MEDIASTORE';
+        if (el('libraryPathHint')) el('libraryPathHint').textContent = display;
+        if (el('publicMusicHintText')) el('publicMusicHintText').textContent = 'Saves to ' + display;
+        if (el('setSubfolderInput') && !isSaf) {
+          el('setSubfolderInput').value = App.settings.publicSubfolder || 'BeatVault';
+        }
+        document.querySelectorAll('.folder-preset').forEach(function (btn) {
+          var active = !isSaf && btn.getAttribute('data-subfolder') === (App.settings.publicSubfolder || 'BeatVault');
+          btn.setAttribute('aria-pressed', String(active));
+        });
+      }
+
       function renderQualitySummary() {
         var qLabel = App.settings.targetQuality === 'flac'
           ? 'FLAC Lossless'
@@ -1765,6 +1825,7 @@
         document.querySelectorAll('.bitrate-btn').forEach(function (btn) {
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-bitrate') === String(App.settings.audioQuality)));
         });
+        renderLocationUI();
       }
 
       async function hydrateSettings() {
@@ -1784,10 +1845,14 @@
             themeAccent: String(s.theme_accent || s.themeAccent || 'green').toLowerCase(),
             wifiOnly: Boolean(s.wifi_only),
             exportPublicMusic: s.export_public_music !== false,
-            destinationFolder: String(s.destination_folder || s.destinationFolder || '')
+            destinationFolder: String(s.destination_folder || s.destinationFolder || ''),
+            customTreeUri: String(s.custom_tree_uri || s.customTreeUri || ''),
+            publicSubfolder: String(s.public_subfolder || s.publicSubfolder || 'BeatVault'),
+            destinationDisplay: String(s.destination_display || s.destinationDisplay || 'Music/BeatVault')
           };
 
-          el('setTemplate').value = App.settings.filenameTemplate;
+          var tplVal = App.settings.filenameTemplate === 'index_title_artist' ? 'track_title_artist' : App.settings.filenameTemplate;
+          el('setTemplate').value = tplVal;
           el('setConcurrency').value = String(App.settings.concurrency);
           el('concLabel').textContent = String(App.settings.concurrency);
           el('setEmbedLyrics').checked = App.settings.embedLyrics;
@@ -1795,14 +1860,6 @@
           el('setAutoSkipDupes').checked = App.settings.autoSkipDupes;
           el('setWifiOnly').checked = App.settings.wifiOnly;
           el('setExportPublic').checked = App.settings.exportPublicMusic;
-
-          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.getPublicMusicPathHint === 'function') {
-            var pubHint = window.BeatVaultAndroid.getPublicMusicPathHint();
-            if (pubHint) {
-              el('libraryPathHint').textContent = pubHint;
-              el('publicMusicHintText').textContent = 'Syncs to ' + pubHint;
-            }
-          }
 
           if (res.app_version) {
             el('versionTag').textContent = 'ANDROID v' + res.app_version;
@@ -2417,13 +2474,67 @@
           if (!res || !res.success) return;
           App.libraryTracks = res.tracks || [];
           App.libraryStats = res.stats || null;
-          if (res.folder && !(window.BeatVaultAndroid && window.BeatVaultAndroid.getPublicMusicPathHint)) {
-            el('libraryPathHint').textContent = res.folder;
+          if (res.destination_display) {
+            App.settings.destinationDisplay = res.destination_display;
+            if (res.custom_tree_uri !== undefined) App.settings.customTreeUri = res.custom_tree_uri;
+            if (res.public_subfolder) App.settings.publicSubfolder = res.public_subfolder;
+            renderLocationUI();
           }
           renderLibrary();
           renderStorageStats();
         } catch (_) {}
       }
+
+      function pickDestinationFolderOnPhone() {
+        if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.pickDestinationFolder === 'function') {
+          window.BeatVaultAndroid.pickDestinationFolder();
+        } else {
+          showToast('System folder picker opens inside Android APK; use subfolder presets below');
+        }
+      }
+
+      async function setPublicSubfolderLocation(subfolder, isReset) {
+        var cleanSub = String(subfolder || 'BeatVault').trim() || 'BeatVault';
+        try {
+          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.setPublicMusicSubfolder === 'function') {
+            var rawJson = isReset && window.BeatVaultAndroid.resetDestinationFolder
+              ? window.BeatVaultAndroid.resetDestinationFolder()
+              : window.BeatVaultAndroid.setPublicMusicSubfolder(cleanSub);
+            var parsed = JSON.parse(rawJson || '{}');
+            App.settings.customTreeUri = parsed.custom_tree_uri || '';
+            App.settings.publicSubfolder = parsed.public_subfolder || cleanSub;
+            App.settings.destinationDisplay = parsed.destination_display || ('Music/' + cleanSub);
+          }
+          var apiRes = await apiPost('/api/set_storage_location', isReset ? { reset: true } : { public_subfolder: cleanSub });
+          if (apiRes && apiRes.settings) {
+            App.settings.customTreeUri = apiRes.settings.custom_tree_uri || '';
+            App.settings.publicSubfolder = apiRes.settings.public_subfolder || cleanSub;
+            App.settings.destinationDisplay = apiRes.settings.destination_display || ('Music/' + cleanSub);
+          }
+          renderLocationUI();
+          showToast('Save folder set to ' + App.settings.destinationDisplay);
+          if (App.inspectedTracks.length) {
+            await runDuplicateScan();
+            renderInspector();
+          }
+          loadLibrary();
+        } catch (err) {
+          showToast('Could not update folder: ' + err.message, true);
+        }
+      }
+
+      window.onAndroidFolderPicked = async function (info) {
+        if (!info || !info.custom_tree_uri) return;
+        App.settings.customTreeUri = info.custom_tree_uri;
+        App.settings.destinationDisplay = info.destination_display || 'Custom Phone Folder';
+        renderLocationUI();
+        showToast('Save folder updated: ' + App.settings.destinationDisplay);
+        if (App.inspectedTracks.length) {
+          await runDuplicateScan();
+          renderInspector();
+        }
+        loadLibrary();
+      };
 
       function renderStorageStats() {
         var s = App.libraryStats;
@@ -3062,7 +3173,24 @@
           }
         });
 
-        /* Settings */
+        /* Settings & Folder Picker */
+        el('insChooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
+        el('libChooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
+        el('chooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
+        el('resetFolderBtn').addEventListener('click', function () { setPublicSubfolderLocation('BeatVault', true); });
+        document.querySelectorAll('.folder-preset').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            setPublicSubfolderLocation(btn.getAttribute('data-subfolder'), false);
+          });
+        });
+        el('applySubfolderBtn').addEventListener('click', function () {
+          var val = el('setSubfolderInput').value.trim();
+          if (!val) {
+            showToast('Enter a subfolder name like Hindi or Beats', true);
+            return;
+          }
+          setPublicSubfolderLocation(val, false);
+        });
         el('setTargetMp3').addEventListener('click', function () { persistSettings({ targetQuality: 'mp3' }); });
         el('setTargetFlac').addEventListener('click', function () { persistSettings({ targetQuality: 'flac' }); });
         document.querySelectorAll('.bitrate-btn').forEach(function (btn) {

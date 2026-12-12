@@ -7,13 +7,33 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.net.URLDecoder
+import java.security.MessageDigest
 
 object StorageHelper {
     private const val TAG = "BeatVaultStorage"
+    private const val PREFS_NAME = "beatvault_storage_prefs"
+    private const val KEY_TREE_URI = "custom_tree_uri"
+    private const val KEY_DISPLAY_PATH = "destination_display"
+    private const val KEY_PUBLIC_SUBFOLDER = "public_subfolder"
+
+    fun sanitizeSubfolder(raw: String?): String {
+        val cleaned = (raw ?: "BeatVault")
+            .replace('\\', '/')
+            .replace("..", "")
+            .trim()
+            .trim('/')
+            .replace(Regex("[:*?\"<>|]"), "")
+            .replace(Regex("/+"), "/")
+        return if (cleaned.isEmpty()) "BeatVault" else cleaned
+    }
 
     fun getDefaultMusicDir(context: Context): File {
         val base = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
@@ -24,32 +44,199 @@ object StorageHelper {
         return dir
     }
 
-    fun exportAudioToPublicMusic(
-        context: Context,
-        localFilePath: String,
-        title: String,
-        artist: String,
-        album: String
-    ): String? {
-        val srcFile = File(localFilePath)
-        if (!srcFile.exists() || srcFile.length() <= 0L) return null
+    fun getSavedTreeUri(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val uriStr = prefs.getString(KEY_TREE_URI, "") ?: ""
+        if (uriStr.isBlank()) return ""
+        return if (hasPersistedTreePermission(context, uriStr)) uriStr else ""
+    }
 
-        val lower = srcFile.name.lowercase()
-        val mime = when {
+    fun getSavedPublicSubfolder(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return sanitizeSubfolder(prefs.getString(KEY_PUBLIC_SUBFOLDER, "BeatVault"))
+    }
+
+    fun getSavedDisplayPath(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val treeUri = getSavedTreeUri(context)
+        if (treeUri.isNotBlank()) {
+            val savedLabel = prefs.getString(KEY_DISPLAY_PATH, "") ?: ""
+            return if (savedLabel.isNotBlank()) savedLabel else describeTreeUri(Uri.parse(treeUri))
+        }
+        return "Music/${getSavedPublicSubfolder(context)}"
+    }
+
+    fun getStorageConfigJson(context: Context): String {
+        val treeUri = getSavedTreeUri(context)
+        val sub = getSavedPublicSubfolder(context)
+        val display = getSavedDisplayPath(context)
+        return JSONObject().apply {
+            put("custom_tree_uri", treeUri)
+            put("public_subfolder", sub)
+            put("destination_display", display)
+            put("mode", if (treeUri.isNotBlank()) "saf" else "mediastore")
+        }.toString()
+    }
+
+    fun saveChosenTreeUri(context: Context, treeUri: Uri): String {
+        val label = describeTreeUri(treeUri)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_TREE_URI, treeUri.toString())
+            .putString(KEY_DISPLAY_PATH, label)
+            .apply()
+        return label
+    }
+
+    fun savePublicSubfolder(context: Context, rawSubfolder: String): String {
+        val sub = sanitizeSubfolder(rawSubfolder)
+        val display = "Music/$sub"
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_TREE_URI)
+            .putString(KEY_PUBLIC_SUBFOLDER, sub)
+            .putString(KEY_DISPLAY_PATH, display)
+            .apply()
+        return display
+    }
+
+    fun resetToDefaultLocation(context: Context): String {
+        return savePublicSubfolder(context, "BeatVault")
+    }
+
+    fun hasPersistedTreePermission(context: Context, treeUriStr: String): Boolean {
+        if (treeUriStr.isBlank()) return false
+        return try {
+            val target = Uri.parse(treeUriStr)
+            context.contentResolver.persistedUriPermissions.any { perm ->
+                perm.uri == target && perm.isWritePermission && perm.isReadPermission
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun describeTreeUri(treeUri: Uri): String {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return treeUri.toString()
+            val decoded = URLDecoder.decode(docId, "UTF-8")
+            val parts = decoded.split(":", limit = 2)
+            val vol = parts.getOrElse(0) { "" }
+            val rel = parts.getOrElse(1) { "" }.trim('/')
+            val rootLabel = if (vol.equals("primary", ignoreCase = true)) {
+                "Internal Storage"
+            } else if (vol.isNotBlank()) {
+                "Storage ($vol)"
+            } else {
+                "Phone Storage"
+            }
+            if (rel.isNotEmpty()) "$rootLabel/$rel" else rootLabel
+        } catch (_: Exception) {
+            treeUri.lastPathSegment ?: "Custom Folder"
+        }
+    }
+
+    private fun detectMime(fileName: String): String {
+        val lower = fileName.lowercase()
+        return when {
             lower.endsWith(".flac") -> "audio/flac"
             lower.endsWith(".m4a") -> "audio/mp4"
             lower.endsWith(".opus") -> "audio/opus"
             lower.endsWith(".ogg") -> "audio/ogg"
             lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".lrc") -> "application/octet-stream"
             else -> "audio/mpeg"
         }
+    }
+
+    private fun findChildDocumentUri(context: Context, treeUri: Uri, displayName: String): Uri? {
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val childName = if (nameIdx >= 0) cursor.getString(nameIdx) else ""
+                if (childName == displayName && idIdx >= 0) {
+                    val childId = cursor.getString(idIdx)
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                }
+            }
+        }
+        return null
+    }
+
+    fun exportFileToTree(
+        context: Context,
+        localFilePath: String,
+        treeUriStr: String,
+        overrideMime: String? = null
+    ): String? {
+        if (treeUriStr.isBlank()) return null
+        val srcFile = File(localFilePath)
+        if (!srcFile.exists() || srcFile.length() <= 0L) return null
+
+        return try {
+            val treeUri = Uri.parse(treeUriStr)
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val resolver = context.contentResolver
+            val mime = overrideMime?.takeIf { it.isNotBlank() } ?: detectMime(srcFile.name)
+
+            // Replace existing file cleanly if present in selected SAF folder
+            findChildDocumentUri(context, treeUri, srcFile.name)?.let { existingUri ->
+                try {
+                    DocumentsContract.deleteDocument(resolver, existingUri)
+                } catch (_: Exception) {
+                }
+            }
+
+            val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, srcFile.name)
+                ?: return null
+
+            resolver.openOutputStream(createdUri, "w")?.use { outStream ->
+                srcFile.inputStream().use { inStream ->
+                    inStream.copyTo(outStream)
+                }
+            } ?: return null
+
+            createdUri.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "SAF tree export failed: ${e.message}")
+            null
+        }
+    }
+
+    fun exportAudioToPublicMusic(
+        context: Context,
+        localFilePath: String,
+        title: String,
+        artist: String,
+        album: String,
+        treeUriStr: String = "",
+        subfolder: String = ""
+    ): String? {
+        val activeTree = treeUriStr.ifBlank { getSavedTreeUri(context) }
+        if (activeTree.isNotBlank()) {
+            return exportFileToTree(context, localFilePath, activeTree)
+        }
+
+        val srcFile = File(localFilePath)
+        if (!srcFile.exists() || srcFile.length() <= 0L) return null
+        val safeSub = sanitizeSubfolder(subfolder.ifBlank { getSavedPublicSubfolder(context) })
+        val mime = detectMime(srcFile.name)
 
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val relPath = "${Environment.DIRECTORY_MUSIC}/$safeSub"
                 val values = ContentValues().apply {
                     put(MediaStore.Audio.Media.DISPLAY_NAME, srcFile.name)
                     put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/BeatVault")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
                     put(MediaStore.Audio.Media.IS_MUSIC, 1)
                     if (title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, title)
                     if (artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, artist)
@@ -75,7 +262,7 @@ object StorageHelper {
                 @Suppress("DEPRECATION")
                 val publicDir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    "BeatVault"
+                    safeSub
                 )
                 if (!publicDir.exists()) publicDir.mkdirs()
                 val destFile = File(publicDir, srcFile.name)
@@ -89,16 +276,139 @@ object StorageHelper {
         }
     }
 
-    fun shareAudioFile(context: Context, filePath: String, title: String): Boolean {
-        val file = File(filePath)
-        if (!file.exists()) return false
+    fun listAudioFilesInTreeJson(context: Context, treeUriStr: String): String {
+        val result = JSONArray()
+        if (treeUriStr.isBlank()) return result.toString()
+        val audioExts = setOf(".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus")
+
+        try {
+            val treeUri = Uri.parse(treeUriStr)
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            )
+
+            val lrcMap = HashMap<String, String>()
+            val audioItems = ArrayList<JSONObject>()
+
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else ""
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR || name.isBlank()) continue
+
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                    val dotPos = name.lastIndexOf('.')
+                    val ext = if (dotPos >= 0) name.substring(dotPos).lowercase() else ""
+                    val stem = if (dotPos > 0) name.substring(0, dotPos).lowercase() else name.lowercase()
+
+                    if (ext == ".lrc") {
+                        lrcMap[stem] = docUri
+                    } else if (ext in audioExts) {
+                        val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
+                        val modified = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
+                        audioItems.add(
+                            JSONObject().apply {
+                                put("uri", docUri)
+                                put("name", name)
+                                put("stem_lower", stem)
+                                put("mime_type", mime)
+                                put("size_bytes", size)
+                                put("last_modified_ms", modified)
+                            }
+                        )
+                    }
+                }
+            }
+
+            for (item in audioItems) {
+                val stem = item.optString("stem_lower", "")
+                val lrcUri = lrcMap[stem] ?: ""
+                item.put("has_lrc", lrcUri.isNotEmpty())
+                item.put("lrc_uri", lrcUri)
+                item.remove("stem_lower")
+                result.put(item)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "listAudioFilesInTreeJson failed: ${e.message}")
+        }
+        return result.toString()
+    }
+
+    fun copyContentUriToFile(context: Context, docUriStr: String, destPath: String): Boolean {
+        if (docUriStr.isBlank() || destPath.isBlank()) return false
         return try {
+            val destFile = File(destPath)
+            destFile.parentFile?.mkdirs()
+            val uri = Uri.parse(docUriStr)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return false
+            destFile.exists() && destFile.length() > 0L
+        } catch (e: Exception) {
+            Log.e(TAG, "copyContentUriToFile failed: ${e.message}")
+            false
+        }
+    }
+
+    fun deleteSafDocument(context: Context, audioDocUriStr: String, lrcDocUriStr: String = ""): Boolean {
+        if (audioDocUriStr.isBlank()) return false
+        return try {
+            val resolver = context.contentResolver
+            val deleted = DocumentsContract.deleteDocument(resolver, Uri.parse(audioDocUriStr))
+            if (lrcDocUriStr.isNotBlank()) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, Uri.parse(lrcDocUriStr))
+                } catch (_: Exception) {
+                }
+            }
+            deleted
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteSafDocument failed: ${e.message}")
+            false
+        }
+    }
+
+    fun shareAudioFile(context: Context, filePathOrUri: String, title: String): Boolean {
+        if (filePathOrUri.isBlank()) return false
+        return try {
+            val shareFile: File = if (filePathOrUri.startsWith("content://")) {
+                val digest = MessageDigest.getInstance("SHA-1")
+                    .digest(filePathOrUri.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+                val safeTitle = title.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { digest }
+                val ext = if (title.lowercase().contains("flac")) ".flac" else ".mp3"
+                val shareDir = File(context.cacheDir, "share_tmp")
+                shareDir.mkdirs()
+                val staged = File(shareDir, "$safeTitle$ext")
+                if (!copyContentUriToFile(context, filePathOrUri, staged.absolutePath)) return false
+                staged
+            } else {
+                val f = File(filePathOrUri)
+                if (!f.exists()) return false
+                f
+            }
+
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
-                file
+                shareFile
             )
-            val mime = if (file.name.lowercase().endsWith(".flac")) "audio/flac" else "audio/mpeg"
+            val mime = if (shareFile.name.lowercase().endsWith(".flac")) "audio/flac" else "audio/mpeg"
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)

@@ -128,10 +128,21 @@ class BeatVaultMobileServer:
                 except Exception:
                     return {}
 
+            def _resolve_readable_path(self, raw_path: str) -> Optional[str]:
+                if not raw_path:
+                    return None
+                if raw_path.startswith("content://"):
+                    return api.materialize_saf_uri(raw_path)
+                if _is_path_allowed(api, raw_path) and os.path.isfile(raw_path):
+                    return raw_path
+                return None
+
             def _serve_audio_stream(self, file_path: str, head_only: bool = False):
-                if not _is_path_allowed(api, file_path) or not os.path.isfile(file_path):
+                resolved = self._resolve_readable_path(file_path)
+                if not resolved or not os.path.isfile(resolved):
                     self._send_json({"success": False, "error": "Audio file not found"}, status=404)
                     return
+                file_path = resolved
 
                 file_size = os.path.getsize(file_path)
                 mime = _guess_mime(file_path)
@@ -249,9 +260,10 @@ class BeatVaultMobileServer:
                     return
 
                 if parsed.path == "/api/cover":
-                    file_path = qs.get("path", [""])[0]
-                    if _is_path_allowed(api, file_path) and os.path.isfile(file_path):
-                        cover = api.extract_embedded_cover_bytes(file_path)
+                    raw_file = qs.get("path", [""])[0]
+                    resolved_file = self._resolve_readable_path(raw_file)
+                    if resolved_file and os.path.isfile(resolved_file):
+                        cover = api.extract_embedded_cover_bytes(resolved_file)
                         if cover:
                             img_bytes, mime = cover
                             self.send_response(200)
@@ -350,6 +362,18 @@ class BeatVaultMobileServer:
                     self._send_json(api.clear_cache())
                 elif parsed.path == "/api/check_for_updates":
                     self._send_json(api.check_for_updates(bool(payload.get("manual", False))))
+                elif parsed.path == "/api/set_storage_location":
+                    if payload.get("reset"):
+                        self._send_json(api.set_public_subfolder("BeatVault"))
+                    elif payload.get("custom_tree_uri"):
+                        self._send_json(
+                            api.apply_android_folder_selection(
+                                payload.get("custom_tree_uri", ""),
+                                payload.get("destination_display", ""),
+                            )
+                        )
+                    else:
+                        self._send_json(api.set_public_subfolder(payload.get("public_subfolder", "BeatVault")))
                 else:
                     self._send_json({"success": False, "error": "Unknown API endpoint"}, status=404)
 

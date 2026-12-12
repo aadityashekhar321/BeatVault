@@ -62,6 +62,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ffmpeg_bridge.register_android_host(None)
         ffmpeg_bridge.set_android_ffmpeg_runner(None)
         ffmpeg_bridge.set_android_mediastore_exporter(None)
+        ffmpeg_bridge.set_android_saf_handlers()
         ffmpeg_bridge.set_android_foreground_notifier(None)
         ffmpeg_bridge.set_android_asset_reader(None)
         ffmpeg_bridge.set_android_connectivity_checker(None)
@@ -282,6 +283,192 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertTrue(del_res["success"])
             self.assertFalse(os.path.exists(mp3_path))
             self.assertFalse(os.path.exists(lrc_path))
+        finally:
+            srv.stop()
+
+    def test_custom_saf_folder_export_scan_duplicates_stream_and_delete(self):
+        chosen_dir = os.path.join(self.temp_root, "PhoneCustom", "HindiHits")
+        os.makedirs(chosen_dir, exist_ok=True)
+        tree_uri = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FHindiHits"
+        uri_to_disk = {}
+
+        def fake_export(local_path, title="", artist="", album="", tree_uri_arg="", subfolder=""):
+            if tree_uri_arg != tree_uri:
+                return None
+            fname = os.path.basename(local_path)
+            dest = os.path.join(chosen_dir, fname)
+            shutil.copy2(local_path, dest)
+            doc_uri = f"{tree_uri}/document/{urllib.parse.quote(fname, safe='')}"
+            uri_to_disk[doc_uri] = dest
+            return doc_uri
+
+        def fake_companion(local_path, tree_uri_arg, mime_type):
+            return fake_export(local_path, tree_uri_arg=tree_uri_arg)
+
+        def fake_list_saf(t_uri):
+            if t_uri != tree_uri or not os.path.isdir(chosen_dir):
+                return []
+            audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
+            lrcs = {}
+            out = []
+            for name in sorted(os.listdir(chosen_dir)):
+                stem, ext = os.path.splitext(name)
+                if ext.lower() == ".lrc":
+                    doc_uri = f"{tree_uri}/document/{urllib.parse.quote(name, safe='')}"
+                    uri_to_disk[doc_uri] = os.path.join(chosen_dir, name)
+                    lrcs[stem.lower()] = doc_uri
+            for name in sorted(os.listdir(chosen_dir)):
+                stem, ext = os.path.splitext(name)
+                if ext.lower() in audio_exts:
+                    full = os.path.join(chosen_dir, name)
+                    doc_uri = f"{tree_uri}/document/{urllib.parse.quote(name, safe='')}"
+                    uri_to_disk[doc_uri] = full
+                    st = os.stat(full)
+                    lrc_u = lrcs.get(stem.lower(), "")
+                    out.append({
+                        "uri": doc_uri,
+                        "name": name,
+                        "mime_type": "audio/mpeg",
+                        "size_bytes": st.st_size,
+                        "last_modified_ms": int(st.st_mtime * 1000),
+                        "has_lrc": bool(lrc_u),
+                        "lrc_uri": lrc_u,
+                    })
+            return out
+
+        def fake_copy_saf(doc_uri, dest_path):
+            src = uri_to_disk.get(doc_uri)
+            if not src or not os.path.isfile(src):
+                return False
+            os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+            shutil.copy2(src, dest_path)
+            return True
+
+        def fake_delete_saf(audio_uri, lrc_uri=""):
+            removed = False
+            for u in (audio_uri, lrc_uri):
+                if u and u in uri_to_disk and os.path.exists(uri_to_disk[u]):
+                    os.remove(uri_to_disk[u])
+                    removed = True
+            return removed
+
+        def fake_jni_ffmpeg(in_path, out_path, codec, bitrate):
+            with open(out_path, "wb") as f:
+                f.write(make_minimal_mp3_bytes())
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(fake_jni_ffmpeg)
+        ffmpeg_bridge.set_android_mediastore_exporter(fake_export)
+        ffmpeg_bridge.set_android_saf_handlers(
+            list_fn=fake_list_saf,
+            copy_fn=fake_copy_saf,
+            delete_fn=fake_delete_saf,
+            companion_fn=fake_companion,
+        )
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.tmpl = opts["outtmpl"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, query, download=True):
+                raw_path = self.tmpl.replace("%(ext)s", "webm")
+                with open(raw_path, "wb") as f:
+                    f.write(b"RAW_AUDIO")
+                return {"title": query, "duration": 190}
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        sel = api.apply_android_folder_selection(tree_uri, "Internal Storage/Download/HindiHits")
+        self.assertTrue(sel["success"])
+        self.assertEqual(sel["settings"]["custom_tree_uri"], tree_uri)
+        self.assertEqual(sel["settings"]["destination_display"], "Internal Storage/Download/HindiHits")
+
+        def fake_embed_lyrics(p, *a, **kw):
+            with open(os.path.splitext(p)[0] + ".lrc", "w", encoding="utf-8") as lf:
+                lf.write("[00:05.00]Roshni\n")
+            return True
+
+        trk = {"id": "saf1", "index": 1, "title": "Kesariya Horizon", "artist": "Arijit Demo", "duration_ms": 190000}
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=(MINIMAL_PNG, "image/png")), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value={"synced": "[00:05.00]Roshni", "plain": "Roshni", "source": "Test"}), \
+             patch("downloader.LyricsService.embed_lyrics_to_mp3", side_effect=fake_embed_lyrics):
+            res = api.start_download([trk], playlist_title="Hindi Hits")
+            self.assertTrue(res["success"])
+            api._worker_thread.join(timeout=10)
+
+        # Saved directly into user's chosen phone folder without keeping duplicate internal copy
+        self.assertEqual(os.listdir(self.music_dir), [])
+        saved_files = sorted(os.listdir(chosen_dir))
+        self.assertEqual(saved_files, ["Kesariya Horizon - Arijit Demo.lrc", "Kesariya Horizon - Arijit Demo.mp3"])
+        self.assertTrue(str(trk.get("destination_file", "")).startswith(tree_uri))
+
+        # Duplicate detector sees existing track inside custom SAF folder
+        dups = api.scan_duplicates([{"id": "dup_chk", "title": "Kesariya Horizon", "artist": "Arijit Demo"}])
+        self.assertEqual(dups["duplicate_count"], 1)
+
+        # HTTP server streams audio, extracts cover, fetches lyrics, and deletes cleanly from SAF folder
+        srv = BeatVaultMobileServer(api=api, static_root=MOBILE_GUI_DIR, port=0)
+        port = srv.start()
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            with urllib.request.urlopen(f"{base}/api/get_library_tracks") as resp:
+                lib = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(lib["destination_display"], "Internal Storage/Download/HindiHits")
+                self.assertEqual(len(lib["tracks"]), 1)
+                saf_item = lib["tracks"][0]
+                self.assertTrue(saf_item["is_saf"])
+                self.assertTrue(saf_item["has_lrc"])
+
+            with urllib.request.urlopen(f"{base}{saf_item['cover_url']}") as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), MINIMAL_PNG)
+
+            req_range = urllib.request.Request(f"{base}{saf_item['stream_url']}", headers={"Range": "bytes=0-127"})
+            with urllib.request.urlopen(req_range) as resp:
+                self.assertEqual(resp.status, 206)
+                self.assertEqual(len(resp.read()), 128)
+
+            lyr_req = urllib.request.Request(
+                f"{base}/api/get_lyrics",
+                data=json.dumps({"title": "Kesariya Horizon", "artist": "Arijit Demo", "file_path": saf_item["file_path"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(lyr_req) as resp:
+                lyr = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(lyr["success"])
+                self.assertIn("Roshni", lyr["lyrics"]["synced"])
+
+            del_req = urllib.request.Request(
+                f"{base}/api/delete_library_track",
+                data=json.dumps({"file_path": saf_item["file_path"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(del_req) as resp:
+                self.assertTrue(json.loads(resp.read().decode("utf-8"))["success"])
+            self.assertEqual(os.listdir(chosen_dir), [])
+
+            # Reset location via /api/set_storage_location
+            loc_req = urllib.request.Request(
+                f"{base}/api/set_storage_location",
+                data=json.dumps({"public_subfolder": "Workout Mix"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(loc_req) as resp:
+                loc_res = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(loc_res["success"])
+                self.assertEqual(loc_res["settings"]["custom_tree_uri"], "")
+                self.assertEqual(loc_res["settings"]["destination_display"], "Music/Workout Mix")
         finally:
             srv.stop()
 
