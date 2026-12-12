@@ -103,6 +103,8 @@ class SystemTrayService:
     Manages the Windows Notification Tray icon and context menu.
     Allows minimizing BeatVault to tray and controlling playback.
     """
+    _serializable = False
+
     def __init__(
         self,
         icon_path: str,

@@ -353,6 +353,46 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_cache, ignore_errors=True)
 
+    def test_pywebview_inject_fast_and_complete_with_attached_objects(self):
+        import re
+        import time
+        import webview
+        import webview.util
+        from downloader import DownloadWorker
+        from tray_and_media_service import SystemTrayService
+
+        api = AppAPI()
+        win = webview.create_window("BeatVault Test", html="<html></html>", js_api=api)
+        api.set_window(win)
+        api.set_tray_service(SystemTrayService(icon_path="dummy.ico"))
+        api.current_worker = DownloadWorker(tracks=[], destination_folder=self.test_dir)
+
+        captured_scripts = []
+        win.js_api_endpoint = "http://127.0.0.1:0/js_api"
+        win.run_js = captured_scripts.append
+
+        t0 = time.monotonic()
+        webview.util.inject_pywebview("edgechromium", win)
+        loaded_ok = win.events.loaded.wait(2.0)
+        elapsed = time.monotonic() - t0
+
+        self.assertTrue(loaded_ok, "inject_pywebview did not complete within 2.0s")
+        self.assertTrue(win.events._pywebviewready.is_set(), "_pywebviewready was not set")
+        self.assertLess(elapsed, 1.5, f"inject_pywebview took too long ({elapsed:.2f}s)")
+        self.assertGreaterEqual(len(captured_scripts), 2)
+
+        match = re.search(r"window\.pywebview\._createApi\(JSON\.parse\('(.*?)'\)\);", captured_scripts[-1])
+        self.assertIsNotNone(match, "Could not parse _createApi payload from finish.js")
+        exposed_funcs = {item["func"] for item in json.loads(match.group(1))}
+
+        self.assertIn("load_playlist", exposed_funcs)
+        self.assertIn("get_playlist", exposed_funcs)
+        self.assertIn("start_download", exposed_funcs)
+        self.assertIn("get_settings", exposed_funcs)
+        for bad_prefix in ("window.", "tray_service.", "platform_service.", "update_checker.", "current_worker."):
+            leaked = [k for k in exposed_funcs if k.startswith(bad_prefix)]
+            self.assertEqual(leaked, [], f"Internal object leaked to pywebview JS bridge: {leaked}")
+
 
 if __name__ == "__main__":
     unittest.main()

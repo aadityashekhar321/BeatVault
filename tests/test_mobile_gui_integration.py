@@ -657,6 +657,12 @@ class TestLegacyFeaturesAdapted(unittest.TestCase):
         self.assertIn('rgb(var(--primary-container-rgb) / <alpha-value>)', self.html)
         for accent in ("green", "cyan", "purple", "orange"):
             self.assertIn(f'html[data-accent="{accent}"]', self.html)
+        self.assertIn("window.App = App;", self.html, "App must be attached to window.App so pywebviewready reloads persisted settings")
+        self.assertIn("this._loadSeq", self.html, "Settings loader must guard against overlapping startup races")
+        main_py_path = os.path.join(PROJECT_ROOT, "main.py")
+        with open(main_py_path, "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn("private_mode=False", main_src, "WebView must disable ephemeral private_mode so GUI state persists")
 
 
 class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):

@@ -14,6 +14,12 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script id="tailwind-config">
+    try {
+      const savedAccent = localStorage.getItem('beatvault_theme_accent');
+      if (savedAccent && ['green', 'cyan', 'purple', 'orange'].includes(savedAccent)) {
+        document.documentElement.setAttribute('data-accent', savedAccent);
+      }
+    } catch (e) {}
     tailwind.config = {
       darkMode: "class",
       theme: {
@@ -2082,6 +2088,7 @@
         }, 1500);
       }
     };
+    window.App = App;
 
     /* ==========================================================
        MODULE: NAVIGATION & COLLAPSIBLE SIDEBAR
@@ -2230,16 +2237,21 @@
 
       cleanUrl(input) {
         if (!input || typeof input !== 'string') return '';
-        // Extract clean http/https URL from mobile share text or trailing spaces
-        const match = input.match(/https?:\/\/[^\s]+/i);
-        return match ? match[0].trim() : input.trim();
+        // Extract clean http/https URL or spotify: URI from mobile share text or trailing spaces
+        const match = input.match(/https?:\/\/[^\s"'<>]+/i);
+        if (match) return match[0].trim();
+        const uriMatch = input.match(/spotify:(?:user:[^\s:]+:)?(?:playlist|album|track):[a-zA-Z0-9]+/i);
+        return uriMatch ? uriMatch[0].trim() : input.trim();
       },
 
       isMediaUrl(input) {
         if (!input || typeof input !== 'string') return false;
         const val = input.trim().toLowerCase();
         return /^https?:\/\//i.test(val) ||
+          val.startsWith('spotify:') ||
           val.includes('spotify.com') ||
+          val.includes('spotify.link') ||
+          val.includes('spoti.fi') ||
           val.includes('youtube.com') ||
           val.includes('youtu.be') ||
           val.includes('apple.com') ||
@@ -2257,11 +2269,50 @@
       detectEngine(url) {
         if (!url || typeof url !== 'string') return null;
         const lower = url.toLowerCase();
-        if (lower.includes('spotify.com')) return 'spotify';
+        if (lower.startsWith('spotify:') || lower.includes('spotify.com') || lower.includes('spotify.link') || lower.includes('spoti.fi')) return 'spotify';
         if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'youtube';
         if (lower.includes('apple.com')) return 'apple';
         if (lower.includes('soundcloud.com')) return 'soundcloud';
         return null;
+      },
+
+      isRealApiReady() {
+        const api = window.pywebview && window.pywebview.api;
+        return Boolean(
+          api &&
+          (typeof api.load_playlist === 'function' || typeof api.get_playlist === 'function') &&
+          window.__beatvaultMockPywebview !== true
+        );
+      },
+
+      async waitForBridgeReady(timeoutMs = 3500) {
+        if (this.isRealApiReady()) return true;
+        const inNativeHost = Boolean(window.chrome && window.chrome.webview) || window.__beatvaultBackendMode === 'http';
+        if (!inNativeHost) {
+          return false;
+        }
+        return await new Promise((resolve) => {
+          let settled = false;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('pywebviewready', onReady);
+            clearInterval(timer);
+            resolve(ok);
+          };
+          const onReady = () => {
+            setTimeout(() => finish(this.isRealApiReady()), 0);
+          };
+          window.addEventListener('pywebviewready', onReady);
+          const deadline = Date.now() + timeoutMs;
+          const timer = setInterval(() => {
+            if (this.isRealApiReady()) {
+              finish(true);
+            } else if (Date.now() >= deadline) {
+              finish(this.isRealApiReady());
+            }
+          }, 50);
+        });
       },
 
       selectEngine(engineName) {
@@ -2454,8 +2505,14 @@
         if (text) text.textContent = isUrl ? 'Resolving Stream & Fetching ISRC Tags...' : 'Searching Catalog & Metadata...';
 
         try {
+          await this.waitForBridgeReady(3500);
           let res = null;
           const api = window.pywebview && window.pywebview.api;
+          const inNativeHost = Boolean(window.chrome && window.chrome.webview) || window.__beatvaultBackendMode === 'http';
+          const realBridgeReady = this.isRealApiReady();
+          if (inNativeHost && !realBridgeReady) {
+            throw new Error('Desktop backend bridge is not connected yet. Please wait a moment and try again, or restart BeatVault.');
+          }
           if (!isUrl && api && typeof api.search_single_song === 'function') {
             const searchRes = await api.search_single_song(queryOrUrl);
             if (searchRes && searchRes.success && Array.isArray(searchRes.tracks) && searchRes.tracks.length > 0) {
@@ -2477,11 +2534,13 @@
             } else {
               throw new Error((searchRes && searchRes.error) || `No tracks found for "${queryOrUrl}"`);
             }
-          } else if (api && (api.load_playlist || api.get_playlist)) {
+          } else if (api && (api.load_playlist || api.get_playlist) && (!inNativeHost || realBridgeReady)) {
             const fn = api.load_playlist || api.get_playlist;
             res = await fn.call(api, queryOrUrl);
+          } else if (inNativeHost) {
+            throw new Error('BeatVault backend bridge is unavailable.');
           } else {
-            // Simulated browser mock
+            // Simulated browser mock (standalone file:// preview only)
             await new Promise(r => setTimeout(r, 900));
             res = { success: true, data: SAMPLE_PLAYLIST };
           }
@@ -2491,7 +2550,7 @@
             let engineColor = 'text-primary';
             if (isUrl) {
               const lower = queryOrUrl.toLowerCase();
-              if (lower.includes('spotify.com')) {
+              if (lower.startsWith('spotify:') || lower.includes('spotify.com') || lower.includes('spotify.link') || lower.includes('spoti.fi')) {
                 engine = 'Spotify';
                 engineColor = 'text-primary';
               } else if (lower.includes('youtube.com') || lower.includes('youtu.be')) {
@@ -4676,10 +4735,10 @@
 
         // Theme Accent Buttons
         document.querySelectorAll('.theme-accent-btn').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const accent = btn.getAttribute('data-theme-accent') || 'green';
             this.setThemeAccent(accent);
-            this.save({ silent: true });
+            await this.save({ silent: true });
             App.ui.showToast(`Studio theme accent updated to ${accent.charAt(0).toUpperCase() + accent.slice(1)}`, 'info');
           });
         });
@@ -4754,21 +4813,26 @@
           !/^([a-zA-Z]:\/|\/\/|\/)/.test(norm);
       },
 
+      _loadSeq: 0,
+      _hasUserEdit: false,
+
       async load() {
+        const seq = ++this._loadSeq;
         let themeAccent = 'green';
         try {
           themeAccent = localStorage.getItem('beatvault_theme_accent') || 'green';
         } catch (e) {}
         this.setThemeAccent(themeAccent, false);
 
-        // Wait briefly for PyWebView native bridge when running inside WebView2
+        // Wait for PyWebView native bridge when running inside WebView2
         if (window.chrome && window.chrome.webview && (!window.pywebview || window.__beatvaultMockPywebview || !window.pywebview.api || !window.pywebview.api.get_settings)) {
           await new Promise(resolve => {
             let done = false;
             const finish = () => { if (!done) { done = true; resolve(); } };
             window.addEventListener('pywebviewready', finish, { once: true });
-            setTimeout(finish, 700);
+            setTimeout(finish, 2500);
           });
+          if (seq !== this._loadSeq) return;
         }
 
         let saved = null;
@@ -4778,11 +4842,13 @@
           if (window.pywebview.api.get_default_folder) {
             try {
               defaultFolder = await window.pywebview.api.get_default_folder();
+              if (seq !== this._loadSeq) return;
             } catch (e) {}
           }
           if (window.pywebview.api.get_settings) {
             try {
               const res = await window.pywebview.api.get_settings();
+              if (seq !== this._loadSeq) return;
               if (res && res.success && res.settings) {
                 saved = res.settings;
               }
@@ -4870,7 +4936,7 @@
         App.state.settings.auto_skip_duplicates = resolvedAutoSkip;
 
         const resolvedTheme = s.themeAccent || s.theme_accent || themeAccent || 'green';
-        this.setThemeAccent(resolvedTheme, true);
+        this.setThemeAccent(resolvedTheme, !!(hasRealBridge || saved));
 
         const savedTargetQ = s.targetQuality || s.target_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_target_quality')) || 'mp3';
         App.state.targetQuality = (savedTargetQ === 'flac' || savedTargetQ === 'mp3') ? savedTargetQ : 'mp3';
@@ -4987,6 +5053,10 @@
 
       async save(options = {}) {
         const silent = !!(options && options.silent);
+        if (!(options && options.fromBridgeSync)) {
+          this._loadSeq = (this._loadSeq || 0) + 1;
+          this._hasUserEdit = true;
+        }
         const folderInput = document.getElementById('settingDestinationFolder');
         const slider = document.getElementById('settingConcurrencySlider');
         const template = document.getElementById('settingFilenameTemplate');
@@ -5085,12 +5155,21 @@
         document.documentElement.setAttribute('data-accent', accent);
         document.querySelectorAll('.theme-accent-btn').forEach(btn => {
           const isCurrent = btn.getAttribute('data-theme-accent') === accent;
+          const labelSpan = btn.querySelector('span:last-child');
           if (isCurrent) {
             btn.classList.add('border-primary/60', 'bg-surface-container-high', 'shadow-sm');
             btn.classList.remove('border-white/5');
+            if (labelSpan) {
+              labelSpan.classList.add('font-bold', 'text-on-surface');
+              labelSpan.classList.remove('font-medium', 'text-on-surface-variant');
+            }
           } else {
             btn.classList.remove('border-primary/60', 'bg-surface-container-high', 'shadow-sm');
             btn.classList.add('border-white/5');
+            if (labelSpan) {
+              labelSpan.classList.remove('font-bold', 'text-on-surface');
+              labelSpan.classList.add('font-medium', 'text-on-surface-variant');
+            }
           }
         });
         App.state.settings.themeAccent = accent;
@@ -7212,20 +7291,25 @@
     window.addEventListener('pywebviewready', async () => {
       window.__beatvaultMockPywebview = false;
       console.log('PyWebView native bridge connected');
+      const appRef = window.App || (typeof App !== 'undefined' ? App : null);
       if (window.pywebview && window.pywebview.api) {
         const api = window.pywebview.api;
         if (!api.get_playlist && api.load_playlist) api.get_playlist = api.load_playlist.bind(api);
         if (!api.download_playlist && api.start_download) api.download_playlist = api.start_download.bind(api);
         if (!api.download_track && api.start_download) api.download_track = (t, f) => api.start_download([t], f);
         if (!api.open_download_folder && api.open_folder) api.open_download_folder = api.open_folder.bind(api);
-        if (!api.get_downloads) api.get_downloads = api.get_status ? api.get_status.bind(api) : async () => ({ success: true, downloads: (window.App && window.App.state) ? window.App.state.downloads : [] });
-        if (window.App && window.App.settings && typeof window.App.settings.load === 'function') {
-          await window.App.settings.load();
-          if (window.App.library && typeof window.App.library.syncFromDisk === 'function') {
-            await window.App.library.syncFromDisk();
+        if (!api.get_downloads) api.get_downloads = api.get_status ? api.get_status.bind(api) : async () => ({ success: true, downloads: (appRef && appRef.state) ? appRef.state.downloads : [] });
+        if (appRef && appRef.settings) {
+          if (appRef.settings._hasUserEdit && typeof appRef.settings.save === 'function') {
+            await appRef.settings.save({ silent: true, fromBridgeSync: true });
+          } else if (typeof appRef.settings.load === 'function') {
+            await appRef.settings.load();
           }
-          if (window.App.state.loadedTracks && window.App.state.loadedTracks.length > 0 && window.App.inspector && window.App.inspector.scanFolderDuplicates) {
-            window.App.inspector.scanFolderDuplicates();
+          if (appRef.library && typeof appRef.library.syncFromDisk === 'function') {
+            await appRef.library.syncFromDisk();
+          }
+          if (appRef.state && appRef.state.loadedTracks && appRef.state.loadedTracks.length > 0 && appRef.inspector && appRef.inspector.scanFolderDuplicates) {
+            appRef.inspector.scanFolderDuplicates();
           }
         }
       }

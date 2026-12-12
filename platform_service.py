@@ -11,6 +11,8 @@ from spotify_service import SpotifyService
 logger = logging.getLogger("platform_service")
 
 class PlatformService:
+    _serializable = False
+
     def __init__(self):
         self.spotify_service = SpotifyService()
         self.session = requests.Session()
@@ -32,7 +34,12 @@ class PlatformService:
             return "unknown"
         url = url.strip().lower()
 
-        if "spotify.com" in url or url.startswith("spotify:"):
+        if (
+            url.startswith("spotify:")
+            or "spotify.com" in url
+            or "spotify.link" in url
+            or "spoti.fi" in url
+        ):
             return "spotify"
         elif "youtube.com" in url or "youtu.be" in url:
             return "youtube"

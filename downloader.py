@@ -27,6 +27,8 @@ from lyrics_service import LyricsService
 logger = logging.getLogger("downloader")
 
 class DownloadWorker:
+    _serializable = False
+
     def __init__(
         self,
         tracks: List[Dict[str, Any]],

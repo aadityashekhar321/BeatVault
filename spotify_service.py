@@ -24,21 +24,56 @@ class SpotifyService:
     def parse_spotify_url(url: str) -> Optional[Dict[str, str]]:
         """
         Extracts resource type ('playlist', 'album', 'track') and Spotify ID from a given URL or URI.
+        Supports spotify: URIs, open/play/root spotify.com URLs, intl-* locales, /embed/, and /user/*/playlist/*.
         """
         if not url or not isinstance(url, str):
             return None
         url = url.strip()
 
-        # Check for spotify:type:id URI
-        uri_match = re.match(r"^spotify:(playlist|album|track):([a-zA-Z0-9]+)", url)
+        # Check for spotify:type:id or spotify:user:name:type:id URI
+        uri_match = re.match(r"^spotify:(?:user:[^:]+:)?(playlist|album|track):([a-zA-Z0-9]+)", url)
         if uri_match:
             return {"type": uri_match.group(1), "id": uri_match.group(2)}
 
-        # Check for open.spotify.com URL
-        url_match = re.search(r"open\.spotify\.com/(intl-[a-z]+/)?(playlist|album|track)/([a-zA-Z0-9]+)", url)
+        # Check for spotify.com URLs (open.spotify.com, play.spotify.com, spotify.com, intl-*, user/*, embed/*)
+        url_match = re.search(
+            r"(?:^|//|\.)spotify\.com/(?:embed/)?(?:intl-[a-zA-Z0-9-]+/)?(?:user/[^/?#]+/)?(playlist|album|track)/([a-zA-Z0-9]+)",
+            url,
+        )
         if url_match:
-            return {"type": url_match.group(2), "id": url_match.group(3)}
+            return {"type": url_match.group(1), "id": url_match.group(2)}
 
+        return None
+
+    def _resolve_short_url(self, url: str) -> Optional[str]:
+        """Resolves mobile/short Spotify share URLs (spotify.link, spoti.fi) to canonical Spotify URLs."""
+        if not url or not isinstance(url, str):
+            return None
+        candidate = url.strip()
+        lower = candidate.lower()
+        if "spotify.link" not in lower and "spoti.fi" not in lower:
+            return None
+
+        if not re.match(r"^https?://", candidate, re.IGNORECASE):
+            candidate = f"https://{candidate}"
+
+        try:
+            resp = self.session.get(candidate, allow_redirects=True, timeout=10)
+            if resp.url and self.parse_spotify_url(resp.url):
+                return resp.url
+            # Some Branch.io / spotify.link pages return an HTML interstitial with the canonical URL in meta/links
+            body = resp.text or ""
+            html_match = re.search(
+                r"https?://(?:open\.|play\.)?spotify\.com/(?:intl-[a-zA-Z0-9-]+/)?(?:user/[^/\"'\s<>]+/)?(?:playlist|album|track)/[a-zA-Z0-9]+",
+                body,
+            )
+            if html_match:
+                return html_match.group(0)
+            uri_match = re.search(r"spotify:(?:user:[^:\s\"'<>]+:)?(?:playlist|album|track):[a-zA-Z0-9]+", body)
+            if uri_match:
+                return uri_match.group(0)
+        except requests.RequestException as e:
+            logger.warning(f"Failed to resolve Spotify short link '{url}': {e}")
         return None
 
     @staticmethod
@@ -57,6 +92,10 @@ class SpotifyService:
         Returns a dictionary containing title, description, cover image, and list of tracks.
         """
         parsed = self.parse_spotify_url(url)
+        if not parsed:
+            resolved_url = self._resolve_short_url(url)
+            if resolved_url:
+                parsed = self.parse_spotify_url(resolved_url)
         if not parsed:
             raise ValueError(
                 "Invalid Spotify URL. Please provide a valid playlist URL like "

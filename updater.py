@@ -80,6 +80,7 @@ class UpdateChecker:
     Asynchronous and synchronous GitHub release checker for BeatVault.
     Safely queries GitHub API with zero crashes on rate limits or offline state.
     """
+    _serializable = False
 
     def __init__(self, current_version: str = __version__):
         self.current_version = current_version

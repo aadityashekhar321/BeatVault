@@ -21,19 +21,19 @@ logger = logging.getLogger("api")
 
 class AppAPI:
     def __init__(self, window=None):
-        self.window = window
+        self._window = window
         self.version = __version__
-        self.platform_service = PlatformService()
+        self._platform_service = PlatformService()
         self.current_worker: Optional[DownloadWorker] = None
-        self.worker_thread: Optional[threading.Thread] = None
-        self.tray_service = None
-        self.update_checker = UpdateChecker(current_version=__version__)
+        self._worker_thread: Optional[threading.Thread] = None
+        self._tray_service = None
+        self._update_checker = UpdateChecker(current_version=__version__)
 
     def set_window(self, window):
-        self.window = window
+        self._window = window
 
     def set_tray_service(self, tray_service):
-        self.tray_service = tray_service
+        self._tray_service = tray_service
 
     def _get_config_path(self) -> str:
         """Returns standard path to persisted settings.json in %APPDATA%/BeatVault."""
@@ -186,11 +186,11 @@ class AppAPI:
             pass
 
         # Method 1: Using pywebview window dialog
-        if self.window:
+        if self._window:
             try:
                 import webview
                 folder_dialog_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", getattr(webview, "FOLDER_DIALOG", 20))
-                result = self.window.create_file_dialog(folder_dialog_type, directory=initial_dir)
+                result = self._window.create_file_dialog(folder_dialog_type, directory=initial_dir)
                 if result:
                     chosen = result if isinstance(result, str) else (result[0] if len(result) > 0 else None)
                     if chosen:
@@ -236,7 +236,7 @@ class AppAPI:
         if not url or not isinstance(url, str) or not url.strip():
             return {"success": False, "error": "Invalid or empty URL"}
         try:
-            data = self.platform_service.fetch_metadata(url.strip())
+            data = self._platform_service.fetch_metadata(url.strip())
             return {"success": True, "data": data}
         except Exception as e:
             logger.error(f"Error loading playlist: {e}")
@@ -632,7 +632,7 @@ class AppAPI:
         Starts the download queue worker with configurable concurrency in a background thread.
         """
         if self.current_worker and self.current_worker.stats.get("is_active"):
-            if (self.worker_thread and not self.worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
+            if (self._worker_thread and not self._worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
                 self.current_worker.on_progress = None
                 self.current_worker.on_track_complete = None
                 self.current_worker.on_duplicate_detected = None
@@ -703,8 +703,8 @@ class AppAPI:
             embed_artwork=resolved_embed_artwork
         )
 
-        self.worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
-        self.worker_thread.start()
+        self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
+        self._worker_thread.start()
 
         return {"success": True, "message": "Download started", "destination_folder": destination_folder}
 
@@ -797,11 +797,11 @@ class AppAPI:
 
     def minimize_to_tray(self) -> Dict[str, Any]:
         """Minimizes the window to the Windows Notification Area (System Tray)."""
-        if self.window:
+        if self._window:
             try:
-                self.window.hide()
-                if self.tray_service:
-                    self.tray_service.notify(
+                self._window.hide()
+                if self._tray_service:
+                    self._tray_service.notify(
                         "BeatVault Minimized",
                         "BeatVault is running in background. Click tray icon or press media keys to control playback."
                     )
@@ -813,10 +813,10 @@ class AppAPI:
 
     def restore_from_tray(self) -> Dict[str, Any]:
         """Restores and shows the window from the system tray."""
-        if self.window:
+        if self._window:
             try:
-                self.window.show()
-                self.window.restore()
+                self._window.show()
+                self._window.restore()
                 return {"success": True}
             except Exception as e:
                 logger.warning(f"Error restoring window: {e}")
@@ -834,11 +834,11 @@ class AppAPI:
 
     def _send_event_to_frontend(self, event_name: str, data: Any):
         """Dispatches event to Javascript inside the webview."""
-        if self.window:
+        if self._window:
             try:
                 json_data = json.dumps(data)
                 js_code = f"window.handleBackendEvent && window.handleBackendEvent('{event_name}', {json_data});"
-                self.window.evaluate_js(js_code)
+                self._window.evaluate_js(js_code)
             except Exception as e:
                 logger.debug(f"Failed to evaluate js event {event_name}: {e}")
 
@@ -849,7 +849,7 @@ class AppAPI:
     def check_for_updates(self, manual: bool = False) -> Dict[str, Any]:
         """Checks GitHub for application updates (non-blocking safe)."""
         try:
-            return self.update_checker.check_for_updates(manual=manual)
+            return self._update_checker.check_for_updates(manual=manual)
         except Exception as e:
             logger.error(f"Error checking for updates: {e}")
             return {
@@ -895,7 +895,7 @@ class AppAPI:
                 logger.info(f"Update available: {result.get('latest_version')}. Sending to UI...")
                 self._send_event_to_frontend("update_available", result)
 
-        return self.update_checker.check_for_updates_async(
+        return self._update_checker.check_for_updates_async(
             callback=on_checked,
             manual=False,
             delay_seconds=delay_seconds,

@@ -103,9 +103,14 @@ def run_desktop_app():
     tray.start()
     app_api.set_tray_service(tray)
     
+    webview_storage = os.path.join(
+        os.getenv("APPDATA") or os.path.expanduser("~"),
+        "BeatVault",
+        "webview_cache",
+    )
     logger.info("Starting pywebview loop...")
     try:
-        webview.start(debug=False)
+        webview.start(debug=False, private_mode=False, storage_path=webview_storage)
     finally:
         media_keys.stop()
         tray.stop()
@@ -135,6 +140,8 @@ def run_browser_mode(port=8080):
                 # Inject browser compatibility shim for window.pywebview.api
                 shim = """
                 <script>
+                  window.__beatvaultBackendMode = 'http';
+                  window.__beatvaultMockPywebview = false;
                   window.pywebview = {
                     api: {
                       get_default_folder: async () => {
@@ -187,11 +194,11 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
-                      start_download: async (tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency) => {
+                      start_download: async (tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork) => {
                         const r = await fetch('/api/start_download', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency})
+                          body: JSON.stringify({tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork})
                         });
                         return await r.json();
                       },
@@ -263,6 +270,26 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
+                      get_lyrics: async (title = '', artist = '', duration_sec = null, file_path = null) => {
+                        const r = await fetch('/api/get_lyrics', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({title, artist, duration_sec, file_path})
+                        });
+                        return await r.json();
+                      },
+                      get_library_tracks: async (folder_path = '') => {
+                        const r = await fetch('/api/get_library_tracks', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({folder_path})
+                        });
+                        return await r.json();
+                      },
+                      clear_cache: async () => {
+                        const r = await fetch('/api/clear_cache', {method: 'POST'});
+                        return await r.json();
+                      },
                       download_update_asset: async (download_url) => {
                         const r = await fetch('/api/download_update_asset', {
                           method: 'POST',
@@ -270,7 +297,11 @@ def run_browser_mode(port=8080):
                           body: JSON.stringify({download_url})
                         });
                         return await r.json();
-                      }
+                      },
+                      get_playlist: async (url) => window.pywebview.api.load_playlist(url),
+                      download_playlist: async (...args) => window.pywebview.api.start_download(...args),
+                      download_track: async (t, f) => window.pywebview.api.start_download([t], f),
+                      open_download_folder: async (folder) => window.pywebview.api.open_folder(folder)
                     }
                   };
                   // Poll for progress updates in browser mode
@@ -375,7 +406,8 @@ def run_browser_mode(port=8080):
                     payload.get("filename_template", "title_artist"),
                     payload.get("embed_lyrics", True),
                     payload.get("save_lrc_file", True),
-                    payload.get("concurrency", 2)
+                    payload.get("concurrency", 2),
+                    payload.get("embed_artwork", None)
                 )
                 self._send_json(res)
 
@@ -408,6 +440,23 @@ def run_browser_mode(port=8080):
                     payload.get("title", ""),
                     payload.get("artist", "")
                 )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_lyrics":
+                res = app_api.get_lyrics(
+                    payload.get("title", ""),
+                    payload.get("artist", ""),
+                    payload.get("duration_sec", None),
+                    payload.get("file_path", None)
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_library_tracks":
+                res = app_api.get_library_tracks(payload.get("folder_path", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/clear_cache":
+                res = app_api.clear_cache()
                 self._send_json(res)
 
             else:

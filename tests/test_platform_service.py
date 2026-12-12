@@ -52,10 +52,62 @@ class TestSpotifyUrlParsing(unittest.TestCase):
             SpotifyService.parse_spotify_url("https://open.spotify.com/intl-ja/playlist/37i9dQZF1DXcBWIGoYBM5M?si=foo"),
             {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
         )
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("https://open.spotify.com/intl-en-GB/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+
+    def test_spotify_extended_web_and_user_playlist_urls(self):
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("https://spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=xyz"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("https://play.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("https://open.spotify.com/user/spotify/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+        self.assertEqual(
+            SpotifyService.parse_spotify_url("spotify:user:spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"),
+            {"type": "playlist", "id": "37i9dQZF1DXcBWIGoYBM5M"}
+        )
+
+    def test_spotify_short_link_resolution(self):
+        service = SpotifyService()
+        mock_redirect_resp = MagicMock()
+        mock_redirect_resp.url = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=short"
+        mock_redirect_resp.text = ""
+
+        mock_html_resp = MagicMock()
+        mock_html_resp.url = "https://spotify.link/abc123"
+        mock_html_resp.text = '<meta property="og:url" content="https://open.spotify.com/playlist/5ABHKGoOzxkaa28ttQV9sE?si=12">'
+
+        with patch.object(service.session, "get", side_effect=[mock_redirect_resp, mock_html_resp]):
+            self.assertEqual(
+                service._resolve_short_url("https://spotify.link/abc123"),
+                "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=short"
+            )
+            resolved_html_url = service._resolve_short_url("spoti.fi/xyz999")
+            self.assertEqual(
+                resolved_html_url,
+                "https://open.spotify.com/playlist/5ABHKGoOzxkaa28ttQV9sE"
+            )
+            self.assertEqual(
+                SpotifyService.parse_spotify_url(resolved_html_url),
+                {"type": "playlist", "id": "5ABHKGoOzxkaa28ttQV9sE"}
+            )
 
     def test_invalid_or_unsupported_spotify_urls(self):
         # Artist pages are not supported directly by parse_spotify_url
         self.assertIsNone(SpotifyService.parse_spotify_url("https://open.spotify.com/artist/06HL4z0CvFAxyc27GXpf02"))
+        self.assertIsNone(SpotifyService.parse_spotify_url("https://evilspotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
         self.assertIsNone(SpotifyService.parse_spotify_url("https://google.com"))
         self.assertIsNone(SpotifyService.parse_spotify_url(""))
         self.assertIsNone(SpotifyService.parse_spotify_url(None))
@@ -78,6 +130,8 @@ class TestPlatformDetection(unittest.TestCase):
         self.assertEqual(self.service.detect_platform("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"), "spotify")
         self.assertEqual(self.service.detect_platform("spotify:track:4cOdK2wGLETKBW3PvgPWqT"), "spotify")
         self.assertEqual(self.service.detect_platform("https://open.spotify.com/intl-es/album/123"), "spotify")
+        self.assertEqual(self.service.detect_platform("https://spotify.link/abc123"), "spotify")
+        self.assertEqual(self.service.detect_platform("https://spoti.fi/xyz"), "spotify")
 
     def test_detect_youtube(self):
         self.assertEqual(self.service.detect_platform("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "youtube")
