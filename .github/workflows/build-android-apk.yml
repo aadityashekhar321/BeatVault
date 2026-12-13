@@ -85,17 +85,44 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$BEATVAULT_KEYSTORE_PASSWORD" ] && [ -n "$BEATVAULT_KEY_ALIAS" ] && [ -n "$BEATVAULT_KEY_PASSWORD" ]; then
             RAW_KS="${RUNNER_TEMP}/beatvault-raw.keystore"
             P12_KS="${RUNNER_TEMP}/beatvault-release.p12"
-            trap 'rm -f "$RAW_KS" "$P12_KS"' EXIT
+            KS_LIST="${RUNNER_TEMP}/ks-list.txt"
+            trap 'rm -f "$RAW_KS" "$P12_KS" "$KS_LIST"' EXIT
             echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RAW_KS"
+
             if keytool -list -keystore "$RAW_KS" -storepass "$BEATVAULT_KEYSTORE_PASSWORD" -alias "$BEATVAULT_KEY_ALIAS" >/dev/null 2>&1; then
-              keytool -importkeystore \
-                -srckeystore "$RAW_KS" -srcstorepass "$BEATVAULT_KEYSTORE_PASSWORD" -srcalias "$BEATVAULT_KEY_ALIAS" -srckeypass "$BEATVAULT_KEY_PASSWORD" \
-                -destkeystore "$P12_KS" -deststoretype PKCS12 -deststorepass "$BEATVAULT_KEYSTORE_PASSWORD" -destalias "$BEATVAULT_KEY_ALIAS" -destkeypass "$BEATVAULT_KEY_PASSWORD" \
-                -noprompt >/dev/null 2>&1 || cp "$RAW_KS" "$P12_KS"
+              SRC_ALIAS="$BEATVAULT_KEY_ALIAS"
             else
-              echo "Error: ANDROID_KEYSTORE_BASE64 could not be verified with keytool for alias $BEATVAULT_KEY_ALIAS!"
-              exit 1
+              if ! keytool -list -v -keystore "$RAW_KS" -storepass "$BEATVAULT_KEYSTORE_PASSWORD" > "$KS_LIST" 2>&1; then
+                echo "Error: Could not open decoded keystore (size $(wc -c < "$RAW_KS") bytes). Check ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD."
+                exit 1
+              fi
+              SRC_ALIAS="$(python3 -c '
+import sys
+lines = open(sys.argv[1], encoding="utf-8", errors="ignore").read().splitlines()
+alias = ""
+for i, line in enumerate(lines):
+    if line.strip().startswith("Entry type:") and "PrivateKeyEntry" in line:
+        for j in range(i - 1, max(-1, i - 6), -1):
+            if lines[j].strip().startswith("Alias name:"):
+                alias = lines[j].split(":", 1)[1].strip()
+                break
+        if alias:
+            break
+print(alias)
+' "$KS_LIST")"
+              if [ -z "$SRC_ALIAS" ]; then
+                echo "Error: Keystore opened cleanly, but no PrivateKeyEntry alias was found."
+                exit 1
+              fi
             fi
+
+            keytool -importkeystore \
+              -srckeystore "$RAW_KS" -srcstorepass "$BEATVAULT_KEYSTORE_PASSWORD" -srcalias "$SRC_ALIAS" -srckeypass "$BEATVAULT_KEY_PASSWORD" \
+              -destkeystore "$P12_KS" -deststoretype PKCS12 -deststorepass "$BEATVAULT_KEYSTORE_PASSWORD" -destalias "$BEATVAULT_KEY_ALIAS" -destkeypass "$BEATVAULT_KEY_PASSWORD" \
+              -noprompt >/dev/null
+
+            keytool -list -keystore "$P12_KS" -storepass "$BEATVAULT_KEYSTORE_PASSWORD" -alias "$BEATVAULT_KEY_ALIAS" >/dev/null
+
             export BEATVAULT_KEYSTORE_PATH="$P12_KS"
             export BEATVAULT_KEYSTORE_TYPE="PKCS12"
             echo "Building signed Release APK..."
