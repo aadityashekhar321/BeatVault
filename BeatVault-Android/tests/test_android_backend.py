@@ -533,6 +533,30 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             self.assertEqual(res2["apk_download_url"], "")
             self.assertEqual(res2["download_url"], "https://example.com/BeatVault_Setup.exe")
 
+        mixed_releases = [
+            {
+                "tag_name": "v1.9.0",
+                "name": "BeatVault v1.9.0 Windows",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.9.0",
+                "assets": [
+                    {
+                        "name": "BeatVault-Setup.exe",
+                        "size": 75000000,
+                        "browser_download_url": "https://example.com/BeatVault-Setup.exe",
+                        "download_count": 5,
+                    }
+                ],
+            },
+            payload_with_apk,
+        ]
+        with patch("updater.requests.get", return_value=FakeResp(200, mixed_releases)):
+            res3 = UpdateChecker(current_version="1.7.0").check_for_updates()
+            self.assertTrue(res3["success"])
+            self.assertTrue(res3["update_available"])
+            self.assertEqual(res3["release_tag"], "android-v1.8.0")
+            self.assertEqual(res3["latest_version"], "1.8.0")
+            self.assertEqual(res3["apk_download_url"], "https://example.com/BeatVault-Android-v1.8.0.apk")
+
     def test_cancel_invokes_ffmpeg_canceller_and_mediastore_delete_sync(self):
         cancel_calls = []
         ms_delete_calls = []

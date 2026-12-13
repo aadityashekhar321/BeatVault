@@ -19,6 +19,7 @@ GITHUB_OWNER = "aadityashekhar321"
 GITHUB_REPO = "BeatVault"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}"
 GITHUB_RELEASES_URL = f"{GITHUB_REPO_URL}/releases"
+GITHUB_API_RELEASES = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases"
 GITHUB_API_LATEST_RELEASE = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 RELEASE_NOTES_URL = f"{GITHUB_RELEASES_URL}/latest"
 

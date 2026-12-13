@@ -8,12 +8,11 @@ on:
       - 'BeatVault-Android/**'
       - '.github/workflows/build-android-apk.yml'
     tags:
-      - 'v*'
       - 'android-v*'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Target GitHub Release Tag (defaults to v<versionName>, e.g. v1.7.0)'
+        description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.0)'
         required: false
         default: ''
 
@@ -107,7 +106,7 @@ jobs:
           elif [[ -n "${INPUT_RELEASE_TAG}" ]]; then
             TARGET_TAG="${INPUT_RELEASE_TAG}"
           else
-            TARGET_TAG="v${APP_VER}"
+            TARGET_TAG="android-v${APP_VER}"
           fi
           echo "Publishing ${APK_OUT} to GitHub Release: ${TARGET_TAG}"
           for attempt in 1 2 3; do
@@ -116,7 +115,7 @@ jobs:
                 exit 0
               fi
             else
-              if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault ${TARGET_TAG}" --generate-notes; then
+              if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault Android ${TARGET_TAG}" --latest=false --generate-notes; then
                 exit 0
               fi
             fi

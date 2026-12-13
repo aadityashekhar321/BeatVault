@@ -113,6 +113,46 @@ class TestUpdateChecker(unittest.TestCase):
         self.assertEqual(res["error"], "unexpected_error")
         self.assertIn("unexpected error checking updates", res["status_message"].lower())
 
+    @patch("requests.get")
+    def test_desktop_skips_android_only_releases_in_release_list(self, mock_get):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = [
+            {
+                "tag_name": "android-v1.9.0",
+                "name": "BeatVault Android android-v1.9.0",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.9.0",
+                "assets": [
+                    {
+                        "name": "BeatVault-v1.9.0-android-debug.apk",
+                        "browser_download_url": "https://github.com/releases/download/android-v1.9.0/app.apk",
+                        "size": 30000000,
+                    }
+                ],
+            },
+            {
+                "tag_name": "v1.8.0",
+                "name": "BeatVault v1.8.0",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.0",
+                "assets": [
+                    {
+                        "name": "BeatVault-Setup.exe",
+                        "browser_download_url": "https://github.com/releases/download/v1.8.0/BeatVault-Setup.exe",
+                        "size": 75000000,
+                    }
+                ],
+            },
+        ]
+        mock_get.return_value = mock_resp
+
+        checker = UpdateChecker(current_version="1.7.0")
+        res = checker.check_for_updates()
+        self.assertTrue(res["success"])
+        self.assertTrue(res["update_available"])
+        self.assertEqual(res["release_tag"], "v1.8.0")
+        self.assertEqual(res["latest_version"], "1.8.0")
+        self.assertTrue(res["download_url"].endswith("BeatVault-Setup.exe"))
+
 
 @unittest.skipUnless(HAS_UPDATER, "updater module not available")
 class TestVersionInfo(unittest.TestCase):

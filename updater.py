@@ -20,6 +20,7 @@ from version import (
     __version__,
     APP_NAME,
     GITHUB_API_LATEST_RELEASE,
+    GITHUB_API_RELEASES,
     GITHUB_RELEASES_URL,
     GITHUB_REPO_URL,
     get_version_info
@@ -117,10 +118,31 @@ class UpdateChecker:
         }
 
         try:
-            resp = requests.get(GITHUB_API_LATEST_RELEASE, headers=headers, timeout=timeout)
+            resp = requests.get(f"{GITHUB_API_RELEASES}?per_page=20", headers=headers, timeout=timeout)
 
             if resp.status_code == 200:
-                data = resp.json()
+                raw_data = resp.json()
+                data = None
+                if isinstance(raw_data, dict):
+                    data = raw_data
+                elif isinstance(raw_data, list):
+                    for rel in raw_data:
+                        if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
+                            continue
+                        rel_tag = str(rel.get("tag_name") or "").strip().lower()
+                        if not rel_tag.startswith("android-"):
+                            data = rel
+                            break
+                if not isinstance(data, dict):
+                    result.update({
+                        "success": True,
+                        "update_available": False,
+                        "status_message": "No public Windows releases found on GitHub repository.",
+                        "html_url": GITHUB_RELEASES_URL,
+                    })
+                    logger.info("No matching desktop release found in GitHub Releases API response.")
+                    return result
+
                 tag_name = data.get("tag_name", "").strip()
                 release_name = data.get("name", "") or tag_name
                 html_url = data.get("html_url", GITHUB_RELEASES_URL)

@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/badge/Release-v1.7.0--stable-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-184%2F184%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-185%2F185%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -50,7 +50,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Releases & Actions:** Ready APK builds (`BeatVault-v1.7.0-android-debug.apk`) are uploaded automatically to [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases/latest) alongside **Actions** artifacts whenever `BeatVault-Android/` updates or a `v*` / `android-v*` tag is pushed.
+- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.0-android-debug.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.0`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately).
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
@@ -107,10 +107,10 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_duplicate_detector.py` | 30 | Multi-format scanning, ID3 inspection, fuzzy matching |
 | `test_lyrics_service.py` | 21 | LRCLIB client, `.lrc` generation, ID3 `USLT` embedding |
 | `test_platform_service.py` | 33 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers |
-| `test_updater.py` | 8 | Semver comparison & GitHub releases check |
+| `test_updater.py` | 9 | Semver comparison & platform-separated GitHub releases check |
 | `test_gui_integration.py` | 47 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
 | `test_android_backend.py` | 8 | Android Chaquopy API, SAF folder picker, FFmpegKit, Updater & HTTP 206 checks |
-| **Total** | **184** | **100% Passing** |
+| **Total** | **185** | **100% Passing** |
 
 ---
 
