@@ -554,7 +554,8 @@ class TestSpotifyOver100Pagination(unittest.TestCase):
                 return resp
             raise AssertionError(f"Unexpected URL {url}")
 
-        with patch.object(self.spotify.session, "get", side_effect=fake_get):
+        with patch.object(self.spotify.session, "get", side_effect=fake_get), \
+             patch.object(self.spotify.session, "post", return_value=MagicMock(status_code=404)):
             res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/43jxtwPh1S722jast7zfne")
 
         self.assertEqual(api_calls, [100, 200])
@@ -587,7 +588,8 @@ class TestSpotifyOver100Pagination(unittest.TestCase):
                 return resp
             raise AssertionError(f"Unexpected URL {url}")
 
-        with patch.object(self.spotify.session, "get", side_effect=fake_get):
+        with patch.object(self.spotify.session, "get", side_effect=fake_get), \
+             patch.object(self.spotify.session, "post", return_value=MagicMock(status_code=404)):
             res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/album/7abc123")
 
         self.assertEqual(res["total_tracks"], 135)
@@ -609,11 +611,88 @@ class TestSpotifyOver100Pagination(unittest.TestCase):
                 return MagicMock(status_code=200, text=ed_html)
             return MagicMock(status_code=404, text="{}")
 
-        with patch.object(self.spotify.session, "get", side_effect=fake_restricted):
+        with patch.object(self.spotify.session, "get", side_effect=fake_restricted), \
+             patch.object(self.spotify.session, "post", return_value=MagicMock(status_code=404)):
             res_ed = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/37i9dQZF1DX4o1oenSJRJd")
         self.assertEqual(res_ed["total_tracks"], 100)
         self.assertTrue(res_ed.get("is_truncated"))
         self.assertIn("100 tracks", res_ed.get("truncation_note", ""))
+
+    def test_pathfinder_playlist_382_and_hash_refresh_and_album(self):
+        embed_html = self._make_embed_html("playlist", 100, "Liked ones 382")
+        fresh_hash = "b" * 64
+        new_album_hash = "c" * 64
+        bundle_js = f'"fetchPlaylist","query","{fresh_hash}" "queryAlbumTracks","query","{new_album_hash}"'
+        page_html = '<script src="https://open.spotifycdn.com/cdn/build/web-player/web-player.1234abcd.js"></script>'
+
+        def fake_get(url, **kwargs):
+            if "open.spotify.com/embed/playlist/" in url:
+                return MagicMock(status_code=200, text=embed_html)
+            if "open.spotify.com/embed/album/" in url:
+                return MagicMock(status_code=200, text=self._make_embed_html("album", 100, "Large Album 140"))
+            if "open.spotify.com/playlist/" in url:
+                return MagicMock(status_code=200, text=page_html)
+            if "open.spotifycdn.com/cdn/build/web-player/" in url:
+                return MagicMock(status_code=200, text=bundle_js)
+            raise AssertionError(f"v1 GET should not run when Pathfinder succeeds: {url}")
+
+        pf_offsets = []
+
+        def fake_post(url, headers=None, json=None, **kwargs):
+            op = (json or {}).get("operationName")
+            q_hash = ((json or {}).get("extensions") or {}).get("persistedQuery", {}).get("sha256Hash")
+            vars_dict = (json or {}).get("variables") or {}
+            off = int(vars_dict.get("offset", 0))
+            if op == "fetchPlaylist":
+                if q_hash != fresh_hash:
+                    return MagicMock(status_code=200, json=lambda: {"errors": [{"message": "PersistedQueryNotFound"}]})
+                pf_offsets.append(off)
+                end = min(off + 100, 382)
+                items = [
+                    {
+                        "itemV2": {
+                            "data": {
+                                "__typename": "Track",
+                                "name": f"Song {i}",
+                                "uri": f"spotify:track:t{i}",
+                                "trackDuration": {"totalMilliseconds": 180000},
+                                "artists": {"items": [{"profile": {"name": f"Artist {i}"}}]},
+                                "albumOfTrack": {"name": f"Album {i}", "coverArt": {"sources": [{"url": f"https://i.scdn.co/{i}.jpg"}]}},
+                            }
+                        }
+                    }
+                    for i in range(off + 1, end + 1)
+                ]
+                return MagicMock(status_code=200, json=lambda: {"data": {"playlistV2": {"content": {"totalCount": 382, "items": items}}}})
+            if op == "queryAlbumTracks":
+                items = [
+                    {
+                        "track": {
+                            "name": f"Song {i}",
+                            "uri": f"spotify:track:t{i}",
+                            "duration": {"totalMilliseconds": 160000},
+                            "artists": {"items": [{"profile": {"name": "Composer"}}]},
+                        }
+                    }
+                    for i in range(101, 141)
+                ]
+                return MagicMock(status_code=200, json=lambda: {"data": {"albumUnion": {"tracksV2": {"totalCount": 140, "items": items}}}})
+            raise AssertionError(f"Unexpected POST: {op}")
+
+        with patch.object(self.spotify.session, "get", side_effect=fake_get), \
+             patch.object(self.spotify.session, "post", side_effect=fake_post):
+            res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/0SUSZVMfI4APPr2nA10zBt")
+            alb_res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/album/7largealbum")
+
+        self.assertEqual(pf_offsets, [100, 200, 300])
+        self.assertEqual(res["total_tracks"], 382)
+        self.assertEqual(len(res["tracks"]), 382)
+        self.assertFalse(res.get("is_truncated", False))
+        self.assertEqual(res["tracks"][381]["title"], "Song 382")
+        self.assertEqual(res["tracks"][381]["album"], "Album 382")
+
+        self.assertEqual(alb_res["total_tracks"], 140)
+        self.assertEqual(alb_res["tracks"][139]["title"], "Song 140")
 
 
 if __name__ == "__main__":

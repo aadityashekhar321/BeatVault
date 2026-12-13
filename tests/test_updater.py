@@ -145,7 +145,7 @@ class TestUpdateChecker(unittest.TestCase):
         ]
         mock_get.return_value = mock_resp
 
-        checker = UpdateChecker(current_version="1.7.1")
+        checker = UpdateChecker(current_version="1.7.2")
         res = checker.check_for_updates()
         self.assertTrue(res["success"])
         self.assertTrue(res["update_available"])
@@ -160,8 +160,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.1")
-        self.assertEqual(info["version"], "1.7.1")
+        self.assertEqual(__version__, "1.7.2")
+        self.assertEqual(info["version"], "1.7.2")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 

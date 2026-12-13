@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.5")
+        self.assertEqual(initial["app_version"], "1.7.6")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.5")
+                self.assertEqual(health["version"], "1.7.6")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1061,12 +1061,48 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 return resp
             raise AssertionError(f"Unexpected URL: {url}")
 
-        with patch.object(sp.session, "get", side_effect=fake_get):
+        with patch.object(sp.session, "get", side_effect=fake_get), \
+             patch.object(sp.session, "post", return_value=MagicMock(status_code=404)):
             res = sp.fetch_playlist_metadata("https://open.spotify.com/playlist/bigandroid230")
         self.assertEqual(res["total_tracks"], 230)
         self.assertEqual(len(res["tracks"]), 230)
         self.assertEqual(res["tracks"][229]["title"], "Track 230")
         self.assertEqual(res["tracks"][229]["index"], 230)
+
+        # Pathfinder GraphQL primary pagination across 382 tracks without hitting /v1/
+        sp_pf = SpotifyService()
+        pf_offsets = []
+
+        def fake_pf_post(url, headers=None, json=None, **kwargs):
+            off = int(((json or {}).get("variables") or {}).get("offset", 0))
+            pf_offsets.append(off)
+            end = min(off + 100, 382)
+            items = [
+                {
+                    "itemV2": {
+                        "data": {
+                            "__typename": "Track",
+                            "name": f"Track {i}",
+                            "uri": f"spotify:track:m{i}",
+                            "trackDuration": {"totalMilliseconds": 180000},
+                            "artists": {"items": [{"profile": {"name": f"Art {i}"}}]},
+                            "albumOfTrack": {"name": f"Alb {i}", "coverArt": {"sources": []}},
+                        }
+                    }
+                }
+                for i in range(off + 1, end + 1)
+            ]
+            return MagicMock(status_code=200, json=lambda: {"data": {"playlistV2": {"content": {"totalCount": 382, "items": items}}}})
+
+        with patch.object(sp_pf.session, "get", return_value=MagicMock(status_code=200, text=embed_html)) as mock_get, \
+             patch.object(sp_pf.session, "post", side_effect=fake_pf_post):
+            res_pf = sp_pf.fetch_playlist_metadata("https://open.spotify.com/playlist/0SUSZVMfI4APPr2nA10zBt")
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(pf_offsets, [100, 200, 300])
+        self.assertEqual(res_pf["total_tracks"], 382)
+        self.assertEqual(len(res_pf["tracks"]), 382)
+        self.assertEqual(res_pf["tracks"][381]["title"], "Track 382")
+        self.assertEqual(res_pf["tracks"][381]["album"], "Alb 382")
 
         # Truncated results must not be poisoned into _playlist_cache
         api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)

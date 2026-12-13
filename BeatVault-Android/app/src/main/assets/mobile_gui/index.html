@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.5</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.6</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1411,7 +1411,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.5 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.6 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -1638,7 +1638,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.5</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.6</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -3570,8 +3570,8 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.5');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.5');
+          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.6');
+          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.6');
           var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
@@ -3648,7 +3648,7 @@
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.5') + ').';
+                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.6') + ').';
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';

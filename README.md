@@ -7,10 +7,10 @@
 **Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
 
 [![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
-[![Windows Release](https://img.shields.io/badge/Windows-v1.7.1-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.1)
-[![Android Release](https://img.shields.io/badge/Android-v1.7.5-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.5)
+[![Windows Release](https://img.shields.io/badge/Windows-v1.7.2-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.2)
+[![Android Release](https://img.shields.io/badge/Android-v1.7.6-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.6)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-194%2F194%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-195%2F195%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -59,7 +59,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.5-android.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.5`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.1`).
+- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.6-android.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.6`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.2`).
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
@@ -92,7 +92,7 @@ BeatVault/
 ├── lyrics_service.py               # LRCLIB synced lyrics (.lrc & ID3 USLT)
 ├── tray_and_media_service.py       # Windows system tray & global media keys
 ├── updater.py                      # GitHub release check & asset downloader
-├── version.py                      # Central release metadata (v1.7.1)
+├── version.py                      # Central release metadata (v1.7.2)
 ├── gui/index.html                  # Desktop Obsidian Sonic GUI
 ├── BeatVault-Android/              # Standalone native Android (.apk) project
 ├── .github/workflows/              # CI release (.exe) & Android APK build workflows
@@ -115,11 +115,11 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_downloader.py` | 16 | Parallel queue, pause/resume, cancel cleanup, duration matching |
 | `test_duplicate_detector.py` | 30 | Multi-format scanning, ID3 inspection, fuzzy matching |
 | `test_lyrics_service.py` | 21 | LRCLIB client, `.lrc` generation, ID3 `USLT` embedding |
-| `test_platform_service.py` | 37 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
+| `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
 | `test_updater.py` | 9 | Semver comparison & platform-separated GitHub releases check |
 | `test_gui_integration.py` | 47 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
 | `test_android_backend.py` | 13 | Android Chaquopy API, >100 pagination, SAF picker, FFmpegKit & HTTP 206 checks |
-| **Total** | **194** | **100% Passing** |
+| **Total** | **195** | **100% Passing** |
 
 ---
 

@@ -27,9 +27,18 @@ class _SafeTlsAdapter(HTTPAdapter):
 
 
 class SpotifyService:
+    _PATHFINDER_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
+    _DEFAULT_PF_HASHES = {
+        "fetchPlaylist": "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e",
+        "fetchPlaylistLegacy": "7982b11e21535cd2594badc40030b745671b61a1fa66766e569d45e6364f3422",
+        "queryAlbumTracks": "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f",
+    }
+
     def __init__(self, client_id: Optional[str] = None, client_secret: Optional[str] = None):
         self.client_id = client_id or os.environ.get("SPOTIFY_CLIENT_ID")
         self.client_secret = client_secret or os.environ.get("SPOTIFY_CLIENT_SECRET")
+        self._pf_hashes: Dict[str, str] = dict(self._DEFAULT_PF_HASHES)
+        self._pf_hashes_refreshed = False
         self.session = requests.Session()
         adapter = _SafeTlsAdapter(pool_connections=8, pool_maxsize=8)
         self.session.mount("https://", adapter)
@@ -164,6 +173,230 @@ class SpotifyService:
             "duplicate_info": None,
         }
 
+    def _refresh_pathfinder_hashes(self, page_url: str) -> bool:
+        """Refreshes persisted GraphQL hashes from Spotify's public web-player bundle if needed."""
+        if self._pf_hashes_refreshed:
+            return False
+        self._pf_hashes_refreshed = True
+        try:
+            r_page = self.session.get(page_url, timeout=(5, 10))
+            if r_page.status_code != 200 or not r_page.text:
+                return False
+            js_urls = re.findall(
+                r"https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[a-f0-9]+\.js",
+                r_page.text,
+            )
+            if not js_urls:
+                return False
+            r_js = self.session.get(js_urls[0], timeout=(6, 15))
+            if r_js.status_code != 200 or not r_js.text:
+                return False
+            updated = False
+            for op in ("fetchPlaylist", "queryAlbumTracks"):
+                matches = re.findall(rf'"{op}","query","([a-f0-9]{{64}})"', r_js.text)
+                if matches:
+                    self._pf_hashes[op] = matches[0]
+                    updated = True
+            return updated
+        except Exception as e:
+            logger.debug(f"Could not refresh Spotify query hashes: {e}")
+            return False
+
+    def _post_pathfinder_page(
+        self,
+        op_name: str,
+        variables: Dict[str, Any],
+        token: str,
+        page_url: str,
+    ) -> Optional[Dict[str, Any]]:
+        hash_candidates = [self._pf_hashes.get(op_name, "")]
+        if op_name == "fetchPlaylist":
+            hash_candidates.append(self._DEFAULT_PF_HASHES["fetchPlaylistLegacy"])
+
+        tried = set()
+        for attempt in range(2):
+            for q_hash in [h for h in hash_candidates if h and h not in tried]:
+                tried.add(q_hash)
+                payload = {
+                    "variables": variables,
+                    "operationName": op_name,
+                    "extensions": {"persistedQuery": {"version": 1, "sha256Hash": q_hash}},
+                }
+                try:
+                    resp = self.session.post(
+                        self._PATHFINDER_URL,
+                        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                        json=payload,
+                        timeout=(6, 12),
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if isinstance(data, dict) and not data.get("errors"):
+                            return data
+                        errs = json.dumps(data.get("errors", ""))
+                        if "PersistedQueryNotFound" in errs and not self._pf_hashes_refreshed:
+                            if self._refresh_pathfinder_hashes(page_url):
+                                hash_candidates.insert(0, self._pf_hashes.get(op_name, ""))
+                                break
+                except Exception as e:
+                    logger.debug(f"Pathfinder {op_name} offset={variables.get('offset')} failed: {e}")
+            if attempt == 0 and not self._pf_hashes_refreshed:
+                break
+        return None
+
+    def _parse_pathfinder_items(
+        self,
+        res_type: str,
+        raw_items: List[Dict[str, Any]],
+        default_cover: str,
+        collection_title: str,
+        start_index: int = 1,
+    ) -> List[Dict[str, Any]]:
+        parsed: List[Dict[str, Any]] = []
+        for idx, item in enumerate(raw_items):
+            if not isinstance(item, dict):
+                continue
+            if res_type == "playlist":
+                track_obj = (item.get("itemV2") or {}).get("data")
+            else:
+                track_obj = item.get("track") or item
+            if not isinstance(track_obj, dict):
+                continue
+            t_name = track_obj.get("name")
+            if not t_name:
+                continue
+
+            artist_items = (track_obj.get("artists") or {}).get("items") or []
+            artist_names = [
+                (a.get("profile") or {}).get("name") or a.get("name") or ""
+                for a in artist_items
+                if isinstance(a, dict)
+            ]
+            t_artist = ", ".join(name for name in artist_names if name)
+
+            dur_obj = track_obj.get("trackDuration") or track_obj.get("duration") or {}
+            dur_ms = int(dur_obj.get("totalMilliseconds") or 0) if isinstance(dur_obj, dict) else 0
+            uri = track_obj.get("uri") or ""
+
+            if res_type == "playlist":
+                alb_obj = track_obj.get("albumOfTrack") if isinstance(track_obj.get("albumOfTrack"), dict) else {}
+                t_album = alb_obj.get("name") or collection_title
+                sources = (alb_obj.get("coverArt") or {}).get("sources") or []
+                t_cover = self._pick_image_url(sources, default_cover)
+            else:
+                t_album = collection_title
+                t_cover = default_cover
+
+            parsed.append(
+                self._build_track_dict(
+                    index_1based=start_index + idx,
+                    track_id=uri,
+                    uri=uri,
+                    title=t_name,
+                    artist=t_artist,
+                    album=t_album,
+                    duration_ms=dur_ms,
+                    cover_url=t_cover,
+                    audio_preview=None,
+                )
+            )
+        return parsed
+
+    def _fetch_remaining_pathfinder_tracks(
+        self,
+        res_type: str,
+        res_id: str,
+        embed_tracks: List[Dict[str, Any]],
+        embed_token: Optional[str],
+        default_cover: str,
+        collection_title: str,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str], bool]:
+        """
+        Paginates beyond 100 tracks via Spotify's web Pathfinder GraphQL query.
+        Returns (extra_tracks, partial_note_or_none, succeeded_flag).
+        """
+        if not embed_token:
+            return ([], None, False)
+
+        op_name = "fetchPlaylist" if res_type == "playlist" else "queryAlbumTracks"
+        page_url = f"https://open.spotify.com/{res_type}/{res_id}"
+        base_vars: Dict[str, Any] = {"uri": f"spotify:{res_type}:{res_id}", "limit": 100}
+        if res_type == "playlist":
+            base_vars["enableWatchFeedEntrypoint"] = False
+
+        def _extract_content(payload: Optional[Dict[str, Any]]) -> Tuple[Optional[int], List[Dict[str, Any]]]:
+            if not isinstance(payload, dict):
+                return (None, [])
+            data = payload.get("data") or {}
+            if res_type == "playlist":
+                content = (data.get("playlistV2") or {}).get("content") or {}
+            else:
+                content = (data.get("albumUnion") or {}).get("tracksV2") or {}
+            return (content.get("totalCount"), content.get("items") or [])
+
+        first_payload = self._post_pathfinder_page(
+            op_name, dict(base_vars, offset=100), embed_token, page_url
+        )
+        total_count, first_items = _extract_content(first_payload)
+        if first_payload is None:
+            return ([], None, False)
+        if (isinstance(total_count, int) and total_count <= 100) and not first_items:
+            return ([], None, True)
+
+        all_extra_raw: List[Dict[str, Any]] = list(first_items)
+        partial_note: Optional[str] = None
+        offset = 100 + len(first_items)
+        while first_items and (not isinstance(total_count, int) or offset < total_count):
+            time.sleep(0.08)
+            next_payload = self._post_pathfinder_page(
+                op_name, dict(base_vars, offset=offset), embed_token, page_url
+            )
+            page_total, page_items = _extract_content(next_payload)
+            if isinstance(page_total, int) and not isinstance(total_count, int):
+                total_count = page_total
+            if next_payload is None:
+                loaded_est = len(embed_tracks) + len(all_extra_raw)
+                if isinstance(total_count, int):
+                    partial_note = f"Loaded {loaded_est} of {total_count} tracks (remaining page request failed)."
+                else:
+                    partial_note = f"Loaded {loaded_est} tracks (remaining page request failed)."
+                break
+            if not page_items:
+                break
+            all_extra_raw.extend(page_items)
+            offset += len(page_items)
+
+        parsed_extra = self._parse_pathfinder_items(
+            res_type,
+            all_extra_raw,
+            default_cover,
+            collection_title,
+            start_index=len(embed_tracks) + 1,
+        )
+        deduped = self._dedup_extra_tracks(embed_tracks, parsed_extra)
+        return (deduped, partial_note, True)
+
+    @staticmethod
+    def _dedup_extra_tracks(
+        base_tracks: List[Dict[str, Any]],
+        extra_tracks: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        seen_keys = set()
+        for t in base_tracks:
+            k = t.get("uri") or f"{t.get('title', '').lower()}|{t.get('artist', '').lower()}"
+            if k:
+                seen_keys.add(k)
+
+        deduped: List[Dict[str, Any]] = []
+        for t in extra_tracks:
+            k = t.get("uri") or f"{t.get('title', '').lower()}|{t.get('artist', '').lower()}"
+            if k and k in seen_keys:
+                continue
+            if k:
+                seen_keys.add(k)
+            deduped.append(t)
+        return deduped
+
     def _parse_v1_items(
         self,
         res_type: str,
@@ -176,7 +409,7 @@ class SpotifyService:
         for idx, item in enumerate(items):
             if not isinstance(item, dict):
                 continue
-            track_obj = item.get("track") if res_type == "playlist" else item
+            track_obj = item.get("track") or item.get("item") if res_type == "playlist" else item
             if not isinstance(track_obj, dict):
                 continue
             if item.get("is_local") and not track_obj.get("name"):
@@ -270,9 +503,7 @@ class SpotifyService:
         collection_title: str,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         """
-        Fetches tracks beyond the 100-item embed cap via Spotify Web API pagination,
-        reusing the embed tracks for indices 1..100 to minimize API quota usage.
-        Returns (extra_tracks, truncation_note_or_none).
+        Secondary fallback paginating via Spotify Web API v1 endpoints when Pathfinder is unavailable.
         """
         token = embed_token or self._get_client_credentials_token()
         if not token:
@@ -360,21 +591,7 @@ class SpotifyService:
             collection_title,
             start_index=len(embed_tracks) + 1,
         )
-
-        seen_keys = set()
-        for t in embed_tracks:
-            k = t.get("uri") or f"{t.get('title', '').lower()}|{t.get('artist', '').lower()}"
-            if k:
-                seen_keys.add(k)
-
-        deduped_extra: List[Dict[str, Any]] = []
-        for t in parsed_extra:
-            k = t.get("uri") or f"{t.get('title', '').lower()}|{t.get('artist', '').lower()}"
-            if k and k in seen_keys:
-                continue
-            if k:
-                seen_keys.add(k)
-            deduped_extra.append(t)
+        deduped_extra = self._dedup_extra_tracks(embed_tracks, parsed_extra)
 
         if partial_note and total:
             loaded_est = len(embed_tracks) + len(deduped_extra)
@@ -488,7 +705,7 @@ class SpotifyService:
         is_truncated = False
 
         if res_type in ("playlist", "album") and len(raw_tracks) >= 100:
-            extra_tracks, truncation_note = self._fetch_remaining_v1_tracks(
+            extra_tracks, truncation_note, pf_ok = self._fetch_remaining_pathfinder_tracks(
                 res_type=res_type,
                 res_id=res_id,
                 embed_tracks=tracks,
@@ -496,6 +713,16 @@ class SpotifyService:
                 default_cover=cover_url,
                 collection_title=title.strip(),
             )
+            if not pf_ok:
+                extra_tracks, truncation_note = self._fetch_remaining_v1_tracks(
+                    res_type=res_type,
+                    res_id=res_id,
+                    embed_tracks=tracks,
+                    embed_token=embed_token,
+                    default_cover=cover_url,
+                    collection_title=title.strip(),
+                )
+
             if extra_tracks:
                 tracks.extend(extra_tracks)
                 for idx, tr in enumerate(tracks):
