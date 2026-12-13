@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.0</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.1</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1411,7 +1411,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.0 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.1 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -1628,12 +1628,12 @@
     <div style="padding:18px;">
       <div class="section-kicker" style="color:var(--accent);">New Release Available</div>
       <h1 id="updHeading" style="font-size:18px;margin-bottom:6px;">BeatVault Update Ready</h1>
-      <p id="updSubtitle" class="subtitle" style="margin-bottom:12px;">A newer Android APK is ready to download and install automatically.</p>
+      <p id="updSubtitle" class="subtitle" style="margin-bottom:12px;">A newer Android APK is available on GitHub Releases. Tap below to start downloading via your browser.</p>
 
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.0</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.1</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -1645,19 +1645,9 @@
         Includes stability improvements, bug fixes, and new features.
       </div>
 
-      <div id="updProgressWrap" class="hidden" style="margin-bottom:12px;">
-        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);" class="mono">
-          <span id="updProgressLabel">Downloading APK...</span>
-          <span id="updProgressPct">0%</span>
-        </div>
-        <div class="progress-track">
-          <div id="updProgressBar" class="progress-fill"></div>
-        </div>
-      </div>
-
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <button type="button" id="updDownloadBtn" class="btn-primary btn-block">Download &amp; Update Now</button>
-        <button type="button" id="updBrowserBtn" class="btn-ghost btn-block hidden" style="min-block-size:40px;font-size:12px;">Open Release Page in Browser</button>
+        <button type="button" id="updDownloadBtn" class="btn-primary btn-block">Download Latest APK</button>
+        <button type="button" id="updBrowserBtn" class="btn-ghost btn-block hidden" style="min-block-size:40px;font-size:12px;">View Release Notes on GitHub</button>
         <button type="button" id="updLaterBtn" class="btn-ghost btn-block" style="min-block-size:40px;">Later</button>
       </div>
     </div>
@@ -1714,8 +1704,6 @@
         queueStats: { completed: 0, skipped: 0, failed: 0, cancelled: 0, total: 0 },
         latestApkUrl: '',
         latestUpdate: null,
-        updatePollTimer: null,
-        downloadedApkPath: '',
         notifiedUpdateVer: '',
         eventSeq: 0,
         pollTimer: null,
@@ -3348,153 +3336,40 @@
             showToast((res && res.error) || 'Cache clear skipped', true);
           }
         });
-        function stopUpdatePoll() {
-          if (App.updatePollTimer) {
-            clearInterval(App.updatePollTimer);
-            App.updatePollTimer = null;
+        function launchTrustedExternalUrl(rawUrl) {
+          var target = String(rawUrl || '').trim();
+          if (!/^https:\/\/(github\.com|objects\.githubusercontent\.com)\//i.test(target)) {
+            showToast('Invalid release download URL', true);
+            return false;
           }
+          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.openExternalUrl === 'function') {
+            return Boolean(window.BeatVaultAndroid.openExternalUrl(target));
+          }
+          window.open(target, '_blank', 'noopener');
+          return true;
         }
 
-        function updateDownloadProgressUI(dl) {
-          if (!dl) return;
-          var btn = el('updDownloadBtn');
-          var wrap = el('updProgressWrap');
-          var lbl = el('updProgressLabel');
-          var pctEl = el('updProgressPct');
-          var bar = el('updProgressBar');
-          wrap.classList.remove('hidden');
-
-          if (dl.status === 'ready' && dl.file_path) {
-            stopUpdatePoll();
-            App.downloadedApkPath = dl.file_path;
-            bar.style.width = '100%';
-            pctEl.textContent = '100%';
-            lbl.textContent = dl.cached ? 'APK ready — Opening Android installer...' : 'Download complete — Opening Android installer...';
-            btn.disabled = false;
-            btn.textContent = 'Install BeatVault v' + (dl.version || (App.latestUpdate && App.latestUpdate.latest_version) || '') + ' Now';
-            return;
-          }
-          if (dl.status === 'error') {
-            stopUpdatePoll();
-            btn.disabled = false;
-            btn.textContent = 'Retry Download';
-            lbl.textContent = dl.error || 'APK download failed';
-            pctEl.textContent = 'Error';
-            el('updBrowserBtn').classList.remove('hidden');
-            return;
-          }
-          if (dl.status === 'cancelled') {
-            stopUpdatePoll();
-            btn.disabled = false;
-            btn.textContent = 'Download & Update Now';
-            lbl.textContent = 'Download cancelled';
-            pctEl.textContent = '0%';
-            bar.style.width = '0%';
-            return;
-          }
-          var mbDone = ((dl.downloaded_bytes || 0) / 1048576).toFixed(1);
-          var totalB = dl.total_bytes || 0;
-          var pct = Math.max(0, Math.min(100, Number(dl.percent || 0)));
-          bar.style.width = pct + '%';
-          pctEl.textContent = totalB > 0 ? Math.round(pct) + '%' : mbDone + ' MB';
-          lbl.textContent = totalB > 0
-            ? ('Downloading APK (' + mbDone + ' / ' + (totalB / 1048576).toFixed(1) + ' MB)...')
-            : ('Downloading APK (' + mbDone + ' MB)...');
-          btn.disabled = true;
-          btn.textContent = 'Downloading...';
-        }
-
-        function pollUpdateDownload() {
-          stopUpdatePoll();
-          App.updatePollTimer = setInterval(async function () {
-            try {
-              var st = await apiGet('/api/get_update_download_status');
-              var dl = st && st.download;
-              if (!dl) return;
-              updateDownloadProgressUI(dl);
-              if (dl.status === 'ready' && dl.file_path) {
-                stopUpdatePoll();
-                if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.installDownloadedApk === 'function') {
-                  var launched = window.BeatVaultAndroid.installDownloadedApk(dl.file_path);
-                  if (!launched) el('updBrowserBtn').classList.remove('hidden');
-                } else {
-                  el('updBrowserBtn').classList.remove('hidden');
-                }
-              }
-            } catch (_) {}
-          }, 350);
-        }
-
-        async function startInAppApkUpdate() {
+        function startBrowserApkUpdate() {
           var info = App.latestUpdate;
-          if (!info) return;
-          var ver = info.latest_version || '';
-          if (App.downloadedApkPath && window.BeatVaultAndroid && typeof window.BeatVaultAndroid.installDownloadedApk === 'function') {
-            if (window.BeatVaultAndroid.installDownloadedApk(App.downloadedApkPath)) {
-              return;
-            }
-          }
-          var apkUrl = info.apk_download_url || '';
+          var apkUrl = (info && (info.apk_download_url || info.download_url || info.html_url)) || App.latestApkUrl;
           if (!apkUrl) {
-            var extUrl = info.download_url || info.html_url || '';
-            if (extUrl && window.BeatVaultAndroid && typeof window.BeatVaultAndroid.openExternalUrl === 'function') {
-              window.BeatVaultAndroid.openExternalUrl(extUrl);
-            } else if (extUrl) {
-              window.open(extUrl, '_blank', 'noopener');
-            }
+            showToast('APK release link unavailable right now.', true);
             return;
           }
-
-          var btn = el('updDownloadBtn');
-          btn.disabled = true;
-          btn.textContent = 'Starting download...';
-          el('updProgressWrap').classList.remove('hidden');
-          el('updProgressLabel').textContent = 'Connecting to GitHub release...';
-          el('updProgressPct').textContent = '0%';
-          el('updProgressBar').style.width = '0%';
-
-          try {
-            var res = await apiPost('/api/download_app_update', {
-              download_url: apkUrl,
-              version: ver,
-              expected_size: info.apk_size || 0
-            });
-            var dl = res && res.download;
-            if (res && res.success && dl) {
-              updateDownloadProgressUI(dl);
-              if (dl.status === 'ready' && dl.file_path) {
-                if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.installDownloadedApk === 'function') {
-                  window.BeatVaultAndroid.installDownloadedApk(dl.file_path);
-                }
-              } else if (dl.status === 'downloading') {
-                pollUpdateDownload();
-              }
-            } else {
-              btn.disabled = false;
-              btn.textContent = 'Retry Download';
-              el('updProgressLabel').textContent = (res && res.error) || 'Could not start APK download';
-              el('updBrowserBtn').classList.remove('hidden');
-            }
-          } catch (_) {
-            btn.disabled = false;
-            btn.textContent = 'Retry Download';
-            el('updProgressLabel').textContent = 'Network error starting download';
-            el('updBrowserBtn').classList.remove('hidden');
+          if (launchTrustedExternalUrl(apkUrl)) {
+            showToast('Opening direct APK download in browser...');
           }
         }
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.0');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.0');
+          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.1');
+          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.1');
           var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
-          el('updBrowserBtn').classList.toggle('hidden', !(res.html_url || res.download_url));
-          if (!App.downloadedApkPath) {
-            el('updProgressWrap').classList.add('hidden');
-            el('updDownloadBtn').disabled = false;
-            el('updDownloadBtn').textContent = 'Download & Update Now';
-          }
+          el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
+          var dlLabel = res.latest_version ? ('Download BeatVault v' + res.latest_version + ' APK') : 'Download Latest APK';
+          el('updDownloadBtn').textContent = dlLabel;
         }
 
         async function openUpdateModal() {
@@ -3503,13 +3378,6 @@
           }
           if (!App.latestUpdate) return;
           renderUpdateDialog(App.latestUpdate);
-          try {
-            var st = await apiGet('/api/get_update_download_status');
-            if (st && st.download && st.download.status && st.download.version === App.latestUpdate.latest_version) {
-              updateDownloadProgressUI(st.download);
-              if (st.download.status === 'downloading') pollUpdateDownload();
-            }
-          } catch (_) {}
           var dlg = el('updateDialog');
           if (!dlg.open) dlg.showModal();
         }
@@ -3525,7 +3393,7 @@
             if (res && res.update_available && res.latest_version) {
               App.latestUpdate = res;
               el('updateStatusLine').textContent = 'New release available: v' + res.latest_version;
-              dlBtn.textContent = 'Download & Update to v' + res.latest_version;
+              dlBtn.textContent = 'Download v' + res.latest_version + ' APK';
               dlBtn.classList.remove('hidden');
               el('headerUpdateText').textContent = 'v' + res.latest_version;
               el('headerUpdateBtn').classList.remove('hidden');
@@ -3542,7 +3410,7 @@
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.0') + ').';
+                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.1') + ').';
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
@@ -3566,21 +3434,15 @@
         el('headerUpdateBtn').addEventListener('click', function () {
           openUpdateModal();
         });
-        el('apkDownloadBtn').addEventListener('click', async function () {
-          await openUpdateModal();
-          startInAppApkUpdate();
+        el('apkDownloadBtn').addEventListener('click', function () {
+          startBrowserApkUpdate();
         });
         el('updDownloadBtn').addEventListener('click', function () {
-          startInAppApkUpdate();
+          startBrowserApkUpdate();
         });
         el('updBrowserBtn').addEventListener('click', function () {
-          var url = (App.latestUpdate && (App.latestUpdate.apk_download_url || App.latestUpdate.html_url)) || App.latestApkUrl;
-          if (!url) return;
-          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.openExternalUrl === 'function') {
-            window.BeatVaultAndroid.openExternalUrl(url);
-          } else {
-            window.open(url, '_blank', 'noopener');
-          }
+          var url = (App.latestUpdate && (App.latestUpdate.html_url || App.latestUpdate.apk_download_url)) || App.latestApkUrl;
+          launchTrustedExternalUrl(url);
         });
         el('updLaterBtn').addEventListener('click', function () {
           if (App.latestUpdate && App.latestUpdate.latest_version) {

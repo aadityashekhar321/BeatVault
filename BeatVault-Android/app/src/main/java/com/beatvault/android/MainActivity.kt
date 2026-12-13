@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -32,14 +31,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.chaquo.python.Python
 import org.json.JSONObject
-import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -54,24 +51,11 @@ class MainActivity : AppCompatActivity() {
     private var serverPort: Int = 0
     private var pendingSharedText: String? = null
     private var pendingOpenUpdate: Boolean = false
-    private var pendingInstallApkPath: String? = null
     private var lastBackPressTimeMs: Long = 0L
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions requested gracefully */ }
-
-    private val installPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        val apkPath = pendingInstallApkPath ?: return@registerForActivityResult
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
-            pendingInstallApkPath = null
-            launchApkInstaller(apkPath)
-        } else {
-            Toast.makeText(this, "Enable 'Install unknown apps' for BeatVault to auto-install.", Toast.LENGTH_LONG).show()
-        }
-    }
 
     private val folderPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -277,8 +261,8 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            allowFileAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
         }
         webView.addJavascriptInterface(BeatVaultJsBridge(), "BeatVaultAndroid")
@@ -290,6 +274,9 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url?.toString() ?: return false
                 if (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) {
                     return false
+                }
+                if (!url.startsWith("https://")) {
+                    return true
                 }
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -385,52 +372,6 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun resolveSafeInternalApk(filePath: String): File? {
-        return try {
-            val target = File(filePath).canonicalFile
-            if (!target.isFile || !target.name.lowercase().endsWith(".apk")) return null
-            val filesRoot = filesDir.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
-            val cacheRoot = cacheDir.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
-            val tp = target.canonicalPath
-            if (tp.startsWith(filesRoot) || tp.startsWith(cacheRoot)) target else null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun launchApkInstaller(filePath: String): Boolean {
-        val apkFile = resolveSafeInternalApk(filePath) ?: run {
-            Toast.makeText(this, "Downloaded APK not found.", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            pendingInstallApkPath = apkFile.absolutePath
-            Toast.makeText(
-                this,
-                "Allow 'Install unknown apps' for BeatVault to auto-install updates.",
-                Toast.LENGTH_LONG
-            ).show()
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName")
-            )
-            installPermissionLauncher.launch(permIntent)
-            return true
-        }
-        return try {
-            val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(installIntent)
-            true
-        } catch (e: Exception) {
-            Toast.makeText(this, "Unable to launch installer: ${e.message}", Toast.LENGTH_LONG).show()
-            false
-        }
-    }
-
     override fun onDestroy() {
         PlaybackCommandBus.listener = null
         try {
@@ -478,7 +419,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openExternalUrl(url: String): Boolean {
-            if (!(url.startsWith("https://") || url.startsWith("http://"))) return false
+            if (!url.startsWith("https://")) return false
             return try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -510,9 +451,9 @@ class MainActivity : AppCompatActivity() {
                 )
                 val cleanVer = version.trim().removePrefix("android-").removePrefix("v")
                 val bodyText = if (releaseNotes.isNotBlank()) {
-                    "BeatVault Android v$cleanVer is ready — Tap to download & install."
+                    "BeatVault Android v$cleanVer is ready — Tap to download update."
                 } else {
-                    "New BeatVault Android v$cleanVer APK released. Tap to update."
+                    "New BeatVault Android v$cleanVer APK released. Tap to view & download."
                 }
                 val notif = NotificationCompat.Builder(this@MainActivity, BeatVaultApplication.CHANNEL_ID_UPDATES)
                     .setSmallIcon(R.mipmap.ic_launcher)
@@ -526,20 +467,6 @@ class MainActivity : AppCompatActivity() {
                 val nm = getSystemService(NotificationManager::class.java)
                 nm?.notify(NOTIFICATION_ID_UPDATE, notif)
             } catch (_: Exception) {
-            }
-        }
-
-        @JavascriptInterface
-        fun installDownloadedApk(filePath: String): Boolean {
-            if (filePath.isBlank()) return false
-            return try {
-                val canonical = resolveSafeInternalApk(filePath) ?: return false
-                runOnUiThread {
-                    launchApkInstaller(canonical.absolutePath)
-                }
-                true
-            } catch (_: Exception) {
-                false
             }
         }
 

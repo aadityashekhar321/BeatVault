@@ -12,13 +12,34 @@ android {
         applicationId = "com.beatvault.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 170
-        versionName = "1.7.0"
+        versionCode = 171
+        versionName = "1.7.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
+        }
+    }
+
+    val keystorePath = System.getenv("BEATVAULT_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val keystorePassword = System.getenv("BEATVAULT_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val keyAliasName = System.getenv("BEATVAULT_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val keyAliasPassword = System.getenv("BEATVAULT_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasReleaseSigning = keystorePath != null &&
+        keystorePassword != null &&
+        keyAliasName != null &&
+        keyAliasPassword != null &&
+        file(keystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasName
+                keyPassword = keyAliasPassword
+            }
         }
     }
 
@@ -29,6 +50,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"

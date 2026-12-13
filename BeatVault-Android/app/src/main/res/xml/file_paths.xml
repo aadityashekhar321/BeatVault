@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="external_music" path="Music/" />
-    <external-path name="external_files" path="." />
-    <external-files-path name="app_external" path="." />
-    <files-path name="app_internal" path="." />
-    <cache-path name="app_cache" path="." />
+    <external-files-path name="app_external_music" path="Music/" />
+    <cache-path name="share_tmp" path="share_tmp/" />
 </paths>

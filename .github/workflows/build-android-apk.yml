@@ -46,7 +46,7 @@ jobs:
           "$PY_BIN" --version
           echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
           APP_VER="$(grep -oE 'versionName\s*=\s*"[^"]+"' BeatVault-Android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
-          APP_VER="${APP_VER:-1.7.0}"
+          APP_VER="${APP_VER:-1.7.1}"
           echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
           "$PY_BIN" -m pip install --upgrade pip
           "$PY_BIN" -m pip install yt-dlp mutagen requests
@@ -70,20 +70,42 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build BeatVault Android Debug APK
+      - name: Build BeatVault Android APK
         working-directory: BeatVault-Android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BEATVAULT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BEATVAULT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          BEATVAULT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$BEATVAULT_KEYSTORE_PASSWORD" ] && [ -n "$BEATVAULT_KEY_ALIAS" ] && [ -n "$BEATVAULT_KEY_PASSWORD" ]; then
+            KS_FILE="${RUNNER_TEMP}/beatvault-release.jks"
+            trap 'rm -f "$KS_FILE"' EXIT
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
+            export BEATVAULT_KEYSTORE_PATH="$KS_FILE"
+            echo "Building signed Release APK..."
+            gradle assembleRelease --no-daemon --stacktrace
+            echo "APK_VARIANT=release" >> "$GITHUB_ENV"
+          else
+            echo "Release signing secrets not configured; building Debug APK..."
+            gradle assembleDebug --no-daemon --stacktrace
+            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
+          fi
 
       - name: Verify & rename output APK
         run: |
-          APK_SRC="$(find BeatVault-Android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ "${APK_VARIANT}" = "release" ]; then
+            APK_SRC="$(find BeatVault-Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+            APK_OUT="BeatVault-Android/dist/BeatVault-v${APP_VER}-android.apk"
+          else
+            APK_SRC="$(find BeatVault-Android/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+            APK_OUT="BeatVault-Android/dist/BeatVault-v${APP_VER}-android-debug.apk"
+          fi
           if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
-            echo "Error: Debug APK not produced!"
+            echo "Error: APK not produced!"
             exit 1
           fi
           mkdir -p BeatVault-Android/dist
-          APK_OUT="BeatVault-Android/dist/BeatVault-v${APP_VER}-android-debug.apk"
           cp "$APK_SRC" "$APK_OUT"
           echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
           ls -lh "$APK_OUT"

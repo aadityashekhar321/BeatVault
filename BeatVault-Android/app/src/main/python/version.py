@@ -5,8 +5,8 @@ Central source of truth for version tracking, metadata, and GitHub release synch
 
 from typing import Dict, Any
 
-__version__ = "1.7.0"
-BUILD_ID = "2026.11-STABLE"
+__version__ = "1.7.1"
+BUILD_ID = "2026.12-STABLE"
 
 APP_NAME = "BeatVault"
 APP_TITLE = "BeatVault - Music & Lyrics Studio"

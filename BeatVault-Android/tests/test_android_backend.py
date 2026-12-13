@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.0")
+        self.assertEqual(initial["app_version"], "1.7.1")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.0")
+                self.assertEqual(health["version"], "1.7.1")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -691,90 +691,61 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertEqual(item["album"], "Cache Test Album")
         self.assertTrue(item["isFlac"])
 
-    def test_in_app_apk_update_download_and_cache_reuse(self):
-        fake_apk = b"PK\x03\x04" + (b"\x00" * 2048)
-
-        class FakeStreamResp:
-            def __init__(self, chunks, status_code=200):
-                self._chunks = chunks
-                self.status_code = status_code
-                total = sum(len(c) for c in chunks)
-                self.headers = {"content-length": str(total)}
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-            def raise_for_status(self):
-                if self.status_code >= 400:
-                    raise RuntimeError(f"HTTP {self.status_code}")
-
-            def iter_content(self, chunk_size=65536):
-                for c in self._chunks:
-                    yield c
+    def test_play_protect_compliance_and_legacy_apk_cache_purge(self):
+        legacy_dir = os.path.join(self.files_dir, "cache", "updates")
+        os.makedirs(legacy_dir, exist_ok=True)
+        stale_apk = os.path.join(legacy_dir, "BeatVault-v1.7.0-android-debug.apk")
+        with open(stale_apk, "wb") as f:
+            f.write(b"PK\x03\x04STALE")
 
         api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        self.assertFalse(os.path.exists(stale_apk))
+        self.assertFalse(os.path.isdir(legacy_dir))
+        self.assertFalse(hasattr(api, "download_app_update"))
+
         srv = BeatVaultMobileServer(api=api, static_root=MOBILE_GUI_DIR, port=0)
         port = srv.start()
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         base = f"http://127.0.0.1:{port}"
         try:
-            with patch("android_api.requests.get", return_value=FakeStreamResp([fake_apk[:1024], fake_apk[1024:]])) as mock_get:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
                 req = urllib.request.Request(
                     f"{base}/api/download_app_update",
-                    data=json.dumps({
-                        "download_url": "https://example.com/BeatVault-v1.8.0-android-debug.apk",
-                        "version": "1.8.0",
-                        "expected_size": len(fake_apk),
-                    }).encode("utf-8"),
+                    data=b"{}",
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
-                with urllib.request.urlopen(req) as resp:
-                    start_res = json.loads(resp.read().decode("utf-8"))
-                    self.assertTrue(start_res["success"])
-
-                if api._update_thread:
-                    api._update_thread.join(timeout=5)
-
-                with urllib.request.urlopen(f"{base}/api/get_update_download_status") as resp:
-                    st = json.loads(resp.read().decode("utf-8"))["download"]
-                    self.assertEqual(st["status"], "ready")
-                    self.assertEqual(st["percent"], 100.0)
-                    self.assertTrue(os.path.isfile(st["file_path"]))
-                    self.assertEqual(os.path.getsize(st["file_path"]), len(fake_apk))
-
-                # Second trigger reuses valid cached APK without hitting network
-                req2 = urllib.request.Request(
-                    f"{base}/api/download_app_update",
-                    data=json.dumps({
-                        "download_url": "https://example.com/BeatVault-v1.8.0-android-debug.apk",
-                        "version": "1.8.0",
-                        "expected_size": len(fake_apk),
-                    }).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req2) as resp:
-                    cached_res = json.loads(resp.read().decode("utf-8"))["download"]
-                    self.assertEqual(cached_res["status"], "ready")
-                    self.assertTrue(cached_res["cached"])
-                self.assertEqual(mock_get.call_count, 1)
-
-            # Corrupt non-ZIP payload is rejected safely
-            with patch("android_api.requests.get", return_value=FakeStreamResp([b"<html>bad</html>"])):
-                bad = api.download_app_update("https://example.com/BeatVault-v1.9.0-android-debug.apk", version="1.9.0")
-                self.assertTrue(bad["success"])
-                if api._update_thread:
-                    api._update_thread.join(timeout=5)
-                bad_st = api.get_update_download_status()["download"]
-                self.assertEqual(bad_st["status"], "error")
-                self.assertIn("not a valid", bad_st["error"].lower())
+                urllib.request.urlopen(req)
+            self.assertEqual(ctx.exception.code, 404)
         finally:
             srv.stop()
+
+        android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        def _read_text(*parts):
+            with open(os.path.join(android_root, *parts), encoding="utf-8") as fh:
+                return fh.read()
+
+        manifest = _read_text("app", "src", "main", "AndroidManifest.xml")
+        self.assertNotIn("REQUEST_INSTALL_PACKAGES", manifest)
+        self.assertNotIn('usesCleartextTraffic="true"', manifest)
+        self.assertIn('allowBackup="false"', manifest)
+
+        net_cfg = _read_text("app", "src", "main", "res", "xml", "network_security_config.xml")
+        self.assertIn('cleartextTrafficPermitted="false"', net_cfg)
+
+        main_kt = _read_text("app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt")
+        for forbidden in (
+            "installDownloadedApk",
+            "ACTION_MANAGE_UNKNOWN_APP_SOURCES",
+            "application/vnd.android.package-archive",
+            "MIXED_CONTENT_ALWAYS_ALLOW",
+            "allowFileAccess = true",
+        ):
+            self.assertNotIn(forbidden, main_kt)
+
+        updater_src = _read_text("app", "src", "main", "python", "updater.py")
+        self.assertNotIn("download_release_asset", updater_src)
 
 
 if __name__ == "__main__":

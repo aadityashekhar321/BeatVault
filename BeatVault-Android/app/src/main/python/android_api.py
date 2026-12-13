@@ -9,7 +9,7 @@ import logging
 import tempfile
 import threading
 from collections import deque
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 from typing import Dict, Any, List, Optional, Tuple
 
 import requests
@@ -48,22 +48,9 @@ class AndroidAppAPI:
 
         self._event_lock = threading.Lock()
         self._meta_lock = threading.Lock()
-        self._update_lock = threading.Lock()
-        self._update_cancel_event = threading.Event()
-        self._update_thread: Optional[threading.Thread] = None
-        self._update_download_state: Dict[str, Any] = {
-            "status": "idle",
-            "version": "",
-            "download_url": "",
-            "file_path": "",
-            "percent": 0.0,
-            "downloaded_bytes": 0,
-            "total_bytes": 0,
-            "cached": False,
-            "error": "",
-        }
         self._event_seq = 0
         self._events: deque = deque(maxlen=500)
+        self._purge_legacy_apk_cache()
 
     def _emit_event(self, event_name: str, data: Any) -> None:
         with self._event_lock:
@@ -739,9 +726,6 @@ class AndroidAppAPI:
     def clear_cache(self) -> Dict[str, Any]:
         if self.current_worker and self.current_worker.stats.get("is_active"):
             return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
-        with self._update_lock:
-            if self._update_download_state.get("status") == "downloading":
-                return {"success": False, "error": "Finish or cancel app update download before clearing cache."}
         freed_bytes = 0
         for p in self._get_temp_cache_paths():
             size_before = self._measure_path_bytes(p)
@@ -921,6 +905,22 @@ class AndroidAppAPI:
     def get_version_info(self) -> Dict[str, Any]:
         return {"success": True, "info": get_version_info()}
 
+    def _purge_legacy_apk_cache(self) -> int:
+        """Removes stale internal APK caches from older builds cleanly."""
+        legacy_dir = os.path.join(self._app_files_dir, "cache", "updates")
+        if not os.path.isdir(legacy_dir):
+            return 0
+        removed = 0
+        try:
+            for name in os.listdir(legacy_dir):
+                full = os.path.join(legacy_dir, name)
+                if os.path.isfile(full):
+                    removed += os.path.getsize(full)
+            shutil.rmtree(legacy_dir, ignore_errors=True)
+        except OSError:
+            pass
+        return removed
+
     def check_for_updates(self, manual: bool = False) -> Dict[str, Any]:
         try:
             return self._update_checker.check_for_updates(manual=manual)
@@ -932,176 +932,3 @@ class AndroidAppAPI:
                 "latest_version": self.version,
                 "error": str(e),
             }
-
-    @staticmethod
-    def _is_valid_apk_file(path: str, expected_size: int = 0) -> bool:
-        try:
-            if not path or not os.path.isfile(path):
-                return False
-            actual_size = os.path.getsize(path)
-            if actual_size < 4:
-                return False
-            if expected_size > 0 and actual_size != expected_size:
-                return False
-            with open(path, "rb") as f:
-                magic = f.read(4)
-            return magic == b"PK\x03\x04"
-        except OSError:
-            return False
-
-    def get_update_download_status(self) -> Dict[str, Any]:
-        with self._update_lock:
-            snap = dict(self._update_download_state)
-        return {"success": True, "download": snap}
-
-    def cancel_app_update(self) -> Dict[str, Any]:
-        self._update_cancel_event.set()
-        with self._update_lock:
-            if self._update_download_state.get("status") == "downloading":
-                self._update_download_state.update({"status": "cancelled", "error": "Cancelled by user"})
-        return {"success": True}
-
-    def download_app_update(
-        self,
-        download_url: str,
-        version: str = "",
-        expected_size: int = 0,
-    ) -> Dict[str, Any]:
-        clean_url = str(download_url or "").strip()
-        if not (clean_url.startswith("https://") or clean_url.startswith("http://")):
-            return {"success": False, "error": "Invalid APK download URL"}
-
-        clean_ver = re.sub(r"[^0-9A-Za-z._-]", "", str(version or "").strip())
-        parsed_name = os.path.basename(urlparse(clean_url).path or "")
-        if not parsed_name.lower().endswith(".apk"):
-            parsed_name = f"BeatVault-v{clean_ver or 'update'}-android.apk"
-        else:
-            parsed_name = re.sub(r"[^0-9A-Za-z._-]", "_", parsed_name)
-
-        try:
-            exp_size = max(0, int(expected_size or 0))
-        except (ValueError, TypeError):
-            exp_size = 0
-
-        updates_dir = os.path.join(self._app_files_dir, "cache", "updates")
-        os.makedirs(updates_dir, exist_ok=True)
-        dest_path = os.path.join(updates_dir, parsed_name)
-        part_path = f"{dest_path}.part"
-
-        with self._update_lock:
-            cur_status = self._update_download_state.get("status")
-            if (
-                cur_status == "downloading"
-                and self._update_thread is not None
-                and self._update_thread.is_alive()
-            ):
-                return {"success": True, "download": dict(self._update_download_state)}
-
-            if self._is_valid_apk_file(dest_path, expected_size=exp_size):
-                sz = os.path.getsize(dest_path)
-                self._update_download_state = {
-                    "status": "ready",
-                    "version": clean_ver,
-                    "download_url": clean_url,
-                    "file_path": dest_path,
-                    "percent": 100.0,
-                    "downloaded_bytes": sz,
-                    "total_bytes": sz,
-                    "cached": True,
-                    "error": "",
-                }
-                return {"success": True, "download": dict(self._update_download_state)}
-
-            # Clean stale APKs from older updates so phone cache stays lean
-            for old_name in os.listdir(updates_dir):
-                old_full = os.path.join(updates_dir, old_name)
-                if old_full != dest_path and os.path.isfile(old_full):
-                    try:
-                        os.remove(old_full)
-                    except OSError:
-                        pass
-
-            self._update_cancel_event.clear()
-            self._update_download_state = {
-                "status": "downloading",
-                "version": clean_ver,
-                "download_url": clean_url,
-                "file_path": dest_path,
-                "percent": 0.0,
-                "downloaded_bytes": 0,
-                "total_bytes": exp_size,
-                "cached": False,
-                "error": "",
-            }
-
-        def worker():
-            try:
-                headers = {
-                    "User-Agent": f"BeatVault-Android/{self.version}",
-                    "Accept": "application/vnd.android.package-archive,application/octet-stream,*/*",
-                }
-                with requests.get(clean_url, headers=headers, stream=True, timeout=30) as resp:
-                    resp.raise_for_status()
-                    hdr_len = int(resp.headers.get("content-length") or 0)
-                    total_b = hdr_len or exp_size
-                    downloaded_b = 0
-
-                    with open(part_path, "wb") as out_f:
-                        for chunk in resp.iter_content(chunk_size=65536):
-                            if self._update_cancel_event.is_set():
-                                raise InterruptedError("Cancelled by user")
-                            if not chunk:
-                                continue
-                            out_f.write(chunk)
-                            downloaded_b += len(chunk)
-                            pct = round(min(99.5, (downloaded_b / total_b) * 100.0), 1) if total_b > 0 else 0.0
-                            with self._update_lock:
-                                self._update_download_state.update({
-                                    "downloaded_bytes": downloaded_b,
-                                    "total_bytes": total_b,
-                                    "percent": pct,
-                                })
-
-                if not self._is_valid_apk_file(part_path, expected_size=exp_size):
-                    raise ValueError("Downloaded file is not a valid Android APK package")
-
-                os.replace(part_path, dest_path)
-                final_sz = os.path.getsize(dest_path)
-                with self._update_lock:
-                    self._update_download_state.update({
-                        "status": "ready",
-                        "file_path": dest_path,
-                        "downloaded_bytes": final_sz,
-                        "total_bytes": final_sz,
-                        "percent": 100.0,
-                        "cached": False,
-                        "error": "",
-                    })
-            except InterruptedError:
-                if os.path.isfile(part_path):
-                    try:
-                        os.remove(part_path)
-                    except OSError:
-                        pass
-                with self._update_lock:
-                    self._update_download_state.update({
-                        "status": "cancelled",
-                        "error": "Download cancelled",
-                    })
-            except Exception as err:
-                if os.path.isfile(part_path):
-                    try:
-                        os.remove(part_path)
-                    except OSError:
-                        pass
-                with self._update_lock:
-                    self._update_download_state.update({
-                        "status": "error",
-                        "error": str(err),
-                    })
-
-        t = threading.Thread(target=worker, daemon=True)
-        with self._update_lock:
-            self._update_thread = t
-        t.start()
-        return self.get_update_download_status()

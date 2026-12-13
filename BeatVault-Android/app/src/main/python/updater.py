@@ -11,7 +11,6 @@ import json
 import logging
 import datetime
 import threading
-import webbrowser
 from typing import Tuple, Optional, Dict, Any, Callable, List
 
 import requests
@@ -302,57 +301,3 @@ class UpdateChecker:
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         return thread
-
-
-def open_release_page(url: Optional[str] = None) -> bool:
-    """
-    Opens the GitHub release page in the system default web browser.
-    """
-    target = url.strip() if url and url.strip() else GITHUB_RELEASES_URL
-    try:
-        webbrowser.open(target)
-        return True
-    except Exception as e:
-        logger.error(f"Failed to open release page {target}: {e}")
-        return False
-
-
-def download_release_asset(
-    download_url: str,
-    dest_folder: Optional[str] = None,
-    progress_callback: Optional[Callable[[int, int], None]] = None,
-) -> Dict[str, Any]:
-    """
-    Downloads an installer or release asset file in chunks with progress reporting.
-    Returns destination file path on success.
-    """
-    if not download_url:
-        return {"success": False, "error": "No download URL provided"}
-
-    target_dir = dest_folder or os.path.join(os.path.expanduser("~"), "Downloads")
-    os.makedirs(target_dir, exist_ok=True)
-
-    filename = download_url.split("/")[-1].split("?")[0]
-    if not filename:
-        filename = "BeatVault-Update.exe"
-
-    target_path = os.path.join(target_dir, filename)
-
-    try:
-        with requests.get(download_url, stream=True, timeout=20) as r:
-            r.raise_for_status()
-            total_size = int(r.headers.get("content-length", 0))
-            downloaded = 0
-
-            with open(target_path, "wb") as f:
-                for chunk in r.iter_content(chunk_size=65536):
-                    if chunk:
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if progress_callback and total_size > 0:
-                            progress_callback(downloaded, total_size)
-
-        return {"success": True, "file_path": target_path, "file_name": filename}
-    except Exception as e:
-        logger.error(f"Error downloading update asset: {e}")
-        return {"success": False, "error": str(e)}
