@@ -157,6 +157,7 @@ class UpdateChecker:
 
                 assets_list: List[Dict[str, Any]] = []
                 apk_download_url = ""
+                apk_size = 0
                 fallback_download_url = ""
 
                 for a in raw_assets:
@@ -170,6 +171,7 @@ class UpdateChecker:
                     name_lower = asset_info["name"].lower()
                     if name_lower.endswith(".apk"):
                         apk_download_url = asset_info["download_url"]
+                        apk_size = int(asset_info.get("size") or 0)
                     elif name_lower.endswith(".exe") or "setup" in name_lower:
                         fallback_download_url = asset_info["download_url"]
 
@@ -196,6 +198,7 @@ class UpdateChecker:
                     "html_url": html_url,
                     "download_url": installer_download_url,
                     "apk_download_url": apk_download_url,
+                    "apk_size": apk_size,
                     "published_at": published_at,
                     "assets": assets_list,
                     "status_message": (

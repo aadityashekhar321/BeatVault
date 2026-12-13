@@ -11,6 +11,7 @@ class BeatVaultApplication : Application() {
     companion object {
         const val CHANNEL_ID_DOWNLOADS = "beatvault_downloads"
         const val CHANNEL_ID_MEDIA = "beatvault_playback"
+        const val CHANNEL_ID_UPDATES = "beatvault_updates"
     }
 
     override fun onCreate() {
@@ -41,8 +42,16 @@ class BeatVaultApplication : Application() {
                 setShowBadge(false)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
+            val updatesChannel = NotificationChannel(
+                CHANNEL_ID_UPDATES,
+                "BeatVault App Updates",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifies when a new BeatVault Android APK release is available."
+            }
             nm?.createNotificationChannel(dlChannel)
             nm?.createNotificationChannel(mediaChannel)
+            nm?.createNotificationChannel(updatesChannel)
         }
     }
 }

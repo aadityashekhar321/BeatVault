@@ -2,6 +2,8 @@ package com.beatvault.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -9,6 +11,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -27,26 +30,48 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.chaquo.python.Python
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val EXTRA_OPEN_UPDATE = "extra_open_update"
+        private const val NOTIFICATION_ID_UPDATE = 4211
+    }
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var splashOverlay: LinearLayout
     private var serverPort: Int = 0
     private var pendingSharedText: String? = null
+    private var pendingOpenUpdate: Boolean = false
+    private var pendingInstallApkPath: String? = null
     private var lastBackPressTimeMs: Long = 0L
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { /* Permissions requested gracefully */ }
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apkPath = pendingInstallApkPath ?: return@registerForActivityResult
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkPath = null
+            launchApkInstaller(apkPath)
+        } else {
+            Toast.makeText(this, "Enable 'Install unknown apps' for BeatVault to auto-install.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val folderPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -106,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         pendingSharedText = extractSharedUrl(intent)
+        pendingOpenUpdate = intent?.getBooleanExtra(EXTRA_OPEN_UPDATE, false) == true
         startEmbeddedBackend()
         registerBackNavigation()
     }
@@ -198,6 +224,11 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE, false)) {
+            webView.post {
+                webView.evaluateJavascript("window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();", null)
+            }
+        }
         val shared = extractSharedUrl(intent)
         if (!shared.isNullOrBlank()) {
             val escaped = JSONObject.quote(shared)
@@ -286,6 +317,13 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                 }
+                if (pendingOpenUpdate) {
+                    pendingOpenUpdate = false
+                    view?.evaluateJavascript(
+                        "window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();",
+                        null
+                    )
+                }
             }
         }
     }
@@ -347,6 +385,52 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun resolveSafeInternalApk(filePath: String): File? {
+        return try {
+            val target = File(filePath).canonicalFile
+            if (!target.isFile || !target.name.lowercase().endsWith(".apk")) return null
+            val filesRoot = filesDir.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
+            val cacheRoot = cacheDir.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
+            val tp = target.canonicalPath
+            if (tp.startsWith(filesRoot) || tp.startsWith(cacheRoot)) target else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun launchApkInstaller(filePath: String): Boolean {
+        val apkFile = resolveSafeInternalApk(filePath) ?: run {
+            Toast.makeText(this, "Downloaded APK not found.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkPath = apkFile.absolutePath
+            Toast.makeText(
+                this,
+                "Allow 'Install unknown apps' for BeatVault to auto-install updates.",
+                Toast.LENGTH_LONG
+            ).show()
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            installPermissionLauncher.launch(permIntent)
+            return true
+        }
+        return try {
+            val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+            true
+        } catch (e: Exception) {
+            Toast.makeText(this, "Unable to launch installer: ${e.message}", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
     override fun onDestroy() {
         PlaybackCommandBus.listener = null
         try {
@@ -400,6 +484,59 @@ class MainActivity : AppCompatActivity() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun notifyAppUpdateAvailable(version: String, releaseNotes: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            try {
+                val tapIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_OPEN_UPDATE, true)
+                }
+                val pendingTap = PendingIntent.getActivity(
+                    this@MainActivity,
+                    31,
+                    tapIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val cleanVer = version.trim().removePrefix("android-").removePrefix("v")
+                val bodyText = if (releaseNotes.isNotBlank()) {
+                    "BeatVault Android v$cleanVer is ready — Tap to download & install."
+                } else {
+                    "New BeatVault Android v$cleanVer APK released. Tap to update."
+                }
+                val notif = NotificationCompat.Builder(this@MainActivity, BeatVaultApplication.CHANNEL_ID_UPDATES)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("BeatVault v$cleanVer Available")
+                    .setContentText(bodyText)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .setContentIntent(pendingTap)
+                    .build()
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.notify(NOTIFICATION_ID_UPDATE, notif)
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun installDownloadedApk(filePath: String): Boolean {
+            if (filePath.isBlank()) return false
+            return try {
+                val canonical = resolveSafeInternalApk(filePath) ?: return false
+                runOnUiThread {
+                    launchApkInstaller(canonical.absolutePath)
+                }
                 true
             } catch (_: Exception) {
                 false

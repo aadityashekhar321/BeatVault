@@ -266,6 +266,10 @@ class BeatVaultMobileServer:
                     self._send_json(api.get_version_info())
                     return
 
+                if parsed.path == "/api/get_update_download_status":
+                    self._send_json(api.get_update_download_status())
+                    return
+
                 if parsed.path == "/api/stream":
                     file_path = qs.get("path", [""])[0]
                     self._serve_audio_stream(file_path, head_only=False)
@@ -374,6 +378,16 @@ class BeatVaultMobileServer:
                     self._send_json(api.clear_cache())
                 elif parsed.path == "/api/check_for_updates":
                     self._send_json(api.check_for_updates(bool(payload.get("manual", False))))
+                elif parsed.path == "/api/download_app_update":
+                    self._send_json(
+                        api.download_app_update(
+                            download_url=payload.get("download_url", ""),
+                            version=payload.get("version", ""),
+                            expected_size=payload.get("expected_size", 0),
+                        )
+                    )
+                elif parsed.path == "/api/cancel_app_update":
+                    self._send_json(api.cancel_app_update())
                 elif parsed.path == "/api/set_storage_location":
                     if payload.get("reset"):
                         self._send_json(api.set_public_subfolder("BeatVault"))

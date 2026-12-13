@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/badge/Release-v1.7.0--stable-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-185%2F185%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-186%2F186%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -109,8 +109,8 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_platform_service.py` | 33 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers |
 | `test_updater.py` | 9 | Semver comparison & platform-separated GitHub releases check |
 | `test_gui_integration.py` | 47 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
-| `test_android_backend.py` | 8 | Android Chaquopy API, SAF folder picker, FFmpegKit, Updater & HTTP 206 checks |
-| **Total** | **185** | **100% Passing** |
+| `test_android_backend.py` | 9 | Android Chaquopy API, SAF folder picker, FFmpegKit, Auto-Updater & HTTP 206 checks |
+| **Total** | **186** | **100% Passing** |
 
 ---
 
