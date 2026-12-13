@@ -96,20 +96,7 @@ jobs:
                 echo "Error: Could not open decoded keystore (size $(wc -c < "$RAW_KS") bytes). Check ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD."
                 exit 1
               fi
-              SRC_ALIAS="$(python3 -c '
-import sys
-lines = open(sys.argv[1], encoding="utf-8", errors="ignore").read().splitlines()
-alias = ""
-for i, line in enumerate(lines):
-    if line.strip().startswith("Entry type:") and "PrivateKeyEntry" in line:
-        for j in range(i - 1, max(-1, i - 6), -1):
-            if lines[j].strip().startswith("Alias name:"):
-                alias = lines[j].split(":", 1)[1].strip()
-                break
-        if alias:
-            break
-print(alias)
-' "$KS_LIST")"
+              SRC_ALIAS="$(sed -n '/^Alias name:/{s/^Alias name:[[:space:]]*//;h}; /^Entry type:.*PrivateKeyEntry/{g;p;q}' "$KS_LIST" | tr -d '\r')"
               if [ -z "$SRC_ALIAS" ]; then
                 echo "Error: Keystore opened cleanly, but no PrivateKeyEntry alias was found."
                 exit 1
