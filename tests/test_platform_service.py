@@ -1,5 +1,6 @@
 import os
 import sys
+import json
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -452,6 +453,167 @@ class TestPlatformScraperParsers(unittest.TestCase):
             self.assertEqual(track["title"], "stupid song")
             self.assertEqual(track["duration_formatted"], "3:29")
             self.assertEqual(track["cover_url"], "https://apple.com/thumb.jpg")
+
+    def test_apple_music_tracklockup_expands_beyond_100(self):
+        ld_tracks = [
+            {"name": f"LD Track {i}", "duration": "PT3M00S", "audio": {"thumbnailUrl": "https://apple.com/c.jpg"}}
+            for i in range(1, 101)
+        ]
+        lockup_items = [
+            {
+                "title": f"Lockup Track {i}",
+                "artistName": f"Artist {i}",
+                "duration": 185000,
+                "previewUrl": f"https://apple.com/p{i}.m4a",
+                "artwork": {"template": "https://apple.com/{w}x{h}.{f}"},
+            }
+            for i in range(1, 141)
+        ]
+        sample_html = f"""<!DOCTYPE html><html><head>
+        <script type="application/ld+json">{json.dumps({"@type": "MusicPlaylist", "name": "Mega Apple List", "track": ld_tracks})}</script>
+        <script id="serialized-server-data">{json.dumps({"data": {"itemKind": "trackLockup", "items": lockup_items}})}</script>
+        </head></html>"""
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = sample_html
+        with patch.object(self.service.session, "get", return_value=mock_resp):
+            res = self.service._fetch_apple_music_metadata("https://music.apple.com/us/playlist/mega/pl.123")
+            self.assertEqual(res["track_count"], 140)
+            self.assertEqual(len(res["tracks"]), 140)
+            self.assertEqual(res["tracks"][100]["index"], 101)
+            self.assertEqual(res["tracks"][139]["title"], "Lockup Track 140")
+            self.assertEqual(res["tracks"][139]["artist"], "Artist 140")
+            self.assertEqual(res["tracks"][139]["cover_url"], "https://apple.com/600x600.jpg")
+
+
+class TestSpotifyOver100Pagination(unittest.TestCase):
+    """Tests for Spotify playlist and album pagination past the 100-track embed limit."""
+
+    def setUp(self):
+        self.spotify = SpotifyService()
+
+    @staticmethod
+    def _make_embed_html(res_type: str, track_count: int, title: str = "Big Collection", token: str = "tok_anon_123") -> str:
+        track_list = [
+            {
+                "uri": f"spotify:track:t{i}",
+                "title": f"Song {i}",
+                "subtitle": f"Artist {i}",
+                "duration": 180000,
+            }
+            for i in range(1, track_count + 1)
+        ]
+        next_data = {
+            "props": {
+                "pageProps": {
+                    "state": {
+                        "settings": {"session": {"accessToken": token}},
+                        "data": {
+                            "entity": {
+                                "title": title,
+                                "authors": [{"name": "Curator"}],
+                                "visualIdentity": {"image": [{"url": "https://i.scdn.co/cover_big.jpg"}]},
+                                "trackList": track_list,
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        return f'<html><script id="__NEXT_DATA__">{json.dumps(next_data)}</script></html>'
+
+    def test_playlist_over_100_fetches_all_235_tracks_and_dedups_boundary(self):
+        embed_html = self._make_embed_html("playlist", 100, "Mega 235 Playlist")
+        api_calls = []
+
+        def fake_get(url, params=None, headers=None, **kwargs):
+            resp = MagicMock()
+            if "open.spotify.com/embed/playlist/" in url:
+                resp.status_code = 200
+                resp.text = embed_html
+                return resp
+            if "api.spotify.com/v1/playlists/" in url:
+                offset = int((params or {}).get("offset", 0))
+                api_calls.append(offset)
+                resp.status_code = 200
+                if offset == 100:
+                    # Include Song 100 (duplicate across boundary) + Song 101..199 + one unavailable null track
+                    items = [{"is_local": False, "track": {"id": "t100", "uri": "spotify:track:t100", "name": "Song 100", "duration_ms": 180000, "artists": [{"name": "Artist 100"}], "album": {"name": "Alb 100", "images": []}}}]
+                    items.extend(
+                        {"is_local": False, "track": {"id": f"t{i}", "uri": f"spotify:track:t{i}", "name": f"Song {i}", "duration_ms": 181000, "artists": [{"name": f"Artist {i}"}], "album": {"name": f"Alb {i}", "images": [{"url": f"https://i.scdn.co/{i}.jpg"}]}}}
+                        for i in range(101, 200)
+                    )
+                    items.append({"is_local": False, "track": None})
+                    resp.json.return_value = {"total": 235, "next": "https://api.spotify.com/next", "items": items}
+                elif offset == 200:
+                    items = [
+                        {"is_local": False, "track": {"id": f"t{i}", "uri": f"spotify:track:t{i}", "name": f"Song {i}", "duration_ms": 182000, "artists": [{"name": f"Artist {i}"}], "album": {"name": f"Alb {i}", "images": []}}}
+                        for i in range(200, 236)
+                    ]
+                    resp.json.return_value = {"total": 235, "next": None, "items": items}
+                return resp
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(self.spotify.session, "get", side_effect=fake_get):
+            res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/43jxtwPh1S722jast7zfne")
+
+        self.assertEqual(api_calls, [100, 200])
+        self.assertEqual(res["total_tracks"], 235)
+        self.assertEqual(len(res["tracks"]), 235)
+        self.assertFalse(res.get("is_truncated", False))
+        self.assertEqual(res["tracks"][0]["index"], 1)
+        self.assertEqual(res["tracks"][100]["title"], "Song 101")
+        self.assertEqual(res["tracks"][100]["index"], 101)
+        self.assertEqual(res["tracks"][100]["album"], "Alb 101")
+        self.assertEqual(res["tracks"][234]["title"], "Song 235")
+        self.assertEqual(res["tracks"][234]["index"], 235)
+
+    def test_album_over_100_paginates_all_135_tracks(self):
+        embed_html = self._make_embed_html("album", 100, "Box Set 135")
+
+        def fake_get(url, params=None, headers=None, **kwargs):
+            resp = MagicMock()
+            if "open.spotify.com/embed/album/" in url:
+                resp.status_code = 200
+                resp.text = embed_html
+                return resp
+            if "api.spotify.com/v1/albums/" in url:
+                resp.status_code = 200
+                items = [
+                    {"id": f"t{i}", "uri": f"spotify:track:t{i}", "name": f"Song {i}", "duration_ms": 150000, "artists": [{"name": "Composer"}]}
+                    for i in range(101, 136)
+                ]
+                resp.json.return_value = {"total": 135, "next": None, "items": items}
+                return resp
+            raise AssertionError(f"Unexpected URL {url}")
+
+        with patch.object(self.spotify.session, "get", side_effect=fake_get):
+            res = self.spotify.fetch_playlist_metadata("https://open.spotify.com/album/7abc123")
+
+        self.assertEqual(res["total_tracks"], 135)
+        self.assertEqual(len(res["tracks"]), 135)
+        self.assertEqual(res["tracks"][134]["title"], "Song 135")
+        self.assertEqual(res["tracks"][134]["album"], "Box Set 135")
+
+    def test_under_100_skips_v1_api_and_restricted_editorial_keeps_100(self):
+        small_html = self._make_embed_html("playlist", 45, "Short List")
+        with patch.object(self.spotify.session, "get", return_value=MagicMock(status_code=200, text=small_html)) as mock_get:
+            res_small = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/short123")
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(res_small["total_tracks"], 45)
+
+        ed_html = self._make_embed_html("playlist", 100, "Editorial 150")
+
+        def fake_restricted(url, params=None, headers=None, **kwargs):
+            if "open.spotify.com/embed/" in url:
+                return MagicMock(status_code=200, text=ed_html)
+            return MagicMock(status_code=404, text="{}")
+
+        with patch.object(self.spotify.session, "get", side_effect=fake_restricted):
+            res_ed = self.spotify.fetch_playlist_metadata("https://open.spotify.com/playlist/37i9dQZF1DX4o1oenSJRJd")
+        self.assertEqual(res_ed["total_tracks"], 100)
+        self.assertTrue(res_ed.get("is_truncated"))
+        self.assertIn("100 tracks", res_ed.get("truncation_note", ""))
 
 
 if __name__ == "__main__":

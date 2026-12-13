@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.4")
+        self.assertEqual(initial["app_version"], "1.7.5")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.4")
+                self.assertEqual(health["version"], "1.7.5")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -993,8 +993,116 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
             ui_html = fh.read()
-        for expected in ("lyricsFetchSeq", "isSeeking", "syncMuteButtonUI", "readClipboardText", "extractMusicUrl"):
+        for expected in (
+            "lyricsFetchSeq",
+            "isSeeking",
+            "syncMuteButtonUI",
+            "readClipboardText",
+            "extractMusicUrl",
+            "createDocumentFragment",
+            "truncation_note",
+        ):
             self.assertIn(expected, ui_html)
+
+    def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):
+        from unittest.mock import MagicMock
+        from spotify_service import SpotifyService
+        from platform_service import PlatformService
+
+        sp = SpotifyService()
+        next_data = {
+            "props": {
+                "pageProps": {
+                    "state": {
+                        "settings": {"session": {"accessToken": "anon_tok"}},
+                        "data": {
+                            "entity": {
+                                "title": "Android 230 List",
+                                "authors": [{"name": "Tester"}],
+                                "trackList": [
+                                    {"uri": f"spotify:track:m{i}", "title": f"Track {i}", "subtitle": f"Art {i}", "duration": 180000}
+                                    for i in range(1, 101)
+                                ],
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        embed_html = f'<script id="__NEXT_DATA__">{json.dumps(next_data)}</script>'
+
+        def fake_get(url, params=None, headers=None, **kwargs):
+            resp = MagicMock()
+            if "open.spotify.com/embed/" in url:
+                resp.status_code = 200
+                resp.text = embed_html
+                return resp
+            if "api.spotify.com/v1/playlists/" in url:
+                off = int((params or {}).get("offset", 0))
+                resp.status_code = 200
+                if off == 100:
+                    resp.json.return_value = {
+                        "total": 230,
+                        "next": "next",
+                        "items": [
+                            {"is_local": False, "track": {"id": f"m{i}", "uri": f"spotify:track:m{i}", "name": f"Track {i}", "duration_ms": 180000, "artists": [{"name": f"Art {i}"}], "album": {"name": "A100", "images": []}}}
+                            for i in range(101, 201)
+                        ],
+                    }
+                else:
+                    resp.json.return_value = {
+                        "total": 230,
+                        "next": None,
+                        "items": [
+                            {"is_local": False, "track": {"id": f"m{i}", "uri": f"spotify:track:m{i}", "name": f"Track {i}", "duration_ms": 180000, "artists": [{"name": f"Art {i}"}], "album": {"name": "A200", "images": []}}}
+                            for i in range(201, 231)
+                        ],
+                    }
+                return resp
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch.object(sp.session, "get", side_effect=fake_get):
+            res = sp.fetch_playlist_metadata("https://open.spotify.com/playlist/bigandroid230")
+        self.assertEqual(res["total_tracks"], 230)
+        self.assertEqual(len(res["tracks"]), 230)
+        self.assertEqual(res["tracks"][229]["title"], "Track 230")
+        self.assertEqual(res["tracks"][229]["index"], 230)
+
+        # Truncated results must not be poisoned into _playlist_cache
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        call_count = 0
+
+        def fake_fetch_truncated(url):
+            nonlocal call_count
+            call_count += 1
+            return {
+                "title": "Rate Limited List",
+                "tracks": [{"title": "T1", "artist": "A1"}],
+                "total_tracks": 1,
+                "is_truncated": True,
+                "truncation_note": "Rate limited",
+            }
+
+        with patch.object(api._platform_service, "fetch_metadata", side_effect=fake_fetch_truncated):
+            r1 = api.load_playlist("https://open.spotify.com/playlist/temp429")
+            r2 = api.load_playlist("https://open.spotify.com/playlist/temp429")
+        self.assertTrue(r1["data"]["is_truncated"])
+        self.assertFalse(r2.get("cached", False))
+        self.assertEqual(call_count, 2)
+
+        # Apple Music serialized trackLockup > 100 expansion
+        ps = PlatformService()
+        lockups = [
+            {"title": f"AM {i}", "artistName": "Art", "duration": 150000, "artwork": {"template": "https://apple.com/{w}x{h}.{f}"}}
+            for i in range(1, 126)
+        ]
+        am_html = (
+            f'<script type="application/ld+json">{json.dumps({"@type": "MusicPlaylist", "name": "AM 125", "track": [{"name": "AM 1", "duration": "PT2M30S"}]})}</script>'
+            f'<script id="serialized-server-data">{json.dumps({"itemKind": "trackLockup", "items": lockups})}</script>'
+        )
+        with patch.object(ps.session, "get", return_value=MagicMock(status_code=200, text=am_html)):
+            am_res = ps._fetch_apple_music_metadata("https://music.apple.com/us/playlist/am125/pl.125")
+        self.assertEqual(am_res["track_count"], 125)
 
 
 if __name__ == "__main__":

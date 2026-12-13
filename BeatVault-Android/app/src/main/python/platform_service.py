@@ -149,7 +149,7 @@ class PlatformService:
 
         tracks = []
         if is_playlist:
-            raw_entries = info.get("entries") or []
+            raw_entries = list(info.get("entries") or [])
             for idx, entry in enumerate(raw_entries):
                 if not entry:
                     continue
@@ -234,10 +234,49 @@ class PlatformService:
             "tracks": tracks
         }
 
+    @staticmethod
+    def _extract_apple_lockup_items(html_text: str) -> List[Dict[str, Any]]:
+        """Extracts trackLockup items embedded in Apple Music serialized-server-data scripts."""
+        lockup_items: List[Dict[str, Any]] = []
+
+        def _walk(obj: Any) -> None:
+            if isinstance(obj, dict):
+                if obj.get("itemKind") == "trackLockup" and isinstance(obj.get("items"), list):
+                    lockup_items.extend([it for it in obj["items"] if isinstance(it, dict)])
+                else:
+                    for v in obj.values():
+                        _walk(v)
+            elif isinstance(obj, list):
+                for v in obj:
+                    _walk(v)
+
+        for s in re.findall(r'<script[^>]*>(.*?)</script>', html_text or "", re.DOTALL):
+            if "trackLockup" in s:
+                try:
+                    _walk(json.loads(s.strip()))
+                except Exception:
+                    continue
+        return lockup_items
+
+    @staticmethod
+    def _resolve_apple_artwork_url(artwork: Any, fallback: str = "") -> str:
+        if isinstance(artwork, dict):
+            tpl = artwork.get("template") or artwork.get("url") or ""
+            if isinstance(tpl, str) and tpl:
+                return (
+                    tpl.replace("{w}", "600")
+                    .replace("{h}", "600")
+                    .replace("{c}", "bb")
+                    .replace("{f}", "jpg")
+                )
+        elif isinstance(artwork, str) and artwork:
+            return artwork
+        return fallback
+
     def _fetch_apple_music_metadata(self, url: str) -> Dict[str, Any]:
-        """Extracts metadata from Apple Music playlist, album, or single track via embedded JSON-LD."""
+        """Extracts metadata from Apple Music playlist, album, or single track via embedded JSON-LD and serialized data."""
         logger.info(f"Extracting Apple Music metadata for: {url}")
-        resp = self.session.get(url, timeout=10)
+        resp = self.session.get(url, timeout=12)
         if resp.status_code != 200:
             raise ValueError(f"Apple Music returned HTTP {resp.status_code}")
 
@@ -278,70 +317,80 @@ class PlatformService:
             raw_tracks = collection_data.get("tracks") or collection_data.get("track") or []
             cover_url = ""
 
-            # Check if there is trackLockup rich data in the page for playlists
+            lockup_items = self._extract_apple_lockup_items(resp.text)
             lockup_map = {}
-            for s in re.findall(r'<script[^>]*>(.*?)</script>', resp.text, re.DOTALL):
-                if 'trackLockup' in s:
-                    try:
-                        raw_json = json.loads(s.strip())
-                        def extract_items(obj):
-                            if isinstance(obj, dict):
-                                if obj.get('itemKind') == 'trackLockup':
-                                    return obj.get('items', [])
-                                for v in obj.values():
-                                    res = extract_items(v)
-                                    if res: return res
-                            elif isinstance(obj, list):
-                                for v in obj:
-                                    res = extract_items(v)
-                                    if res: return res
-                            return None
-                        items = extract_items(raw_json)
-                        if items:
-                            for it in items:
-                                t_title = it.get('title')
-                                t_artist = it.get('artistName')
-                                if t_title and t_artist:
-                                    lockup_map[t_title.lower().strip()] = t_artist
-                    except Exception:
-                        pass
+            for it in lockup_items:
+                t_title = it.get("title")
+                t_artist = it.get("artistName")
+                if t_title and t_artist:
+                    lockup_map[str(t_title).lower().strip()] = t_artist
 
             tracks = []
-            for idx, item in enumerate(raw_tracks):
-                t_name = item.get("name", "Unknown Title")
-                audio_info = item.get("audio", {}) if isinstance(item.get("audio"), dict) else {}
-                dur_str = item.get("duration") or audio_info.get("duration") or "PT0S"
-                dur_sec = self._parse_iso8601_duration(dur_str)
-                dur_ms = dur_sec * 1000
-                dur_fmt = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else "0:00"
+            if len(lockup_items) > len(raw_tracks):
+                for idx, it in enumerate(lockup_items):
+                    t_name = it.get("title") or f"Track {idx + 1}"
+                    dur_ms = int(it.get("duration") or 0)
+                    dur_sec = dur_ms // 1000
+                    dur_fmt = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else "0:00"
+                    t_cover = self._resolve_apple_artwork_url(it.get("artwork"), cover_url)
+                    if not cover_url and t_cover:
+                        cover_url = t_cover
+                    t_artist = it.get("artistName") or owner
+                    preview_url = it.get("previewUrl") or ""
+                    tracks.append({
+                        "index": idx + 1,
+                        "id": f"apple_{idx + 1}",
+                        "title": t_name,
+                        "artist": t_artist,
+                        "album": title,
+                        "duration_ms": dur_ms,
+                        "duration_formatted": dur_fmt,
+                        "cover_url": t_cover or cover_url,
+                        "audio_preview": preview_url,
+                        "direct_source_url": None,
+                        "platform": "apple_music",
+                        "status": "queued",
+                        "status_message": "Ready",
+                        "progress": 0,
+                        "selected": True,
+                        "duplicate_info": None
+                    })
+            else:
+                for idx, item in enumerate(raw_tracks):
+                    t_name = item.get("name", "Unknown Title")
+                    audio_info = item.get("audio", {}) if isinstance(item.get("audio"), dict) else {}
+                    dur_str = item.get("duration") or audio_info.get("duration") or "PT0S"
+                    dur_sec = self._parse_iso8601_duration(dur_str)
+                    dur_ms = dur_sec * 1000
+                    dur_fmt = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else "0:00"
 
-                t_cover = audio_info.get("thumbnailUrl", "")
-                if not cover_url and t_cover:
-                    cover_url = t_cover
+                    t_cover = audio_info.get("thumbnailUrl", "")
+                    if not cover_url and t_cover:
+                        cover_url = t_cover
 
-                preview_url = audio_info.get("contentUrl", "")
-                t_artist = lockup_map.get(t_name.lower().strip()) or owner
+                    preview_url = audio_info.get("contentUrl", "")
+                    t_artist = lockup_map.get(t_name.lower().strip()) or owner
 
-                tracks.append({
-                    "index": idx + 1,
-                    "id": f"apple_{idx + 1}",
-                    "title": t_name,
-                    "artist": t_artist,
-                    "album": title,
-                    "duration_ms": dur_ms,
-                    "duration_formatted": dur_fmt,
-                    "cover_url": t_cover or cover_url,
-                    "audio_preview": preview_url,
-                    "direct_source_url": None,  # Apple Music audio is protected; will use duration matcher
-                    "platform": "apple_music",
-                    "status": "queued",
-                    "status_message": "Ready",
-                    "progress": 0,
-                    "selected": True,
-                    "duplicate_info": None
-                })
+                    tracks.append({
+                        "index": idx + 1,
+                        "id": f"apple_{idx + 1}",
+                        "title": t_name,
+                        "artist": t_artist,
+                        "album": title,
+                        "duration_ms": dur_ms,
+                        "duration_formatted": dur_fmt,
+                        "cover_url": t_cover or cover_url,
+                        "audio_preview": preview_url,
+                        "direct_source_url": None,  # Apple Music audio is protected; will use duration matcher
+                        "platform": "apple_music",
+                        "status": "queued",
+                        "status_message": "Ready",
+                        "progress": 0,
+                        "selected": True,
+                        "duplicate_info": None
+                    })
 
-            return {
+            result: Dict[str, Any] = {
                 "platform": "apple_music",
                 "platform_name": "Apple Music",
                 "platform_badge": "🍎 Apple Music",
@@ -351,6 +400,13 @@ class PlatformService:
                 "cover_url": cover_url,
                 "tracks": tracks
             }
+            expected_total = collection_data.get("numTracks")
+            if isinstance(expected_total, int) and expected_total > len(tracks):
+                result["is_truncated"] = True
+                result["truncation_note"] = (
+                    f"Loaded {len(tracks)} of {expected_total} Apple Music tracks exposed on the public page."
+                )
+            return result
         else:
             # Single Track
             title = single_track_data.get("name", "Apple Music Track")
@@ -435,7 +491,7 @@ class PlatformService:
         tracks = []
 
         if is_playlist:
-            raw_entries = info.get("entries") or []
+            raw_entries = list(info.get("entries") or [])
             for idx, entry in enumerate(raw_entries):
                 if not entry:
                     continue

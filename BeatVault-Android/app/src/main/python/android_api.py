@@ -244,11 +244,12 @@ class AndroidAppAPI:
                     return {"success": True, "data": copy.deepcopy(cached[1]), "cached": True}
         try:
             data = self._platform_service.fetch_metadata(clean_url)
-            with self._meta_lock:
-                if len(self._playlist_cache) >= 12:
-                    oldest_key = min(self._playlist_cache, key=lambda k: self._playlist_cache[k][0])
-                    self._playlist_cache.pop(oldest_key, None)
-                self._playlist_cache[clean_url] = (time.monotonic(), copy.deepcopy(data))
+            if not data.get("is_truncated"):
+                with self._meta_lock:
+                    if len(self._playlist_cache) >= 12:
+                        oldest_key = min(self._playlist_cache, key=lambda k: self._playlist_cache[k][0])
+                        self._playlist_cache.pop(oldest_key, None)
+                    self._playlist_cache[clean_url] = (time.monotonic(), copy.deepcopy(data))
             return {"success": True, "data": data}
         except Exception as e:
             logger.error(f"Error loading playlist: {e}")

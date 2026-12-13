@@ -1,6 +1,6 @@
 # BeatVault Android (`.apk`) Build & Verification Guide
 
-Isolated Native Android Studio / Gradle project for **BeatVault v1.7.4** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
+Isolated Native Android Studio / Gradle project for **BeatVault v1.7.5** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
 
 ## Architecture Summary
 - **UI Layer:** Offline-capable WebView loading local HTTP loopback UI from `app/src/main/assets/mobile_gui/index.html` with 1:1 Desktop feature parity (Ingest, Inspector, Queue, Mobile Library, Artwork Vinyl Showcase + Audio Spectrum Visualizer + Synced Karaoke Lyrics, Settings & 4 Studio Accent Themes).
