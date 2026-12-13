@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.1")
+        self.assertEqual(initial["app_version"], "1.7.2")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.1")
+                self.assertEqual(health["version"], "1.7.2")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -498,6 +498,12 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                     "download_count": 10,
                 },
                 {
+                    "name": "BeatVault-v1.8.0-android-debug.apk",
+                    "size": 33000000,
+                    "browser_download_url": "https://example.com/BeatVault-v1.8.0-android-debug.apk",
+                    "download_count": 5,
+                },
+                {
                     "name": "BeatVault-Android-v1.8.0.apk",
                     "size": 32000000,
                     "browser_download_url": "https://example.com/BeatVault-Android-v1.8.0.apk",
@@ -730,6 +736,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertNotIn("REQUEST_INSTALL_PACKAGES", manifest)
         self.assertNotIn('usesCleartextTraffic="true"', manifest)
         self.assertIn('allowBackup="false"', manifest)
+        self.assertIn('<package android:name="com.beatvault.android.debug" />', manifest)
 
         net_cfg = _read_text("app", "src", "main", "res", "xml", "network_security_config.xml")
         self.assertIn('cleartextTrafficPermitted="false"', net_cfg)
@@ -743,6 +750,12 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "allowFileAccess = true",
         ):
             self.assertNotIn(forbidden, main_kt)
+        for required in (
+            "isLegacyDebugBuildInstalled",
+            "uninstallLegacyDebugBuild",
+            "getSigningPackageInfoJson",
+        ):
+            self.assertIn(required, main_kt)
 
         updater_src = _read_text("app", "src", "main", "python", "updater.py")
         self.assertNotIn("download_release_asset", updater_src)

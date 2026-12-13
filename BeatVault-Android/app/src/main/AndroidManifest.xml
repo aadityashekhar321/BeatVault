@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Allow Release build (com.beatvault.android) to detect & offer 1-tap cleanup of legacy .debug APK -->
+    <queries>
+        <package android:name="com.beatvault.android.debug" />
+    </queries>
+
     <application
         android:name=".BeatVaultApplication"
         android:allowBackup="false"

@@ -1,6 +1,6 @@
 # BeatVault Android (`.apk`) Build & Verification Guide
 
-Isolated Native Android Studio / Gradle project for **BeatVault v1.7.1** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
+Isolated Native Android Studio / Gradle project for **BeatVault v1.7.2** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
 
 ## Architecture Summary
 - **UI Layer:** Offline-capable WebView loading local HTTP loopback UI from `app/src/main/assets/mobile_gui/index.html` with 1:1 Desktop feature parity (Ingest, Inspector, Queue, Mobile Library, Artwork Vinyl Showcase + Audio Spectrum Visualizer + Synced Karaoke Lyrics, Settings & 4 Studio Accent Themes).
@@ -39,3 +39,12 @@ Run all Python unit and local HTTP integration tests without requiring an Androi
 cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
 python -B -m unittest discover -s tests -v
 ```
+
+## Persistent CI Release Signing (Optional GitHub Secrets)
+Configure these four repository secrets in **GitHub -> Settings -> Secrets and variables -> Actions** so every CI build outputs a consistently signed `com.beatvault.android` Release APK (`assembleRelease`, zero in-place signature conflicts across updates):
+- `ANDROID_KEYSTORE_BASE64`: Base64-encoded `.p12` / `.jks` keystore file
+- `ANDROID_KEYSTORE_PASSWORD`: Keystore password
+- `ANDROID_KEY_ALIAS`: Signing key alias (e.g. `beatvault`)
+- `ANDROID_KEY_PASSWORD`: Key password
+
+Official Website: [beatvault-app.pages.dev](https://beatvault-app.pages.dev/) • Website Repo: [BeatVault-Official-Website](https://github.com/aadityashekhar321/BeatVault-Official-Website)

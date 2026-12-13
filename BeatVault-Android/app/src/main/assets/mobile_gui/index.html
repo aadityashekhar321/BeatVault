@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.1</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.2</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1411,11 +1411,16 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.1 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.2 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
         <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;"></div>
+        <div id="legacyCleanupCard" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--accent-border);background:var(--accent-soft);">
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px;">Old Debug APK Still Installed</div>
+          <p class="subtitle" style="margin:0 0 8px;font-size:12px;">You are now on the permanently signed Release app. Remove the old debug build so only one BeatVault stays on your phone.</p>
+          <button type="button" id="legacyUninstallSettingsBtn" class="btn-primary btn-block">Delete Old Version Now</button>
+        </div>
         <button type="button" id="apkDownloadBtn" class="btn-primary btn-block hidden" style="margin-top:10px;">Download Latest APK</button>
       </div>
     </section>
@@ -1633,7 +1638,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.1</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.2</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -1649,6 +1654,19 @@
         <button type="button" id="updDownloadBtn" class="btn-primary btn-block">Download Latest APK</button>
         <button type="button" id="updBrowserBtn" class="btn-ghost btn-block hidden" style="min-block-size:40px;font-size:12px;">View Release Notes on GitHub</button>
         <button type="button" id="updLaterBtn" class="btn-ghost btn-block" style="min-block-size:40px;">Later</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- LEGACY DEBUG BUILD CLEANUP DIALOG -->
+  <dialog id="legacyCleanupDialog" closedby="any" aria-labelledby="legacyHeading">
+    <div style="padding:18px;">
+      <div class="section-kicker" style="color:var(--accent);">Upgrade Complete</div>
+      <h1 id="legacyHeading" style="font-size:18px;margin-bottom:6px;">Remove Old Debug BeatVault?</h1>
+      <p class="subtitle" style="margin-bottom:14px;">BeatVault Release is now installed with a permanent signing key for seamless future updates. Delete the old <span class="mono">com.beatvault.android.debug</span> build from your phone now?</p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" id="legacyDialogUninstallBtn" class="btn-primary btn-block">Delete Old Version APK</button>
+        <button type="button" id="legacyDialogLaterBtn" class="btn-ghost btn-block" style="min-block-size:40px;">Keep for Now</button>
       </div>
     </div>
   </dialog>
@@ -3363,13 +3381,44 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.1');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.1');
+          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.2');
+          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.2');
           var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
           var dlLabel = res.latest_version ? ('Download BeatVault v' + res.latest_version + ' APK') : 'Download Latest APK';
           el('updDownloadBtn').textContent = dlLabel;
+        }
+
+        function syncLegacyDebugCleanupUI(promptModal) {
+          var card = el('legacyCleanupCard');
+          var dlg = el('legacyCleanupDialog');
+          if (!card || !window.BeatVaultAndroid || typeof window.BeatVaultAndroid.isLegacyDebugBuildInstalled !== 'function') {
+            return;
+          }
+          try {
+            var present = Boolean(window.BeatVaultAndroid.isLegacyDebugBuildInstalled());
+            var wasPresent = !card.classList.contains('hidden');
+            card.classList.toggle('hidden', !present);
+            if (!present) {
+              if (dlg && dlg.open) dlg.close();
+              if (wasPresent) showToast('Old debug BeatVault removed cleanly.');
+              return;
+            }
+            if (promptModal && dlg && !dlg.open && !sessionStorage.getItem('bv_legacy_cleanup_prompted')) {
+              try { sessionStorage.setItem('bv_legacy_cleanup_prompted', '1'); } catch (_) {}
+              dlg.showModal();
+            }
+          } catch (_) {}
+        }
+
+        function triggerLegacyUninstall() {
+          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.uninstallLegacyDebugBuild === 'function') {
+            var launched = window.BeatVaultAndroid.uninstallLegacyDebugBuild();
+            if (!launched) {
+              syncLegacyDebugCleanupUI(false);
+            }
+          }
         }
 
         async function openUpdateModal() {
@@ -3410,7 +3459,7 @@
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.1') + ').';
+                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.2') + ').';
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
@@ -3449,6 +3498,23 @@
             try { sessionStorage.setItem('bv_update_dismissed', App.latestUpdate.latest_version); } catch (_) {}
           }
           el('updateDialog').close();
+        });
+        if (el('legacyUninstallSettingsBtn')) {
+          el('legacyUninstallSettingsBtn').addEventListener('click', triggerLegacyUninstall);
+        }
+        if (el('legacyDialogUninstallBtn')) {
+          el('legacyDialogUninstallBtn').addEventListener('click', triggerLegacyUninstall);
+        }
+        if (el('legacyDialogLaterBtn')) {
+          el('legacyDialogLaterBtn').addEventListener('click', function () {
+            el('legacyCleanupDialog').close();
+          });
+        }
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) syncLegacyDebugCleanupUI(false);
+        });
+        window.addEventListener('focus', function () {
+          syncLegacyDebugCleanupUI(false);
         });
 
         /* Mini Player & Now Playing */
@@ -3578,7 +3644,7 @@
       };
 
       window.__beatvaultHandleBack = function () {
-        var dialogs = ['updateDialog', 'confirmDeleteDialog', 'trackMenuDialog', 'duplicateDialog', 'nowPlayingDialog'];
+        var dialogs = ['legacyCleanupDialog', 'updateDialog', 'confirmDeleteDialog', 'trackMenuDialog', 'duplicateDialog', 'nowPlayingDialog'];
         for (var i = 0; i < dialogs.length; i++) {
           var d = el(dialogs[i]);
           if (d && d.open) {
@@ -3621,6 +3687,7 @@
         } catch (_) {}
 
         setTimeout(function () {
+          syncLegacyDebugCleanupUI(true);
           if (typeof window.__beatvaultCheckUpdatesBg === 'function') {
             window.__beatvaultCheckUpdatesBg();
           }

@@ -12,9 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.0)'
+        description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.2)'
         required: false
         default: ''
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -46,7 +50,7 @@ jobs:
           "$PY_BIN" --version
           echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
           APP_VER="$(grep -oE 'versionName\s*=\s*"[^"]+"' BeatVault-Android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
-          APP_VER="${APP_VER:-1.7.1}"
+          APP_VER="${APP_VER:-1.7.2}"
           echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
           "$PY_BIN" -m pip install --upgrade pip
           "$PY_BIN" -m pip install yt-dlp mutagen requests
@@ -79,10 +83,21 @@ jobs:
           BEATVAULT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$BEATVAULT_KEYSTORE_PASSWORD" ] && [ -n "$BEATVAULT_KEY_ALIAS" ] && [ -n "$BEATVAULT_KEY_PASSWORD" ]; then
-            KS_FILE="${RUNNER_TEMP}/beatvault-release.jks"
-            trap 'rm -f "$KS_FILE"' EXIT
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
-            export BEATVAULT_KEYSTORE_PATH="$KS_FILE"
+            RAW_KS="${RUNNER_TEMP}/beatvault-raw.keystore"
+            P12_KS="${RUNNER_TEMP}/beatvault-release.p12"
+            trap 'rm -f "$RAW_KS" "$P12_KS"' EXIT
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RAW_KS"
+            if keytool -list -keystore "$RAW_KS" -storepass "$BEATVAULT_KEYSTORE_PASSWORD" -alias "$BEATVAULT_KEY_ALIAS" >/dev/null 2>&1; then
+              keytool -importkeystore \
+                -srckeystore "$RAW_KS" -srcstorepass "$BEATVAULT_KEYSTORE_PASSWORD" -srcalias "$BEATVAULT_KEY_ALIAS" -srckeypass "$BEATVAULT_KEY_PASSWORD" \
+                -destkeystore "$P12_KS" -deststoretype PKCS12 -deststorepass "$BEATVAULT_KEYSTORE_PASSWORD" -destalias "$BEATVAULT_KEY_ALIAS" -destkeypass "$BEATVAULT_KEY_PASSWORD" \
+                -noprompt >/dev/null 2>&1 || cp "$RAW_KS" "$P12_KS"
+            else
+              echo "Error: ANDROID_KEYSTORE_BASE64 could not be verified with keytool for alias $BEATVAULT_KEY_ALIAS!"
+              exit 1
+            fi
+            export BEATVAULT_KEYSTORE_PATH="$P12_KS"
+            export BEATVAULT_KEYSTORE_TYPE="PKCS12"
             echo "Building signed Release APK..."
             gradle assembleRelease --no-daemon --stacktrace
             echo "APK_VARIANT=release" >> "$GITHUB_ENV"
@@ -134,6 +149,9 @@ jobs:
           for attempt in 1 2 3; do
             if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
               if gh release upload "$TARGET_TAG" "$APK_OUT" --clobber; then
+                if [ "${APK_VARIANT}" = "release" ]; then
+                  gh release delete-asset "$TARGET_TAG" "BeatVault-v${APP_VER}-android-debug.apk" -y >/dev/null 2>&1 || true
+                fi
                 exit 0
               fi
             else

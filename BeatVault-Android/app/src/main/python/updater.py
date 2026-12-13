@@ -169,8 +169,10 @@ class UpdateChecker:
                     assets_list.append(asset_info)
                     name_lower = asset_info["name"].lower()
                     if name_lower.endswith(".apk"):
-                        apk_download_url = asset_info["download_url"]
-                        apk_size = int(asset_info.get("size") or 0)
+                        is_debug_apk = name_lower.endswith("-debug.apk")
+                        if not apk_download_url or not is_debug_apk:
+                            apk_download_url = asset_info["download_url"]
+                            apk_size = int(asset_info.get("size") or 0)
                     elif name_lower.endswith(".exe") or "setup" in name_lower:
                         fallback_download_url = asset_info["download_url"]
 

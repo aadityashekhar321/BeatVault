@@ -524,5 +524,48 @@ class MainActivity : AppCompatActivity() {
         fun getPublicMusicPathHint(): String {
             return StorageHelper.getSavedDisplayPath(applicationContext)
         }
+
+        @JavascriptInterface
+        fun isLegacyDebugBuildInstalled(): Boolean {
+            if (packageName.endsWith(".debug")) return false
+            val legacyPkg = "com.beatvault.android.debug"
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(legacyPkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(legacyPkg, 0)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun uninstallLegacyDebugBuild(): Boolean {
+            if (!isLegacyDebugBuildInstalled()) return false
+            return try {
+                val uninstallIntent = Intent(
+                    Intent.ACTION_DELETE,
+                    Uri.parse("package:com.beatvault.android.debug")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(uninstallIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun getSigningPackageInfoJson(): String {
+            return JSONObject().apply {
+                put("package_name", packageName)
+                put("is_debug_build", packageName.endsWith(".debug"))
+                put("legacy_debug_installed", isLegacyDebugBuildInstalled())
+            }.toString()
+        }
     }
 }

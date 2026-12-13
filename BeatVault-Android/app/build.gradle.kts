@@ -12,8 +12,8 @@ android {
         applicationId = "com.beatvault.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 171
-        versionName = "1.7.1"
+        versionCode = 172
+        versionName = "1.7.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -26,6 +26,7 @@ android {
     val keystorePassword = System.getenv("BEATVAULT_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
     val keyAliasName = System.getenv("BEATVAULT_KEY_ALIAS")?.takeIf { it.isNotBlank() }
     val keyAliasPassword = System.getenv("BEATVAULT_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val keystoreType = System.getenv("BEATVAULT_KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "PKCS12"
     val hasReleaseSigning = keystorePath != null &&
         keystorePassword != null &&
         keyAliasName != null &&
@@ -37,6 +38,7 @@ android {
             create("release") {
                 storeFile = file(keystorePath!!)
                 storePassword = keystorePassword
+                storeType = keystoreType
                 keyAlias = keyAliasName
                 keyPassword = keyAliasPassword
             }

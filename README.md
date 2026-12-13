@@ -8,7 +8,7 @@
 
 [![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
 [![Windows Release](https://img.shields.io/badge/Windows-v1.7.0-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.0)
-[![Android Release](https://img.shields.io/badge/Android-v1.7.1-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.1)
+[![Android Release](https://img.shields.io/badge/Android-v1.7.2-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.2)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
 [![Tests](https://img.shields.io/badge/Tests-186%2F186%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
@@ -59,7 +59,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.1-android-debug.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.1`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.0`).
+- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.2-android.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.2`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.0`).
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
