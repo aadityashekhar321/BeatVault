@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.3</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.4</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1411,7 +1411,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.3 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.4 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -1638,7 +1638,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.3</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.4</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -1745,7 +1745,9 @@
           lyricSizePx: 17,
           lyricsLines: [],
           hasSyncedLyrics: false,
-          lastActiveLyricIdx: -1
+          lastActiveLyricIdx: -1,
+          lyricsFetchSeq: 0,
+          isSeeking: false
         },
         selectedMenuTrack: null,
         pendingDeletePath: null,
@@ -1860,13 +1862,18 @@
       }
 
       function renderLocationUI() {
-        var display = App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault'));
         var isSaf = Boolean(App.settings.customTreeUri);
+        var isPublic = Boolean(App.settings.exportPublicMusic);
+        var display = isSaf
+          ? (App.settings.destinationDisplay || 'Custom Phone Folder')
+          : (isPublic
+              ? (App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault')))
+              : 'Private App Vault Only');
         if (el('insLocationDisplay')) el('insLocationDisplay').textContent = display;
         if (el('setLocationDisplay')) el('setLocationDisplay').textContent = display;
-        if (el('setLocationModeBadge')) el('setLocationModeBadge').textContent = isSaf ? 'CUSTOM FOLDER' : 'MEDIASTORE';
+        if (el('setLocationModeBadge')) el('setLocationModeBadge').textContent = isSaf ? 'CUSTOM FOLDER' : (isPublic ? 'MEDIASTORE' : 'PRIVATE');
         if (el('libraryPathHint')) el('libraryPathHint').textContent = display;
-        if (el('publicMusicHintText')) el('publicMusicHintText').textContent = 'Saves to ' + display;
+        if (el('publicMusicHintText')) el('publicMusicHintText').textContent = isPublic ? ('Saves to ' + display) : 'Saved inside app private vault only';
         if (el('setSubfolderInput') && !isSaf) {
           el('setSubfolderInput').value = App.settings.publicSubfolder || 'BeatVault';
         }
@@ -1937,26 +1944,35 @@
         }
       }
 
+      function buildBackendSettingsPayload(obj) {
+        var src = obj || {};
+        var out = {};
+        if ('audioQuality' in src) out.audio_quality = src.audioQuality;
+        if ('targetQuality' in src) out.target_quality = src.targetQuality;
+        if ('filenameTemplate' in src) out.filename_template = src.filenameTemplate;
+        if ('concurrency' in src) out.concurrency = src.concurrency;
+        if ('embedLyrics' in src) out.embed_lyrics = src.embedLyrics;
+        if ('embedArtwork' in src) out.embed_artwork = src.embedArtwork;
+        if ('autoSkipDupes' in src) out.auto_skip_duplicates = src.autoSkipDupes;
+        if ('themeAccent' in src) out.theme_accent = src.themeAccent;
+        if ('wifiOnly' in src) out.wifi_only = src.wifiOnly;
+        if ('exportPublicMusic' in src) out.export_public_music = src.exportPublicMusic;
+        if ('destinationFolder' in src && src.destinationFolder) out.destination_folder = src.destinationFolder;
+        return out;
+      }
+
       async function persistSettings(partial) {
-        Object.assign(App.settings, partial || {});
+        var patch = partial || {};
+        Object.assign(App.settings, patch);
         renderQualitySummary();
-        if (!App.settingsHydrated) return;
         try {
-          await apiPost('/api/save_settings', {
-            settings: {
-              audio_quality: App.settings.audioQuality,
-              target_quality: App.settings.targetQuality,
-              filename_template: App.settings.filenameTemplate,
-              concurrency: App.settings.concurrency,
-              embed_lyrics: App.settings.embedLyrics,
-              embed_artwork: App.settings.embedArtwork,
-              auto_skip_duplicates: App.settings.autoSkipDupes,
-              theme_accent: App.settings.themeAccent,
-              wifi_only: App.settings.wifiOnly,
-              export_public_music: App.settings.exportPublicMusic,
-              destination_folder: App.settings.destinationFolder
-            }
-          });
+          var payload = App.settingsHydrated
+            ? buildBackendSettingsPayload(App.settings)
+            : buildBackendSettingsPayload(patch);
+          await apiPost('/api/save_settings', { settings: payload });
+          if (!App.settingsHydrated) {
+            App.settingsHydrated = true;
+          }
         } catch (_) {}
       }
 
@@ -1967,6 +1983,16 @@
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-platform') === platform));
         });
         el('ingestInput').placeholder = PLATFORM_HINTS[platform] || PLATFORM_HINTS.spotify;
+      }
+
+      function extractMusicUrl(raw) {
+        var val = String(raw || '').trim();
+        if (!val) return '';
+        var uriMatch = val.match(/spotify:(?:user:[^\s"'<>:]+:)?(?:playlist|album|track):[a-zA-Z0-9]+/);
+        if (uriMatch) return uriMatch[0];
+        var httpMatch = val.match(/https?:\/\/[^\s"'<>]+/i);
+        if (httpMatch) return httpMatch[0].replace(/[.,);]+$/, '');
+        return val;
       }
 
       function detectInputType(raw) {
@@ -1981,12 +2007,25 @@
           btn.textContent = 'Load Playlist / Search Song';
           return 'empty';
         }
-        if (/^https?:\/\//i.test(val) || val.includes('open.spotify.com') || val.includes('youtu') || val.includes('music.apple.com') || val.includes('soundcloud.com')) {
+        var clean = extractMusicUrl(val);
+        var lower = clean.toLowerCase();
+        if (
+          /^https?:\/\//i.test(clean) ||
+          /^spotify:/i.test(clean) ||
+          lower.includes('open.spotify.com') ||
+          lower.includes('spotify.link') ||
+          lower.includes('spoti.fi') ||
+          lower.includes('youtu') ||
+          lower.includes('music.apple.com') ||
+          lower.includes('itunes.apple.com') ||
+          lower.includes('soundcloud.com') ||
+          lower.includes('snd.sc')
+        ) {
           var pLabel = 'URL Detected';
-          if (val.includes('spotify.com')) { pLabel = 'Spotify Link'; selectPlatform('spotify'); }
-          else if (val.includes('youtu')) { pLabel = 'YouTube Link'; selectPlatform('youtube'); }
-          else if (val.includes('apple.com')) { pLabel = 'Apple Music Link'; selectPlatform('apple'); }
-          else if (val.includes('soundcloud.com')) { pLabel = 'SoundCloud Link'; selectPlatform('soundcloud'); }
+          if (lower.includes('spotify') || lower.includes('spoti.fi')) { pLabel = 'Spotify Link'; selectPlatform('spotify'); }
+          else if (lower.includes('youtu')) { pLabel = 'YouTube Link'; selectPlatform('youtube'); }
+          else if (lower.includes('apple.com')) { pLabel = 'Apple Music Link'; selectPlatform('apple'); }
+          else if (lower.includes('soundcloud.com') || lower.includes('snd.sc')) { pLabel = 'SoundCloud Link'; selectPlatform('soundcloud'); }
           badge.textContent = pLabel;
           btn.textContent = 'Inspect Playlist / Track';
           return 'url';
@@ -2062,8 +2101,9 @@
 
         try {
           var mode = detectInputType(raw);
+          var submitTarget = mode === 'url' ? extractMusicUrl(raw) : raw;
           if (mode === 'url') {
-            var res = await apiPost('/api/load_playlist', { url: raw });
+            var res = await apiPost('/api/load_playlist', { url: submitTarget });
             if (seq !== App.inspectSeq) return;
             if (!res || !res.success || !res.data) {
               showToast((res && res.error) || 'Failed to load playlist', true);
@@ -2180,16 +2220,7 @@
         el('inspector-heading').textContent = p.title || 'Inspector';
         el('inspectorAuthor').textContent = p.author || 'Mobile Vault Acquisition';
 
-        var q = App.inspectorSearch.trim().toLowerCase();
-        var filtered = App.inspectedTracks.filter(function (t) {
-          if (App.inspectorFilter === 'selected' && !t.selected) return false;
-          if (App.inspectorFilter === 'new' && t.duplicate_info) return false;
-          if (App.inspectorFilter === 'dup' && !t.duplicate_info) return false;
-          if (q && !(String(t.title || '').toLowerCase().includes(q) || String(t.artist || '').toLowerCase().includes(q))) {
-            return false;
-          }
-          return true;
-        });
+        var filtered = getFilteredInspectedTracks();
 
         var list = el('inspectorTrackList');
         list.replaceChildren();
@@ -2265,11 +2296,30 @@
         updateInspectorSelectionCount();
       }
 
+      function getFilteredInspectedTracks() {
+        var q = App.inspectorSearch.trim().toLowerCase();
+        return App.inspectedTracks.filter(function (t) {
+          if (App.inspectorFilter === 'selected' && !t.selected) return false;
+          if (App.inspectorFilter === 'new' && t.duplicate_info) return false;
+          if (App.inspectorFilter === 'dup' && !t.duplicate_info) return false;
+          if (q && !(String(t.title || '').toLowerCase().includes(q) || String(t.artist || '').toLowerCase().includes(q))) {
+            return false;
+          }
+          return true;
+        });
+      }
+
       function updateInspectorSelectionCount() {
         var count = App.inspectedTracks.filter(function (t) { return t.selected; }).length;
         var btn = el('startDownloadBtn');
         btn.textContent = 'Download Selected (' + count + ')';
         btn.disabled = count === 0;
+        var selBtn = el('insSelectAllBtn');
+        if (selBtn) {
+          var scope = getFilteredInspectedTracks();
+          var anyUnchecked = scope.some(function (t) { return !t.selected; });
+          selBtn.textContent = anyUnchecked || !scope.length ? 'Select All' : 'Deselect All';
+        }
       }
 
       async function beginDownloadBatch(customTracks) {
@@ -2375,7 +2425,9 @@
           if (existing) {
             existing.status = status;
             existing.status_message = data.status_message || ctr.status_message || status;
-            existing.progress = 100;
+            if (status === 'completed' || status === 'skipped') {
+              existing.progress = 100;
+            }
             existing.speed = '';
             existing.destination_file = ctr.destination_file || '';
             existing.quality = ctr.quality || '';
@@ -2489,6 +2541,8 @@
           img.src = item.cover_url || 'assets/icon-192.png';
           img.alt = '';
           img.className = 'track-cover';
+          img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
 
           var meta = document.createElement('div');
@@ -2537,6 +2591,8 @@
           img.src = item.cover_url || 'assets/icon-192.png';
           img.alt = '';
           img.className = 'track-cover';
+          img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
 
           var meta = document.createElement('div');
@@ -2712,16 +2768,23 @@
           if (cur && cur.file_path && cur.file_path === track.file_path) row.classList.add('playing');
 
           var touchX = 0;
+          var touchY = 0;
           row.addEventListener('touchstart', function (e) {
-            if (e.touches && e.touches[0]) touchX = e.touches[0].clientX;
+            if (e.touches && e.touches[0]) {
+              touchX = e.touches[0].clientX;
+              touchY = e.touches[0].clientY;
+            }
           }, { passive: true });
           row.addEventListener('touchend', function (e) {
             if (!e.changedTouches || !e.changedTouches[0]) return;
             var dx = e.changedTouches[0].clientX - touchX;
-            if (dx > 64) {
-              playTrackList(tracks, idx);
-            } else if (dx < -64) {
-              openTrackMenu(track);
+            var dy = e.changedTouches[0].clientY - touchY;
+            if (Math.abs(dx) > 72 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+              if (dx > 0) {
+                playTrackList(tracks, idx);
+              } else {
+                openTrackMenu(track);
+              }
             }
           }, { passive: true });
 
@@ -2738,6 +2801,8 @@
           img.src = track.cover_url || 'assets/icon-192.png';
           img.alt = '';
           img.className = 'track-cover';
+          img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
 
           var meta = document.createElement('div');
@@ -2865,7 +2930,11 @@
           ctx.roundRect(i * (bw + gap), h - barH, bw, barH, 3);
           ctx.fill();
         }
-        App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
+        if (App.player.playing) {
+          App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
+        } else {
+          App.rafId = null;
+        }
       }
 
       function updateMediaSession(track) {
@@ -2882,7 +2951,7 @@
           navigator.mediaSession.setActionHandler('play', function () { togglePlay(); });
           navigator.mediaSession.setActionHandler('pause', function () { togglePlay(); });
           navigator.mediaSession.setActionHandler('previoustrack', function () { prevTrack(); });
-          navigator.mediaSession.setActionHandler('nexttrack', function () { nextTrack(); });
+          navigator.mediaSession.setActionHandler('nexttrack', function () { nextTrack(true); });
           navigator.mediaSession.setActionHandler('seekbackward', function (details) {
             audioEl.currentTime = Math.max(0, (audioEl.currentTime || 0) - (details && details.seekOffset ? details.seekOffset : 10));
             syncMediaPositionState();
@@ -2903,7 +2972,7 @@
 
       window.__beatvaultMediaCommand = function (cmd) {
         if (cmd === 'toggle') togglePlay();
-        else if (cmd === 'next') nextTrack();
+        else if (cmd === 'next') nextTrack(true);
         else if (cmd === 'prev') prevTrack();
         else if (cmd === 'stop') {
           audioEl.pause();
@@ -2954,15 +3023,21 @@
         }
       }
 
-      function nextTrack() {
+      function nextTrack(isManualSkip) {
         if (!App.player.queue.length) return;
-        if (App.player.repeat === 'one') {
+        if (!isManualSkip && App.player.repeat === 'one') {
           audioEl.currentTime = 0;
           audioEl.play().catch(function () {});
           return;
         }
         if (App.player.shuffle && App.player.queue.length > 1) {
-          App.player.index = Math.floor(Math.random() * App.player.queue.length);
+          var nextIdx = App.player.index;
+          var guard = 0;
+          while (nextIdx === App.player.index && guard < 8) {
+            nextIdx = Math.floor(Math.random() * App.player.queue.length);
+            guard++;
+          }
+          App.player.index = nextIdx;
         } else {
           App.player.index += 1;
           if (App.player.index >= App.player.queue.length) {
@@ -3040,8 +3115,12 @@
         el('npRepeatBtn').setAttribute('aria-pressed', String(App.player.repeat !== 'off'));
         el('npRepeatBtn').setAttribute('aria-label', 'Repeat mode: ' + App.player.repeat);
 
-        if (el('nowPlayingDialog').open && !App.rafId) {
-          App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
+        if (el('nowPlayingDialog').open) {
+          if (App.player.playing && !App.rafId) {
+            App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
+          } else if (!App.player.playing) {
+            drawSpectrumFrame(0);
+          }
         }
         syncAndroidPlaybackNotification();
         syncMediaPositionState();
@@ -3079,6 +3158,7 @@
       }
 
       async function fetchLyricsForTrack(track) {
+        var reqSeq = ++App.player.lyricsFetchSeq;
         var box = el('lyricsContainer');
         box.replaceChildren();
         var loading = document.createElement('p');
@@ -3093,6 +3173,7 @@
             duration_sec: track.duration_sec || null,
             file_path: track.file_path || null
           });
+          if (reqSeq !== App.player.lyricsFetchSeq) return;
           if (!res || !res.success || !res.lyrics) {
             App.player.lyricsLines = [];
             App.player.hasSyncedLyrics = false;
@@ -3101,6 +3182,7 @@
             none.className = 'subtitle';
             none.textContent = 'No synced lyrics found for this track.';
             box.appendChild(none);
+            el('lyrSource').textContent = 'LRCLIB';
             syncPlayerUI();
             return;
           }
@@ -3178,11 +3260,21 @@
         });
         el('pasteBtn').addEventListener('click', async function () {
           try {
+            var nativeClip = (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.readClipboardText === 'function')
+              ? String(window.BeatVaultAndroid.readClipboardText() || '')
+              : '';
+            if (nativeClip) {
+              var extracted = extractMusicUrl(nativeClip);
+              el('ingestInput').value = extracted;
+              detectInputType(extracted);
+              return;
+            }
             if (navigator.clipboard && navigator.clipboard.readText) {
               var text = await navigator.clipboard.readText();
               if (text) {
-                el('ingestInput').value = text;
-                detectInputType(text);
+                var cleanClip = extractMusicUrl(text);
+                el('ingestInput').value = cleanClip;
+                detectInputType(cleanClip);
                 return;
               }
             }
@@ -3214,12 +3306,22 @@
           });
         });
         el('insSelectAllBtn').addEventListener('click', function () {
-          var anyUnchecked = App.inspectedTracks.some(function (t) { return !t.selected; });
-          App.inspectedTracks.forEach(function (t) { t.selected = anyUnchecked; });
+          var scope = getFilteredInspectedTracks();
+          if (!scope.length) return;
+          var anyUnchecked = scope.some(function (t) { return !t.selected; });
+          scope.forEach(function (t) {
+            t.selected = anyUnchecked;
+            t._userToggled = true;
+          });
           renderInspector();
         });
         el('insDeselectDupesBtn').addEventListener('click', function () {
-          App.inspectedTracks.forEach(function (t) { if (t.duplicate_info) t.selected = false; });
+          App.inspectedTracks.forEach(function (t) {
+            if (t.duplicate_info) {
+              t.selected = false;
+              t._userToggled = true;
+            }
+          });
           renderInspector();
         });
         el('insRescanDupesBtn').addEventListener('click', async function () {
@@ -3230,16 +3332,24 @@
 
         /* Queue */
         el('pauseQueueBtn').addEventListener('click', async function () {
-          await apiPost('/api/pause_download', {});
-          App.queuePaused = true;
-          renderQueue();
-          showToast('Downloads paused');
+          var res = await apiPost('/api/pause_download', {});
+          if (res && res.success) {
+            App.queuePaused = true;
+            renderQueue();
+            showToast('Downloads paused');
+          } else {
+            showToast((res && res.error) || 'No active download to pause', true);
+          }
         });
         el('resumeQueueBtn').addEventListener('click', async function () {
-          await apiPost('/api/resume_download', {});
-          App.queuePaused = false;
-          renderQueue();
-          showToast('Downloads resumed');
+          var res = await apiPost('/api/resume_download', {});
+          if (res && res.success) {
+            App.queuePaused = false;
+            renderQueue();
+            showToast('Downloads resumed');
+          } else {
+            showToast((res && res.error) || 'Could not resume downloads', true);
+          }
         });
         el('cancelQueueBtn').addEventListener('click', function () { apiPost('/api/cancel_download', {}); showToast('Cancelling queue...'); });
         el('retryFailedBtn').addEventListener('click', function () {
@@ -3266,7 +3376,13 @@
           playTrackList(tr, 0);
         });
         el('shuffleAllLibBtn').addEventListener('click', function () {
-          var tr = getFilteredLibrary().slice().sort(function () { return Math.random() - 0.5; });
+          var tr = getFilteredLibrary().slice();
+          for (var i = tr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = tr[i];
+            tr[i] = tr[j];
+            tr[j] = tmp;
+          }
           App.player.shuffle = true;
           playTrackList(tr, 0);
         });
@@ -3344,6 +3460,28 @@
           if (!targetPath) return;
           var res = await apiPost('/api/delete_library_track', { file_path: targetPath });
           if (res && res.success) {
+            if (App.favorites[targetPath]) {
+              delete App.favorites[targetPath];
+              saveFavoritesLocal();
+            }
+            var qIdx = App.player.queue.findIndex(function (q) { return q && q.file_path === targetPath; });
+            if (qIdx >= 0) {
+              var wasCur = qIdx === App.player.index;
+              App.player.queue.splice(qIdx, 1);
+              if (!App.player.queue.length) {
+                audioEl.pause();
+                audioEl.removeAttribute('src');
+                App.player.index = -1;
+                App.player.playing = false;
+                if (el('nowPlayingDialog').open) el('nowPlayingDialog').close();
+                syncPlayerUI();
+              } else if (wasCur) {
+                App.player.index = Math.min(qIdx, App.player.queue.length - 1);
+                loadAndPlayCurrent();
+              } else if (qIdx < App.player.index) {
+                App.player.index -= 1;
+              }
+            }
             showToast('Song deleted from device');
             loadLibrary();
           } else {
@@ -3427,8 +3565,8 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.3');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.3');
+          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.4');
+          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.4');
           var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
@@ -3505,7 +3643,7 @@
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.3') + ').';
+                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.4') + ').';
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
@@ -3565,7 +3703,7 @@
 
         /* Mini Player & Now Playing */
         el('miniPlayBtn').addEventListener('click', togglePlay);
-        el('miniNextBtn').addEventListener('click', nextTrack);
+        el('miniNextBtn').addEventListener('click', function () { nextTrack(true); });
         el('miniFavBtn').addEventListener('click', function () {
           var t = App.player.queue[App.player.index];
           if (!t || !t.file_path) return;
@@ -3615,8 +3753,26 @@
           if (t) fetchLyricsForTrack(t);
         });
 
+        function syncMuteButtonUI() {
+          var isMuted = Boolean(audioEl.muted || audioEl.volume === 0);
+          var btn = el('npMuteBtn');
+          if (!btn) return;
+          btn.setAttribute('aria-pressed', String(isMuted));
+          btn.setAttribute('aria-label', isMuted ? 'Unmute volume' : 'Mute volume');
+          btn.style.color = isMuted ? 'var(--danger)' : '';
+          btn.innerHTML = isMuted
+            ? '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+            : '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+        }
+
+        el('nowPlayingDialog').addEventListener('close', function () {
+          if (App.rafId) {
+            window.cancelAnimationFrame(App.rafId);
+            App.rafId = null;
+          }
+        });
         el('npPlayBtn').addEventListener('click', togglePlay);
-        el('npNextBtn').addEventListener('click', nextTrack);
+        el('npNextBtn').addEventListener('click', function () { nextTrack(true); });
         el('npPrevBtn').addEventListener('click', prevTrack);
         el('npShuffleBtn').addEventListener('click', function () {
           App.player.shuffle = !App.player.shuffle;
@@ -3626,19 +3782,37 @@
           App.player.repeat = App.player.repeat === 'off' ? 'all' : (App.player.repeat === 'all' ? 'one' : 'off');
           syncPlayerUI();
         });
-        el('npSeekSlider').addEventListener('input', function (e) {
+        var seekSlider = el('npSeekSlider');
+        seekSlider.addEventListener('pointerdown', function () { App.player.isSeeking = true; });
+        seekSlider.addEventListener('touchstart', function () { App.player.isSeeking = true; }, { passive: true });
+        seekSlider.addEventListener('input', function (e) {
+          App.player.isSeeking = true;
+          if (audioEl.duration) {
+            el('npCurrentTime').textContent = formatTime((Number(e.target.value) / 100) * audioEl.duration);
+          }
+        });
+        seekSlider.addEventListener('change', function (e) {
           if (audioEl.duration) {
             audioEl.currentTime = (Number(e.target.value) / 100) * audioEl.duration;
+            syncMediaPositionState();
           }
+          App.player.isSeeking = false;
+        });
+        ['pointerup', 'touchend', 'touchcancel', 'pointercancel'].forEach(function (evName) {
+          seekSlider.addEventListener(evName, function () { App.player.isSeeking = false; }, { passive: true });
         });
         el('npVolumeSlider').addEventListener('input', function (e) {
           audioEl.volume = Number(e.target.value);
           audioEl.muted = audioEl.volume === 0;
-          el('npMuteBtn').setAttribute('aria-pressed', String(audioEl.muted));
+          syncMuteButtonUI();
         });
         el('npMuteBtn').addEventListener('click', function () {
           audioEl.muted = !audioEl.muted;
-          el('npMuteBtn').setAttribute('aria-pressed', String(audioEl.muted));
+          if (!audioEl.muted && audioEl.volume === 0) {
+            audioEl.volume = 0.7;
+            el('npVolumeSlider').value = '0.7';
+          }
+          syncMuteButtonUI();
         });
 
         var lastMediaPosSec = -1;
@@ -3647,8 +3821,10 @@
           var cur = audioEl.currentTime || 0;
           var pct = dur > 0 ? (cur / dur) * 100 : 0;
           el('miniProgressLine').style.width = pct + '%';
-          el('npSeekSlider').value = String(pct);
-          el('npCurrentTime').textContent = formatTime(cur);
+          if (!App.player.isSeeking) {
+            el('npSeekSlider').value = String(pct);
+            el('npCurrentTime').textContent = formatTime(cur);
+          }
           el('npDuration').textContent = formatTime(dur);
           updateActiveLyric(cur);
           var sec = Math.floor(cur);
@@ -3659,7 +3835,12 @@
         });
         audioEl.addEventListener('play', function () { App.player.playing = true; syncPlayerUI(); });
         audioEl.addEventListener('pause', function () { App.player.playing = false; syncPlayerUI(); });
-        audioEl.addEventListener('ended', nextTrack);
+        audioEl.addEventListener('error', function () {
+          App.player.playing = false;
+          syncPlayerUI();
+          showToast('Unable to play this audio stream', true);
+        });
+        audioEl.addEventListener('ended', function () { nextTrack(false); });
       }
 
       function openNowPlaying(tab) {
@@ -3676,9 +3857,10 @@
       /* Android Native Host Integration */
       window.receiveAndroidSharedLink = function (sharedText) {
         if (!sharedText || !String(sharedText).trim()) return;
+        var cleanUrl = extractMusicUrl(String(sharedText));
         var input = el('ingestInput');
-        input.value = String(sharedText).trim();
-        detectInputType(input.value);
+        input.value = cleanUrl;
+        detectInputType(cleanUrl);
         switchView('ingest');
         showToast('Link shared from Android');
       };

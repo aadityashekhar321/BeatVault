@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -51,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var serverPort: Int = 0
     private var pendingSharedText: String? = null
     private var pendingOpenUpdate: Boolean = false
+    private var isPageLoaded: Boolean = false
     private var lastBackPressTimeMs: Long = 0L
 
     private val permissionsLauncher = registerForActivityResult(
@@ -209,15 +212,23 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_UPDATE, false)) {
-            webView.post {
-                webView.evaluateJavascript("window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();", null)
+            if (isPageLoaded) {
+                webView.post {
+                    webView.evaluateJavascript("window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();", null)
+                }
+            } else {
+                pendingOpenUpdate = true
             }
         }
         val shared = extractSharedUrl(intent)
         if (!shared.isNullOrBlank()) {
-            val escaped = JSONObject.quote(shared)
-            webView.post {
-                webView.evaluateJavascript("window.receiveAndroidSharedLink && window.receiveAndroidSharedLink($escaped);", null)
+            if (isPageLoaded) {
+                val escaped = JSONObject.quote(shared)
+                webView.post {
+                    webView.evaluateJavascript("window.receiveAndroidSharedLink && window.receiveAndroidSharedLink($escaped);", null)
+                }
+            } else {
+                pendingSharedText = shared
             }
         }
     }
@@ -288,6 +299,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                isPageLoaded = true
                 if (splashOverlay.visibility == View.VISIBLE) {
                     splashOverlay.animate()
                         .alpha(0f)
@@ -380,11 +392,31 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
         }
-        webView.destroy()
+        try {
+            rootContainer.removeView(webView)
+            webView.stopLoading()
+            webView.destroy()
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 
     inner class BeatVaultJsBridge {
+        @JavascriptInterface
+        fun readClipboardText(): String {
+            return try {
+                val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clip = cm?.primaryClip
+                if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(applicationContext)?.toString() ?: ""
+                } else {
+                    ""
+                }
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
         @JavascriptInterface
         fun shareTrack(filePath: String, title: String): Boolean {
             return StorageHelper.shareAudioFile(this@MainActivity, filePath, title)

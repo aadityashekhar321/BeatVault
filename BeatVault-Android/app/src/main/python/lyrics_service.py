@@ -132,7 +132,7 @@ class LyricsService:
                 logger.debug(f"Could not inspect FLAC lyrics tags in {file_path}: {e}")
 
         if synced or plain:
-            return {"plain": plain, "synced": synced}
+            return {"plain": plain, "synced": synced, "source": "Local Vault"}
         return None
 
     @classmethod
@@ -169,7 +169,7 @@ class LyricsService:
                 plain = data.get("plainLyrics")
                 synced = data.get("syncedLyrics")
                 if plain or synced:
-                    return {"plain": plain or "", "synced": synced or ""}
+                    return {"plain": plain or "", "synced": synced or "", "source": "LRCLIB"}
         except Exception as e:
             logger.debug(f"Direct lyrics fetch error: {e}")
 
@@ -185,7 +185,7 @@ class LyricsService:
                         plain = best.get("plainLyrics")
                         synced = best.get("syncedLyrics")
                         if plain or synced:
-                            return {"plain": plain or "", "synced": synced or ""}
+                            return {"plain": plain or "", "synced": synced or "", "source": "LRCLIB"}
         except Exception as e:
             logger.debug(f"Search lyrics fetch error: {e}")
 

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -456,15 +457,45 @@ object StorageHelper {
         }
     }
 
+    private fun resolveContentAudioExt(context: Context, uri: Uri, title: String): String {
+        try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) {
+                    val name = (c.getString(idx) ?: "").trim()
+                    val dot = name.lastIndexOf('.')
+                    if (dot >= 0) {
+                        val ext = name.substring(dot).lowercase()
+                        if (ext in setOf(".mp3", ".flac", ".m4a", ".opus", ".ogg", ".wav")) {
+                            return ext
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val resolverMime = (context.contentResolver.getType(uri) ?: "").lowercase()
+        return when {
+            resolverMime.contains("flac") -> ".flac"
+            resolverMime.contains("mp4") || resolverMime.contains("m4a") -> ".m4a"
+            resolverMime.contains("opus") -> ".opus"
+            resolverMime.contains("ogg") -> ".ogg"
+            resolverMime.contains("wav") -> ".wav"
+            resolverMime.contains("mpeg") || resolverMime.contains("mp3") -> ".mp3"
+            else -> if (title.lowercase().contains("flac")) ".flac" else ".mp3"
+        }
+    }
+
     fun shareAudioFile(context: Context, filePathOrUri: String, title: String): Boolean {
         if (filePathOrUri.isBlank()) return false
         return try {
             val shareFile: File = if (filePathOrUri.startsWith("content://")) {
+                val uri = Uri.parse(filePathOrUri)
                 val digest = MessageDigest.getInstance("SHA-1")
                     .digest(filePathOrUri.toByteArray())
                     .joinToString("") { "%02x".format(it) }
-                val safeTitle = title.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { digest }
-                val ext = if (title.lowercase().contains("flac")) ".flac" else ".mp3"
+                val safeTitle = title.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { digest }
+                val ext = resolveContentAudioExt(context, uri, title)
                 val shareDir = File(context.cacheDir, "share_tmp")
                 shareDir.mkdirs()
                 val staged = File(shareDir, "$safeTitle$ext")
@@ -481,7 +512,7 @@ object StorageHelper {
                 "${context.packageName}.fileprovider",
                 shareFile
             )
-            val mime = if (shareFile.name.lowercase().endsWith(".flac")) "audio/flac" else "audio/mpeg"
+            val mime = detectMime(shareFile.name)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)

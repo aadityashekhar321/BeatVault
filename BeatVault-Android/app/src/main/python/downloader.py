@@ -71,6 +71,7 @@ class DownloadWorker:
 
         self._stats_lock = threading.RLock()
         self._detector_lock = threading.Lock()
+        self._reserved_paths = set()
         self._duplicate_prompt_lock = threading.Lock()
 
         self._duplicate_response_event = threading.Event()
@@ -286,15 +287,23 @@ class DownloadWorker:
                         return
                     if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
                         decision = self._remembered_duplicate_decision
+                    elif not self.on_duplicate_detected:
+                        decision = "skip"
                     else:
                         track["status"] = "duplicate_prompt"
                         track["status_message"] = "Duplicate detected. Awaiting decision..."
+                        self._duplicate_decision = None
                         self._duplicate_response_event.clear()
 
-                        if self.on_duplicate_detected:
-                            self.on_duplicate_detected(track, dup_info)
+                        self.on_duplicate_detected(track, dup_info)
 
-                        self._duplicate_response_event.wait()
+                        while not self._is_cancelled(track) and self._duplicate_decision is None:
+                            self._duplicate_response_event.wait(timeout=0.3)
+                            if self._duplicate_decision is not None:
+                                break
+                            if self._duplicate_response_event.is_set() and not self._is_cancelled(track):
+                                # Woken by unrelated single-track cancellation; continue awaiting this track's decision
+                                self._duplicate_response_event.clear()
                         if self._is_cancelled(track):
                             track["status"] = "cancelled"
                             track["status_message"] = "Cancelled by user"
@@ -357,27 +366,33 @@ class DownloadWorker:
                     target_path = f"{stem}{target_ext}"
             else:
                 saf_names = {
-                    os.path.splitext(e.get("name", ""))[0] + ".mp3"
+                    os.path.splitext(e.get("name", ""))[0] + target_ext
                     for e in saf_snapshot
                     if e.get("name")
                 }
+                reserved_names = {os.path.basename(p) for p in self._reserved_paths}
                 base_path, _ = self.detector.get_destination_filename(
                     track_title,
                     track_artist,
                     track_index=track_index,
                     template=self.filename_template,
-                    allow_copy=allow_copy,
-                    existing_names=saf_names,
+                    allow_copy=allow_copy or bool(self._reserved_paths),
+                    existing_names=saf_names | reserved_names,
+                    ext=target_ext,
                 )
-                stem, _ = os.path.splitext(base_path)
-                target_path = f"{stem}{target_ext}"
+                target_path = base_path
+            self._reserved_paths.add(os.path.abspath(target_path))
 
         track["destination_file"] = target_path
         track["status"] = "downloading"
         track["status_message"] = "Resolving audio stream..."
         self._emit_progress(track, 15)
 
-        success = self._download_and_convert(track, target_path)
+        try:
+            success = self._download_and_convert(track, target_path)
+        finally:
+            with self._detector_lock:
+                self._reserved_paths.discard(os.path.abspath(target_path))
 
         with self._stats_lock:
             if track in self.stats["active_tracks"]:
@@ -729,15 +744,21 @@ class DownloadWorker:
                         lyrics = LyricsService.fetch_lyrics(
                             title, artist, duration_sec=int(target_duration) if target_duration > 0 else None
                         )
-                        if lyrics and self.save_lrc_file:
-                            lrc_text = lyrics.get("synced") or lyrics.get("plain") or ""
-                            if lrc_text.strip():
-                                lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
-                                with open(lrc_path, "w", encoding="utf-8") as lf:
-                                    lf.write(lrc_text)
+                        if lyrics:
+                            synced_text = (lyrics.get("synced") or "").strip()
+                            plain_text = (lyrics.get("plain") or "").strip()
+                            lrc_text = synced_text or plain_text
+                            if lrc_text:
                                 flac_audio = FLAC(final_output_path)
-                                flac_audio["lyrics"] = lrc_text
+                                if plain_text or lrc_text:
+                                    flac_audio["lyrics"] = plain_text or lrc_text
+                                if synced_text:
+                                    flac_audio["syncedlyrics"] = synced_text
                                 flac_audio.save()
+                                if self.save_lrc_file:
+                                    lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
+                                    with open(lrc_path, "w", encoding="utf-8") as lf:
+                                        lf.write(lrc_text)
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
 

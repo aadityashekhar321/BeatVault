@@ -46,9 +46,23 @@ class PlatformService:
             return "youtube"
         elif "music.apple.com" in url or "itunes.apple.com" in url:
             return "apple_music"
-        elif "soundcloud.com" in url:
+        elif "soundcloud.com" in url or "snd.sc" in url:
             return "soundcloud"
         return "unknown"
+
+    @staticmethod
+    def _extract_clean_url(raw: str) -> str:
+        """Extracts canonical music URL/URI from mobile share text (e.g. 'Check out this song! https://...')."""
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        uri_m = re.search(r"spotify:(?:user:[^\s\"'<>:]+:)?(?:playlist|album|track):[a-zA-Z0-9]+", text)
+        if uri_m:
+            return uri_m.group(0)
+        url_m = re.search(r"https?://[^\s\"'<>]+", text, re.IGNORECASE)
+        if url_m:
+            return url_m.group(0).rstrip(".,);]")
+        return text
 
     def fetch_metadata(self, url: str) -> Dict[str, Any]:
         """
@@ -57,7 +71,7 @@ class PlatformService:
         if not url or not url.strip():
             raise ValueError("URL cannot be empty")
 
-        url = url.strip()
+        url = self._extract_clean_url(url)
         platform = self.detect_platform(url)
 
         if platform == "spotify":

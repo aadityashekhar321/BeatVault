@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.3")
+        self.assertEqual(initial["app_version"], "1.7.4")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.3")
+                self.assertEqual(health["version"], "1.7.4")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -878,6 +878,123 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn("App.inspectSeq", ui_html)
         self.assertIn("img.loading = 'lazy';", ui_html)
         self.assertLess(ui_html.index("switchView('inspector');"), ui_html.index("runDuplicateScan(seq)"))
+
+    def test_full_apk_audit_fixes_share_flac_cancel_race_lyrics_and_ui_bridges(self):
+        from duplicate_detector import DuplicateDetector
+        from platform_service import PlatformService
+        from lyrics_service import LyricsService
+
+        # 1. Share wrapper extraction + snd.sc platform detection
+        ps = PlatformService()
+        self.assertEqual(
+            ps._extract_clean_url("Here's a playlist for you! https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc."),
+            "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc",
+        )
+        self.assertEqual(ps.detect_platform("https://snd.sc/xyz123"), "soundcloud")
+
+        # 2. FLAC keep-both filename avoids overwriting existing .flac
+        existing_flac = os.path.join(self.music_dir, "Night Drive - Synthwave.flac")
+        with open(existing_flac, "wb") as f:
+            f.write(make_minimal_flac_bytes())
+        det = DuplicateDetector(self.music_dir)
+        out_path, out_name = det.get_destination_filename("Night Drive", "Synthwave", allow_copy=True, ext=".flac")
+        self.assertEqual(out_name, "Night Drive - Synthwave (1).flac")
+        self.assertNotEqual(os.path.abspath(out_path), os.path.abspath(existing_flac))
+
+        # 3. FLAC Vorbis lyrics embed even when save_lrc_file=False + Local Vault source tag
+        target_flac = os.path.join(self.music_dir, "Embed Check - Artist.flac")
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.tmpl = opts["outtmpl"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, query, download=True):
+                raw = self.tmpl.replace("%(ext)s", "webm")
+                with open(raw, "wb") as rf:
+                    rf.write(b"AUDIO")
+                return {"title": query, "duration": 180}
+
+        def fake_jni_audio(in_path, out_path, codec, bitrate):
+            payload = make_minimal_flac_bytes() if str(codec).lower() == "flac" else make_minimal_mp3_bytes()
+            with open(out_path, "wb") as f:
+                f.write(payload)
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(fake_jni_audio)
+        trk = {"id": "fl1", "index": 1, "title": "Embed Check", "artist": "Artist", "duration_ms": 180000}
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value={"synced": "[00:01.00]Line One", "plain": "Line One", "source": "LRCLIB"}):
+            w = DownloadWorker(
+                tracks=[trk],
+                destination_folder=self.music_dir,
+                audio_quality="flac",
+                embed_lyrics=True,
+                save_lrc_file=False,
+                export_public_music=False,
+            )
+            w.run()
+
+        self.assertEqual(w.stats["completed"], 1)
+        self.assertFalse(os.path.exists(os.path.splitext(target_flac)[0] + ".lrc"))
+        loaded_lyr = LyricsService.load_local_lyrics(target_flac)
+        self.assertIsNotNone(loaded_lyr)
+        self.assertIn("[00:01.00]Line One", loaded_lyr["synced"])
+        self.assertEqual(loaded_lyr["source"], "Local Vault")
+
+        # 3b. Headless duplicate check with no callback skips cleanly instead of hanging
+        w_headless = DownloadWorker(
+            tracks=[{"id": "t_headless", "title": "Night Drive", "artist": "Synthwave"}],
+            destination_folder=self.music_dir,
+        )
+        w_headless.run()
+        self.assertEqual(w_headless.stats["skipped"], 1)
+
+        # 4. cancel_track on another track does NOT skip Track A awaiting duplicate decision
+        prompts = []
+        w_dup = DownloadWorker(tracks=[{"id": "tA", "title": "Night Drive", "artist": "Synthwave"}], destination_folder=self.music_dir)
+        t_a = w_dup.tracks[0]
+        def fake_prompt(tr, info):
+            prompts.append(tr["id"])
+            # Cancel unrelated track B while waiting, then resolve track A with skip
+            def _driver():
+                import time as _t
+                _t.sleep(0.08)
+                w_dup.cancel_track(track_id="unrelated_B")
+                _t.sleep(0.15)
+                w_dup.provide_duplicate_decision("download_again")
+            threading.Thread(target=_driver, daemon=True).start()
+
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value=None):
+            w_dup.on_duplicate_detected = fake_prompt
+            w_dup.run()
+        self.assertEqual(prompts, ["tA"])
+        self.assertEqual(w_dup.stats["completed"], 1)
+        self.assertEqual(w_dup.stats["skipped"], 0)
+
+        # 5. Kotlin + HTML audit checks
+        android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as fh:
+            main_kt = fh.read()
+        self.assertIn("fun readClipboardText()", main_kt)
+        self.assertIn("isPageLoaded", main_kt)
+
+        with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt"), encoding="utf-8") as fh:
+            storage_kt = fh.read()
+        self.assertIn("resolveContentAudioExt", storage_kt)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            ui_html = fh.read()
+        for expected in ("lyricsFetchSeq", "isSeeking", "syncMuteButtonUI", "readClipboardText", "extractMusicUrl"):
+            self.assertIn(expected, ui_html)
 
 
 if __name__ == "__main__":

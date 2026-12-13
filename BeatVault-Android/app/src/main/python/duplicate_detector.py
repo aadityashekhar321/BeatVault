@@ -544,7 +544,8 @@ class DuplicateDetector:
         track_index: int = 1,
         template: str = "title_artist",
         allow_copy: bool = True,
-        existing_names: Optional[set] = None
+        existing_names: Optional[set] = None,
+        ext: str = ".mp3",
     ) -> Tuple[str, str]:
         """
         Determines the output filename based on user-selected naming template:
@@ -575,8 +576,10 @@ class DuplicateDetector:
             else:
                 base_name = clean_title
 
-        ext = ".mp3"
-        filename = f"{base_name}{ext}"
+        norm_ext = str(ext or ".mp3").strip().lower()
+        if not norm_ext.startswith("."):
+            norm_ext = f".{norm_ext}"
+        filename = f"{base_name}{norm_ext}"
         full_path = os.path.join(self.target_directory, filename)
         lower_existing = {str(n).lower() for n in (existing_names or ())}
 
@@ -586,7 +589,7 @@ class DuplicateDetector:
         # Find safe incremental suffix
         counter = 1
         while True:
-            candidate_filename = f"{base_name} ({counter}){ext}"
+            candidate_filename = f"{base_name} ({counter}){norm_ext}"
             candidate_path = os.path.join(self.target_directory, candidate_filename)
             if not os.path.exists(candidate_path) and candidate_filename.lower() not in lower_existing:
                 return candidate_path, candidate_filename

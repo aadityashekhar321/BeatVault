@@ -24,9 +24,9 @@ class AndroidHostBridge(private val context: Context) {
     fun convertAudio(inputPath: String, outputPath: String, codec: String, bitrate: String): Boolean {
         val normBitrate = bitrate.filter { it.isDigit() }.ifEmpty { "192" }
         val command = if (codec.lowercase() == "flac") {
-            "-y -i ${quoteArg(inputPath)} -vn -c:a flac ${quoteArg(outputPath)}"
+            "-y -i ${quoteArg(inputPath)} -vn -sn -dn -c:a flac ${quoteArg(outputPath)}"
         } else {
-            "-y -i ${quoteArg(inputPath)} -vn -c:a libmp3lame -b:a ${normBitrate}k ${quoteArg(outputPath)}"
+            "-y -i ${quoteArg(inputPath)} -vn -sn -dn -c:a libmp3lame -b:a ${normBitrate}k ${quoteArg(outputPath)}"
         }
 
         val session = FFmpegKit.execute(command)
