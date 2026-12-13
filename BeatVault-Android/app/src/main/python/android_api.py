@@ -2,6 +2,7 @@ import os
 import re
 import glob
 import json
+import copy
 import time
 import shutil
 import hashlib
@@ -48,6 +49,11 @@ class AndroidAppAPI:
 
         self._event_lock = threading.Lock()
         self._meta_lock = threading.Lock()
+        self._detector_cache_lock = threading.Lock()
+        self._cached_detector: Optional[DuplicateDetector] = None
+        self._cached_saf_sig: Optional[Tuple[Tuple[str, int, int], ...]] = None
+        self._playlist_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._playlist_cache_ttl_sec = 180.0
         self._event_seq = 0
         self._events: deque = deque(maxlen=500)
         self._purge_legacy_apk_cache()
@@ -226,11 +232,23 @@ class AndroidAppAPI:
             logger.error(f"Error saving settings: {e}")
             return {"success": False, "error": str(e)}
 
-    def load_playlist(self, url: str) -> Dict[str, Any]:
+    def load_playlist(self, url: str, force_refresh: bool = False) -> Dict[str, Any]:
         if not url or not isinstance(url, str) or not url.strip():
             return {"success": False, "error": "Invalid or empty URL"}
+        clean_url = url.strip()
+        now = time.monotonic()
+        if not force_refresh:
+            with self._meta_lock:
+                cached = self._playlist_cache.get(clean_url)
+                if cached and (now - cached[0]) <= self._playlist_cache_ttl_sec:
+                    return {"success": True, "data": copy.deepcopy(cached[1]), "cached": True}
         try:
-            data = self._platform_service.fetch_metadata(url.strip())
+            data = self._platform_service.fetch_metadata(clean_url)
+            with self._meta_lock:
+                if len(self._playlist_cache) >= 12:
+                    oldest_key = min(self._playlist_cache, key=lambda k: self._playlist_cache[k][0])
+                    self._playlist_cache.pop(oldest_key, None)
+                self._playlist_cache[clean_url] = (time.monotonic(), copy.deepcopy(data))
             return {"success": True, "data": data}
         except Exception as e:
             logger.error(f"Error loading playlist: {e}")
@@ -737,6 +755,11 @@ class AndroidAppAPI:
                 freed_bytes += size_before
             except Exception:
                 pass
+        with self._meta_lock:
+            self._playlist_cache.clear()
+        with self._detector_cache_lock:
+            self._cached_detector = None
+            self._cached_saf_sig = None
         return {
             "success": True,
             "freed_bytes": freed_bytes,
@@ -751,14 +774,52 @@ class AndroidAppAPI:
         os.makedirs(target_dir, exist_ok=True)
         custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
         saf_entries = ffmpeg_bridge.list_saf_files(custom_tree_uri) if custom_tree_uri else []
+        if saf_entries:
+            with self._meta_lock:
+                saf_meta_map = self._load_json_cache("saf_meta_cache.json")
+            enriched_saf = []
+            for entry in saf_entries:
+                uri = str(entry.get("uri") or "")
+                meta = saf_meta_map.get(uri) if uri else None
+                if isinstance(meta, dict) and (meta.get("title") or meta.get("artist")):
+                    merged = dict(entry)
+                    if meta.get("title"):
+                        merged["title"] = meta["title"]
+                    if meta.get("artist"):
+                        merged["artist"] = meta["artist"]
+                    enriched_saf.append(merged)
+                else:
+                    enriched_saf.append(entry)
+            saf_entries = enriched_saf
+
+        saf_sig = tuple(
+            (str(e.get("uri") or ""), int(e.get("size_bytes") or 0), int(e.get("last_modified_ms") or 0))
+            for e in saf_entries
+        )
+        id3_cache_path = os.path.join(self._app_files_dir, "cache", "id3_meta_cache.json")
+
         try:
-            detector = DuplicateDetector(target_dir, extra_entries=saf_entries)
+            with self._detector_cache_lock:
+                detector = self._cached_detector
+                if detector is None or detector.target_directory != target_dir:
+                    detector = DuplicateDetector(
+                        target_dir,
+                        extra_entries=saf_entries,
+                        meta_cache_path=id3_cache_path,
+                    )
+                    self._cached_detector = detector
+                    self._cached_saf_sig = saf_sig
+                elif self._cached_saf_sig != saf_sig:
+                    detector.refresh_cache(extra_entries=saf_entries)
+                    self._cached_saf_sig = saf_sig
+
+                dups = detector.check_duplicates_batch(tracks)
+
             duplicate_count = 0
             results = []
-            for track in tracks:
+            for track, dup in zip(tracks, dups):
                 if not isinstance(track, dict):
                     continue
-                dup = detector.check_duplicate(track.get("title", ""), track.get("artist", ""))
                 copy_t = dict(track)
                 if dup:
                     duplicate_count += 1

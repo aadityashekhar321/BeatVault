@@ -75,7 +75,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.2")
+        self.assertEqual(initial["app_version"], "1.7.3")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertEqual(initial["settings"]["theme_accent"], "green")
@@ -224,7 +224,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.2")
+                self.assertEqual(health["version"], "1.7.3")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -759,6 +759,125 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         updater_src = _read_text("app", "src", "main", "python", "updater.py")
         self.assertNotIn("download_release_asset", updater_src)
+
+    def test_http_403_recovery_avoids_forced_debug_clients_and_retries_fallbacks(self):
+        captured_opts = []
+        captured_queries = []
+
+        def fake_jni_ffmpeg(in_path, out_path, codec, bitrate):
+            with open(out_path, "wb") as f:
+                f.write(make_minimal_mp3_bytes())
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(fake_jni_ffmpeg)
+
+        class RetryYDL:
+            def __init__(self, opts):
+                self.opts = opts
+                self.tmpl = opts.get("outtmpl", "")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, query, download=True):
+                if not download:
+                    return {
+                        "entries": [
+                            {"id": "vid_primary", "title": "Blinding Lights (Audio)", "duration": 200},
+                            {"id": "vid_backup", "title": "Blinding Lights - The Weeknd", "duration": 201},
+                        ]
+                    }
+                captured_opts.append(self.opts)
+                captured_queries.append(query)
+                # Leave a stale .part file on HTTP 403 attempt #1, succeed cleanly on HLS/alternate client fallback
+                if len(captured_opts) == 1:
+                    stale_part = self.tmpl.replace("%(ext)s", "webm.part")
+                    with open(stale_part, "wb") as pf:
+                        pf.write(b"PARTIAL_403")
+                    raise Exception("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+                raw_path = self.tmpl.replace("%(ext)s", "mp4")
+                with open(raw_path, "wb") as rf:
+                    rf.write(b"HLS_AUDIO_STREAM")
+                return {"title": "Blinding Lights", "duration": 200}
+
+        trk = {"id": "sp1", "index": 1, "title": "Blinding Lights", "artist": "The Weeknd", "duration_ms": 200000}
+        with patch("downloader.yt_dlp.YoutubeDL", RetryYDL), \
+             patch("downloader.time.sleep"), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.embed_lyrics_to_mp3", return_value=True):
+            worker = DownloadWorker(
+                tracks=[trk],
+                destination_folder=self.music_dir,
+                playlist_title="Spotify Mix",
+                export_public_music=False,
+            )
+            worker.run()
+
+        self.assertEqual(worker.stats["completed"], 1)
+        self.assertEqual(worker.stats["failed"], 0)
+        self.assertGreaterEqual(len(captured_opts), 2)
+        # Ensure broken hardcoded ["android_vr", "android", "web"] is absent from primary attempt
+        self.assertNotIn("extractor_args", captured_opts[0])
+        self.assertIn("m3u8", captured_opts[1].get("format", ""))
+        self.assertTrue(os.path.isfile(trk["destination_file"]))
+
+    def test_fast_duplicate_scan_playlist_cache_and_progressive_ui(self):
+        from duplicate_detector import DuplicateDetector
+        from platform_service import PlatformService
+
+        ps = PlatformService()
+        normalized = ps._normalize_youtube_inspect_url(
+            "https://www.youtube.com/watch?v=fHI8X4OXluQ&list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj"
+        )
+        self.assertEqual(normalized, "https://www.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj")
+        mix_url = "https://www.youtube.com/watch?v=fHI8X4OXluQ&list=RDfHI8X4OXluQ"
+        self.assertEqual(ps._normalize_youtube_inspect_url(mix_url), mix_url)
+
+        existing = os.path.join(self.music_dir, "Night Drive - Synthwave.mp3")
+        with open(existing, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        for i in range(40):
+            with open(os.path.join(self.music_dir, f"Filler Song {i} - Artist {i}.mp3"), "wb") as ff:
+                ff.write(b"\x00" * 32)
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        sample_tracks = [{"id": f"s{i}", "title": f"Unmatched Track {i}", "artist": f"Indie {i}"} for i in range(74)]
+        sample_tracks.append({"id": "s_dup", "title": "Night Drives", "artist": "Synthwave"})
+
+        scan_res = api.scan_duplicates(sample_tracks)
+        self.assertTrue(scan_res["success"])
+        self.assertEqual(scan_res["duplicate_count"], 1)
+        self.assertIsNotNone(scan_res["tracks"][-1]["duplicate_info"])
+        self.assertTrue(os.path.isfile(os.path.join(self.files_dir, "cache", "id3_meta_cache.json")))
+
+        # Second scan hits warm cache cleanly
+        scan_res2 = api.scan_duplicates(sample_tracks)
+        self.assertEqual(scan_res2["duplicate_count"], 1)
+
+        # Playlist TTL cache avoids repeated network metadata calls
+        calls = []
+        def fake_fetch(url):
+            calls.append(url)
+            return {"title": "Cached 75", "tracks": list(sample_tracks), "track_count": 75}
+
+        with patch.object(api._platform_service, "fetch_metadata", side_effect=fake_fetch):
+            r1 = api.load_playlist("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+            r2 = api.load_playlist("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        self.assertTrue(r1["success"])
+        self.assertTrue(r2["success"])
+        self.assertTrue(r2.get("cached"))
+        self.assertEqual(len(calls), 1)
+
+        # Verify mobile UI shows Inspector immediately before background duplicate scan + lazy thumbnails
+        html_path = os.path.join(MOBILE_GUI_DIR, "index.html")
+        with open(html_path, encoding="utf-8") as fh:
+            ui_html = fh.read()
+        self.assertIn("App.inspectSeq", ui_html)
+        self.assertIn("img.loading = 'lazy';", ui_html)
+        self.assertLess(ui_html.index("switchView('inspector');"), ui_html.index("runDuplicateScan(seq)"))
 
 
 if __name__ == "__main__":

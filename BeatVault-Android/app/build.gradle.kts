@@ -12,8 +12,8 @@ android {
         applicationId = "com.beatvault.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 172
-        versionName = "1.7.2"
+        versionCode = 173
+        versionName = "1.7.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -89,7 +89,7 @@ chaquopy {
             buildPython(envPy)
         }
         pip {
-            install("yt-dlp>=2024.10.0")
+            install("yt-dlp>=2026.12.12")
             install("mutagen>=1.47.0")
             install("requests>=2.31.0")
         }

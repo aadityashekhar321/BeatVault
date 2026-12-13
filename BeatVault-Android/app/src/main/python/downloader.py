@@ -442,58 +442,93 @@ class DownloadWorker:
                 "status_message": track.get("status_message", "Completed"),
             })
 
-    def _smart_find_source(self, track: Dict[str, Any]) -> str:
+    def _smart_find_source_candidates(self, track: Dict[str, Any]) -> List[str]:
+        """Returns prioritized stream source URLs/queries so blocked matches fail over cleanly."""
         if track.get("direct_source_url"):
-            return track["direct_source_url"]
+            return [track["direct_source_url"]]
         title = track.get("title", "")
         artist = track.get("artist", "")
         target_duration = (track.get("duration_ms", 0) or 0) / 1000.0
-        fallback_query = f"ytsearch1:{artist} - {title} audio".strip()
+        base_query = f"{artist} - {title}".strip(" -")
+        fallback_query = f"ytsearch1:{base_query} audio".strip()
+        topic_fallback = f"ytsearch1:{base_query} topic audio".strip()
 
         if target_duration < 15:
-            return fallback_query
+            return [fallback_query, topic_fallback]
 
-        search_query = f"ytsearch5:{artist} - {title} audio".strip()
+        search_query = f"ytsearch5:{base_query} audio".strip()
         ydl_opts = {
             "extract_flat": True,
+            "no_check_formats": True,
+            "cachedir": False,
+            "socket_timeout": 12,
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
         }
 
+        candidates: List[str] = []
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(search_query, download=False)
                 entries = info.get("entries", []) if info else []
                 if not entries:
-                    return fallback_query
+                    return [fallback_query, topic_fallback]
 
                 title_lower = title.lower()
                 unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction"]
                 active_filter = [w for w in unwanted_tags if w not in title_lower]
 
-                best_url = None
-                smallest_diff = float("inf")
+                ranked_matches = []
+                untimed_matches = []
                 for entry in entries:
                     if not entry:
                         continue
                     cand_title = (entry.get("title") or "").lower()
-                    cand_dur = entry.get("duration") or 0
                     if any(w in cand_title for w in active_filter):
                         continue
+                    cand_url = entry.get("url") or (
+                        f"https://www.youtube.com/watch?v={entry.get('id')}" if entry.get("id") else None
+                    )
+                    if not cand_url:
+                        continue
+                    cand_dur = entry.get("duration") or 0
                     if cand_dur > 0:
                         diff = abs(cand_dur - target_duration)
-                        if diff <= 12 and diff < smallest_diff:
-                            smallest_diff = diff
-                            best_url = entry.get("url") or (
-                                f"https://www.youtube.com/watch?v={entry.get('id')}" if entry.get("id") else None
-                            )
-                if best_url:
-                    return best_url
+                        if diff <= 12:
+                            ranked_matches.append((diff, cand_url))
+                    else:
+                        untimed_matches.append(cand_url)
+
+                ranked_matches.sort(key=lambda pair: pair[0])
+                for _, cand_url in ranked_matches[:2]:
+                    if cand_url not in candidates:
+                        candidates.append(cand_url)
+                if not candidates and untimed_matches:
+                    candidates.append(untimed_matches[0])
         except Exception as e:
             logger.debug(f"Duration match fallback: {e}")
 
-        return fallback_query
+        for extra_q in (fallback_query, topic_fallback):
+            if extra_q not in candidates:
+                candidates.append(extra_q)
+        return candidates[:3]
+
+    def _smart_find_source(self, track: Dict[str, Any]) -> str:
+        return self._smart_find_source_candidates(track)[0]
+
+    @staticmethod
+    def _cleanup_temp_audio_files(temp_dir: str) -> None:
+        try:
+            for fname in os.listdir(temp_dir):
+                fpath = os.path.join(temp_dir, fname)
+                if os.path.isfile(fpath):
+                    try:
+                        os.remove(fpath)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
 
     def _download_and_convert(self, track: Dict[str, Any], final_output_path: str) -> bool:
         title = track.get("title", "")
@@ -504,7 +539,7 @@ class DownloadWorker:
             track["error_message"] = "Download cancelled by user"
             return False
 
-        query = self._smart_find_source(track)
+        candidates = self._smart_find_source_candidates(track)
 
         if not self._wait_if_paused(track):
             track["error_message"] = "Download cancelled by user"
@@ -543,8 +578,10 @@ class DownloadWorker:
                 track["status_message"] = "Encoding FLAC Lossless..." if is_flac else f"Converting audio to {bitrate}k MP3..."
                 self._emit_progress(track, 80.0)
 
-        # Pure-Python download ONLY (zero external subprocesses) -> JNI FFmpegKit converts safely on Android 10–16
-        ydl_opts = {
+        # Pure-Python download ONLY (zero external subprocesses) -> JNI FFmpegKit converts safely on Android 10–16.
+        # Avoid overriding player_client with android_vr/android/web which triggers HTTP 403 without Deno/PO-Token;
+        # let yt-dlp use built-in JS-free clients first, then fall back to HLS/M4A & alternate candidates on 403.
+        base_ydl_opts: Dict[str, Any] = {
             "format": "bestaudio/best",
             "outtmpl": temp_out_tmpl,
             "continuedl": True,
@@ -552,7 +589,8 @@ class DownloadWorker:
             "fragment_retries": 5,
             "extractor_retries": 3,
             "socket_timeout": 20,
-            "extractor_args": {"youtube": {"player_client": ["android_vr", "android", "web"]}},
+            "cachedir": False,
+            "no_color": True,
             "progress_hooks": [ytdl_progress_hook],
             "quiet": True,
             "no_warnings": True,
@@ -560,34 +598,86 @@ class DownloadWorker:
             "noplaylist": True,
         }
 
+        profile_variants: List[Dict[str, Any]] = [
+            {},
+            {
+                "format": "bestaudio[protocol*=m3u8]/bestaudio[ext=m4a]/bestaudio/best",
+                "extractor_args": {"youtube": {"player_client": ["visionos", "web_safari", "tv"]}},
+                "continuedl": False,
+            },
+        ]
+
         try:
             yt_thumbnail = None
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(query, download=True)
-                if self._is_cancelled(track):
-                    track["error_message"] = "Download cancelled by user"
-                    return False
-                if not info:
-                    track["error_message"] = "No authorized audio source found"
-                    return False
-                entry = info.get("entries", [info])[0] if "entries" in info else info
-                yt_thumbnail = entry.get("thumbnail")
-                if not yt_thumbnail and entry.get("thumbnails"):
-                    yt_thumbnail = entry["thumbnails"][-1].get("url")
+            raw_audio_file = None
+            last_error: Optional[Exception] = None
+
+            for cand_idx, cand_query in enumerate(candidates):
+                for prof_idx, extra_opts in enumerate(profile_variants):
+                    if not self._wait_if_paused(track):
+                        track["error_message"] = "Download cancelled by user"
+                        return False
+
+                    if cand_idx > 0 or prof_idx > 0:
+                        self._cleanup_temp_audio_files(temp_dir)
+                        track["status"] = "downloading"
+                        track["status_message"] = "Retrying alternate audio stream..."
+                        self._emit_progress(track, 16.0)
+                        time.sleep(0.5)
+                        if not self._wait_if_paused(track):
+                            track["error_message"] = "Download cancelled by user"
+                            return False
+
+                    attempt_opts = dict(base_ydl_opts)
+                    attempt_opts.update(extra_opts)
+                    try:
+                        with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                            info = ydl.extract_info(cand_query, download=True)
+                            if self._is_cancelled(track):
+                                track["error_message"] = "Download cancelled by user"
+                                return False
+                            if not info:
+                                last_error = RuntimeError("No authorized audio source found")
+                                continue
+                            entry = info.get("entries", [info])[0] if "entries" in info else info
+                            yt_thumbnail = entry.get("thumbnail")
+                            if not yt_thumbnail and entry.get("thumbnails"):
+                                yt_thumbnail = entry["thumbnails"][-1].get("url")
+
+                        for fname in os.listdir(temp_dir):
+                            fpath = os.path.join(temp_dir, fname)
+                            if (
+                                os.path.isfile(fpath)
+                                and not fname.endswith((".part", ".ytdl", ".tmp"))
+                                and os.path.getsize(fpath) > 0
+                            ):
+                                raw_audio_file = fpath
+                                break
+
+                        if raw_audio_file:
+                            break
+                        last_error = RuntimeError("Audio stream download produced empty file")
+                    except Exception as attempt_err:
+                        if self._is_cancelled(track) or "cancelled by user" in str(attempt_err).lower():
+                            track["error_message"] = "Download cancelled by user"
+                            return False
+                        last_error = attempt_err
+                        logger.warning(
+                            f"Download attempt failed for '{title}' (candidate {cand_idx + 1}, profile {prof_idx + 1}): {attempt_err}"
+                        )
+                        continue
+
+                if raw_audio_file:
+                    break
 
             if not self._wait_if_paused(track):
                 track["error_message"] = "Download cancelled by user"
                 return False
 
-            raw_audio_file = None
-            for fname in os.listdir(temp_dir):
-                fpath = os.path.join(temp_dir, fname)
-                if os.path.isfile(fpath) and not fname.endswith(".part") and os.path.getsize(fpath) > 0:
-                    raw_audio_file = fpath
-                    break
-
             if not raw_audio_file:
-                track["error_message"] = "Audio stream download produced empty file"
+                if last_error:
+                    raise last_error
+                track["error_message"] = "No authorized audio source found"
                 return False
 
             track["status"] = "converting"

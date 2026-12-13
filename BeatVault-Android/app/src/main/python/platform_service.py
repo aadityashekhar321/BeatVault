@@ -2,6 +2,7 @@ import os
 import re
 import json
 import logging
+from urllib.parse import urlparse, parse_qs
 from typing import Dict, Any, List, Optional
 import requests
 import yt_dlp
@@ -85,19 +86,42 @@ class PlatformService:
             except Exception:
                 raise ValueError("Unsupported or invalid link. Please provide a Spotify, YouTube, Apple Music, or SoundCloud link.")
 
+    @staticmethod
+    def _normalize_youtube_inspect_url(url: str) -> str:
+        """Converts watch?v=...&list=PL... playlist links to direct playlist?list=... URLs for faster flat extraction."""
+        try:
+            parsed = urlparse(url)
+            host = (parsed.netloc or "").lower()
+            if ("youtube.com" in host) and parsed.path == "/watch":
+                qs = parse_qs(parsed.query)
+                list_ids = qs.get("list") or []
+                if list_ids:
+                    list_id = list_ids[0].strip()
+                    # Auto-generated radio/mix lists (RD*) need the seed video ID; standard playlists do not
+                    if list_id and not list_id.startswith("RD"):
+                        prefix = "https://music.youtube.com" if "music.youtube.com" in host else "https://www.youtube.com"
+                        return f"{prefix}/playlist?list={list_id}"
+        except Exception:
+            pass
+        return url
+
     def _fetch_youtube_metadata(self, url: str) -> Dict[str, Any]:
         """Extracts metadata from YouTube or YouTube Music playlist / video."""
-        logger.info(f"Extracting YouTube metadata for: {url}")
+        inspect_url = self._normalize_youtube_inspect_url(url)
+        logger.info(f"Extracting YouTube metadata for: {inspect_url}")
         ydl_opts = {
             "extract_flat": "in_playlist",
             "skip_download": True,
+            "no_check_formats": True,
+            "cachedir": False,
+            "socket_timeout": 12,
             "quiet": True,
             "no_warnings": True,
             "ignoreerrors": True,
         }
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+            info = ydl.extract_info(inspect_url, download=False)
             if not info:
                 raise ValueError("Could not retrieve YouTube content from this link.")
 
@@ -376,6 +400,9 @@ class PlatformService:
         ydl_opts = {
             "extract_flat": "in_playlist",
             "skip_download": True,
+            "no_check_formats": True,
+            "cachedir": False,
+            "socket_timeout": 12,
             "quiet": True,
             "no_warnings": True,
             "ignoreerrors": True,

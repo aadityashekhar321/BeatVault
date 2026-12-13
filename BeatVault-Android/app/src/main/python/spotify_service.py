@@ -3,6 +3,7 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 import requests
+from requests.adapters import HTTPAdapter
 
 logger = logging.getLogger("spotify_service")
 
@@ -11,6 +12,9 @@ class SpotifyService:
         self.client_id = client_id
         self.client_secret = client_secret
         self.session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=8, pool_maxsize=8)
+        self.session.mount("https://", adapter)
+        self.session.mount("http://", adapter)
         self.session.headers.update({
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -58,7 +62,7 @@ class SpotifyService:
             candidate = f"https://{candidate}"
 
         try:
-            resp = self.session.get(candidate, allow_redirects=True, timeout=10)
+            resp = self.session.get(candidate, allow_redirects=True, timeout=(5, 8))
             if resp.url and self.parse_spotify_url(resp.url):
                 return resp.url
             # Some Branch.io / spotify.link pages return an HTML interstitial with the canonical URL in meta/links
@@ -109,7 +113,7 @@ class SpotifyService:
         logger.info(f"Fetching Spotify embed metadata from {embed_url}")
 
         try:
-            resp = self.session.get(embed_url, timeout=15)
+            resp = self.session.get(embed_url, timeout=(6, 12))
         except requests.RequestException as e:
             raise ConnectionError(f"Network error connecting to Spotify: {str(e)}")
 

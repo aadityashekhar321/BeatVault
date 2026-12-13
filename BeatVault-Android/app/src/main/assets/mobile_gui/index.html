@@ -980,7 +980,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.2</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.3</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1411,7 +1411,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.2 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.3 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -1638,7 +1638,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.2</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.3</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -1713,6 +1713,8 @@
         },
         playlist: null,
         inspectedTracks: [],
+        inspectSeq: 0,
+        isDuplicateScanning: false,
         inspectorFilter: 'all',
         inspectorSearch: '',
         queueActive: [],
@@ -2052,25 +2054,28 @@
           showToast('Paste a music URL or enter a song name', true);
           return;
         }
+        var seq = ++App.inspectSeq;
         var btn = el('ingestSubmitBtn');
         btn.disabled = true;
         var prevText = btn.textContent;
-        btn.textContent = 'Analyzing source...';
+        btn.textContent = 'Fetching tracks...';
 
         try {
           var mode = detectInputType(raw);
           if (mode === 'url') {
             var res = await apiPost('/api/load_playlist', { url: raw });
+            if (seq !== App.inspectSeq) return;
             if (!res || !res.success || !res.data) {
               showToast((res && res.error) || 'Failed to load playlist', true);
               return;
             }
             App.playlist = res.data;
             App.inspectedTracks = (res.data.tracks || []).map(function (t, i) {
-              return Object.assign({ index: i + 1, selected: true, duplicate_info: null }, t);
+              return Object.assign({ index: i + 1, selected: true, duplicate_info: null, _userToggled: false }, t);
             });
           } else {
             var sRes = await apiPost('/api/search_single_song', { query: raw });
+            if (seq !== App.inspectSeq) return;
             if (!sRes || !sRes.success || !Array.isArray(sRes.tracks) || !sRes.tracks.length) {
               showToast((sRes && sRes.error) || 'No matching tracks found', true);
               return;
@@ -2082,7 +2087,7 @@
               cover_url: sRes.tracks[0].cover_url || 'assets/icon-192.png'
             };
             App.inspectedTracks = sRes.tracks.map(function (t, i) {
-              return Object.assign({ selected: i === 0 }, t);
+              return Object.assign({ selected: i === 0, _userToggled: false }, t);
             });
           }
 
@@ -2094,9 +2099,17 @@
             cover: App.playlist.cover_url || ''
           });
 
-          await runDuplicateScan();
+          App.isDuplicateScanning = App.inspectedTracks.length > 0;
           renderInspector();
           switchView('inspector');
+
+          if (App.inspectedTracks.length) {
+            runDuplicateScan(seq).then(function () {
+              if (seq === App.inspectSeq) {
+                renderInspector();
+              }
+            });
+          }
         } catch (err) {
           showToast('Connection error: ' + err.message, true);
         } finally {
@@ -2105,27 +2118,57 @@
         }
       }
 
-      async function runDuplicateScan() {
-        if (!App.inspectedTracks.length) return;
+      async function runDuplicateScan(expectedSeq) {
+        if (!App.inspectedTracks.length) {
+          App.isDuplicateScanning = false;
+          return;
+        }
+        var seq = typeof expectedSeq === 'number' ? expectedSeq : App.inspectSeq;
+        App.isDuplicateScanning = true;
+        updateInspectorCountBadge();
         try {
+          var minimalTracks = App.inspectedTracks.map(function (t) {
+            return {
+              id: t.id || '',
+              title: t.title || '',
+              artist: t.artist || ''
+            };
+          });
           var res = await apiPost('/api/scan_duplicates', {
-            tracks: App.inspectedTracks,
+            tracks: minimalTracks,
             folder: App.settings.destinationFolder
           });
+          if (seq !== App.inspectSeq) return;
           if (res && res.success && Array.isArray(res.tracks)) {
-            App.inspectedTracks = res.tracks.map(function (t, i) {
-              var orig = App.inspectedTracks[i];
-              t.selected = orig ? Boolean(orig.selected) : true;
-              if (App.settings.autoSkipDupes && t.duplicate_info) {
-                t.selected = false;
+            App.inspectedTracks = App.inspectedTracks.map(function (orig, i) {
+              var scanned = res.tracks[i] || {};
+              orig.duplicate_info = scanned.duplicate_info || null;
+              if (scanned.status) orig.status = scanned.status;
+              if (scanned.status_message) orig.status_message = scanned.status_message;
+              if (!orig._userToggled && App.settings.autoSkipDupes && orig.duplicate_info) {
+                orig.selected = false;
               }
-              return t;
+              return orig;
             });
             showToast(res.duplicate_count > 0
               ? res.duplicate_count + ' duplicate(s) already in vault'
               : 'All tracks verified new on device');
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          if (seq === App.inspectSeq) {
+            App.isDuplicateScanning = false;
+            updateInspectorCountBadge();
+          }
+        }
+      }
+
+      function updateInspectorCountBadge() {
+        var badge = el('inspectorCountBadge');
+        if (!badge) return;
+        badge.textContent = App.isDuplicateScanning
+          ? App.inspectedTracks.length + ' tracks · checking vault...'
+          : App.inspectedTracks.length + ' tracks';
       }
 
       function renderInspector() {
@@ -2133,7 +2176,7 @@
         el('inspectorCover').src = p.cover_url || 'assets/icon-192.png';
         el('inspectorCover').onerror = function () { el('inspectorCover').src = 'assets/icon-192.png'; };
         el('inspectorPlatformBadge').textContent = String(p.platform || 'AUDIO').toUpperCase();
-        el('inspectorCountBadge').textContent = App.inspectedTracks.length + ' tracks';
+        updateInspectorCountBadge();
         el('inspector-heading').textContent = p.title || 'Inspector';
         el('inspectorAuthor').textContent = p.author || 'Mobile Vault Acquisition';
 
@@ -2161,6 +2204,7 @@
           cb.setAttribute('aria-label', 'Select ' + (t.title || 'Track'));
           cb.addEventListener('change', function () {
             t.selected = cb.checked;
+            t._userToggled = true;
             updateInspectorSelectionCount();
           });
 
@@ -2168,6 +2212,8 @@
           img.src = t.cover_url || 'assets/icon-192.png';
           img.alt = '';
           img.className = 'track-cover';
+          img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
 
           var meta = document.createElement('div');
@@ -3381,8 +3427,8 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.2');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.2');
+          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.3');
+          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.3');
           var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
@@ -3459,7 +3505,7 @@
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.2') + ').';
+                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.3') + ').';
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
