@@ -1029,7 +1029,6 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "analyzeAudioSource",
             "fisherYatesShuffle",
             "lyricOffsetSec",
-            "npSpeedBtn",
             "npSleepBtn",
             "npBack10Btn",
             "npFwd10Btn",
@@ -1041,7 +1040,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "SPECTRUM_CAPS",
         ):
             self.assertIn(expected, ui_html)
-        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "readClipboardText", "legacyCleanupDialog", "legacyCleanupCard"):
+        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "readClipboardText", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES"):
             self.assertNotIn(removed, ui_html)
 
     def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):

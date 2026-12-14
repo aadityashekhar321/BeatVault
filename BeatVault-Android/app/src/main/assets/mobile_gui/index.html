@@ -1122,6 +1122,22 @@
       transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.12s;
     }
 
+    .np-utility-row .np-pill-btn {
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 390px) {
+      .np-utility-row {
+        gap: 4px;
+      }
+      .np-utility-row .np-pill-btn {
+        padding: 0 8px;
+        font-size: 10.5px;
+        min-block-size: 32px;
+      }
+    }
+
     .np-pill-btn:active { transform: scale(0.96); }
     .np-pill-btn[aria-pressed="true"], .np-pill-btn.active {
       background: var(--accent-soft);
@@ -1918,7 +1934,6 @@
 
         <div class="np-utility-row" role="group" aria-label="Playback utilities">
           <button type="button" id="npBack10Btn" class="np-pill-btn" aria-label="Rewind 10 seconds">-10s</button>
-          <button type="button" id="npSpeedBtn" class="np-pill-btn" aria-label="Playback speed">1.0x</button>
           <button type="button" id="npSleepBtn" class="np-pill-btn" aria-label="Sleep timer" aria-pressed="false">Sleep</button>
           <button type="button" id="npShowVinylToggle" class="np-pill-btn" aria-pressed="true" aria-label="Toggle vinyl disc display">Vinyl</button>
           <button type="button" id="npQueueBtn" class="np-pill-btn" aria-label="Open playback queue">Queue</button>
@@ -2165,7 +2180,6 @@
           lyricsSpotlight: true,
           lyricSizePx: 17,
           lyricOffsetSec: 0,
-          playbackRate: 1.0,
           sleepMode: 'off',
           sleepEndAt: 0,
           sleepTimerId: null,
@@ -3305,7 +3319,7 @@
           if (isFinite(dur) && dur > 0) {
             navigator.mediaSession.setPositionState({
               duration: dur,
-              playbackRate: audioEl.playbackRate || 1,
+              playbackRate: 1.0,
               position: Math.min(Math.max(0, pos), dur)
             });
           }
@@ -3834,7 +3848,6 @@
 
         initSpectrumAudioContext();
         audioEl.src = track.stream_url;
-        audioEl.playbackRate = App.player.playbackRate || 1.0;
         el('npSeekSlider').value = '0';
         updateSeekSliderVisual(0);
         el('npCurrentTime').textContent = '0:00';
@@ -3858,7 +3871,6 @@
         if (!App.player.queue.length) return;
         if (audioEl.paused) {
           initSpectrumAudioContext();
-          audioEl.playbackRate = App.player.playbackRate || 1.0;
           audioEl.play().then(function () { App.player.playing = true; syncPlayerUI(); }).catch(function () {});
         } else {
           audioEl.pause();
@@ -3979,11 +3991,6 @@
         if (el('npUpNextCount')) el('npUpNextCount').textContent = '(' + App.player.queue.length + ') ›';
         if (el('npQueueBtn')) el('npQueueBtn').textContent = 'Queue (' + App.player.queue.length + ')';
 
-        if (el('npSpeedBtn')) {
-          var rate = App.player.playbackRate || 1.0;
-          el('npSpeedBtn').textContent = (rate === 1 ? '1.0' : String(rate)) + 'x';
-          el('npSpeedBtn').setAttribute('aria-pressed', String(rate !== 1.0));
-        }
         updateSleepPillUI();
 
         el('npShuffleBtn').classList.toggle('is-active', App.player.shuffle);
@@ -4636,17 +4643,6 @@
         }
         el('npBack10Btn').addEventListener('click', function () { scrubRelative(-10); });
         el('npFwd10Btn').addEventListener('click', function () { scrubRelative(10); });
-
-        var PLAYBACK_RATES = [1.0, 1.25, 1.5, 0.8];
-        el('npSpeedBtn').addEventListener('click', function () {
-          var idx = PLAYBACK_RATES.indexOf(App.player.playbackRate);
-          var nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
-          App.player.playbackRate = nextRate;
-          audioEl.playbackRate = nextRate;
-          syncMediaPositionState();
-          syncPlayerUI();
-          showToast('Playback speed: ' + (nextRate === 1 ? '1.0' : nextRate) + 'x');
-        });
 
         var SLEEP_MODES = ['off', '15', '30', 'end'];
         el('npSleepBtn').addEventListener('click', function () {

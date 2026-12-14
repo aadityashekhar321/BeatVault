@@ -604,16 +604,16 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
             'id="btnLyricOffsetUp"',
             "nudgeOffset",
             'id="nowPlayingDynamicTelemetry"',
-            'id="btnModalSpeed"',
             'id="btnModalSleep"',
             'id="btnModalOpenLocation"',
-            "cyclePlaybackRate",
             "cycleSleepTimer",
             "openCurrentTrackLocation",
             "scale-[0.985]",
             'id="nowPlayingShortcutStrip"',
         ):
             self.assertIn(token, self.gui_html, f"Desktop v1.7.4 token {token} missing")
+        for removed in ('id="btnModalSpeed"', 'id="modalSpeedLabel"', "cyclePlaybackRate", "playbackRate"):
+            self.assertNotIn(removed, self.gui_html, f"Speed control token {removed} must be removed")
         self.assertNotIn(">Dynamic Core<", self.gui_html, "Static Dynamic Core badge must be replaced by live telemetry")
 
 
