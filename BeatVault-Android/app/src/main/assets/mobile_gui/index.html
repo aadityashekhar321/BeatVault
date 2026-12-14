@@ -901,7 +901,23 @@
     }
     .artwork-stage::-webkit-scrollbar { display: none; }
 
-    /* Dual-mode Album Sleeve + Peeking Vinyl Showcase */
+    /* Dual-mode Glass Hero Card + Album Sleeve + Peeking Vinyl Showcase */
+    .np-hero-card {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 12px 10px;
+      border-radius: 24px;
+      background: linear-gradient(160deg, rgba(var(--np-art-rgb, 16, 185, 129), 0.14), rgba(14, 18, 26, 0.56) 68%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(18px);
+      transition: background 0.5s ease, border-color 0.4s ease;
+      flex-shrink: 0;
+    }
+
     .vinyl-showcase {
       position: relative;
       width: min(268px, 74vw);
@@ -915,18 +931,32 @@
 
     .vinyl-aura {
       position: absolute;
-      width: min(204px, 52vw);
-      height: min(204px, 52vw);
-      border-radius: 28px;
-      background: conic-gradient(from 0deg, var(--accent), transparent 36%, var(--accent-soft), transparent 76%, var(--accent));
-      opacity: 0.38;
-      filter: blur(22px);
+      width: min(214px, 54vw);
+      height: min(214px, 54vw);
+      border-radius: 32px;
+      background: radial-gradient(circle at 35% 35%, rgba(var(--np-art-rgb, 16, 185, 129), 0.58), transparent 64%),
+                  radial-gradient(circle at 70% 70%, rgba(var(--np-art-rgb2, 56, 189, 248), 0.46), transparent 68%);
+      opacity: 0.52;
+      filter: blur(26px);
       pointer-events: none;
-      transition: opacity 0.35s ease, transform 0.4s ease;
+      transition: opacity 0.45s ease, background 0.55s ease;
+    }
+
+    .vinyl-halo-ring {
+      position: absolute;
+      width: min(218px, 55vw);
+      height: min(218px, 55vw);
+      border-radius: 999px;
+      border: 2px solid rgba(var(--np-art-rgb, 16, 185, 129), 0.45);
+      box-shadow: 0 0 26px rgba(var(--np-art-rgb, 16, 185, 129), 0.42), inset 0 0 16px rgba(var(--np-art-rgb2, 56, 189, 248), 0.25);
+      pointer-events: none;
+      opacity: calc(0.18 + var(--np-halo-energy, 0) * 0.62);
+      transform: scale(calc(0.95 + var(--np-halo-energy, 0) * 0.13));
+      transition: transform 0.08s linear, opacity 0.1s linear, border-color 0.45s ease;
     }
 
     .vinyl-showcase.is-playing .vinyl-aura {
-      opacity: 0.56;
+      opacity: 0.72;
       animation: npAuraPulse 4.5s ease-in-out infinite alternate;
     }
 
@@ -1037,11 +1067,15 @@
     }
 
     @media (max-height: 680px) {
+      .np-hero-card {
+        padding: 10px 10px 8px;
+        gap: 6px;
+      }
       .vinyl-showcase {
         width: min(220px, 60vw);
         height: min(156px, 40vw);
       }
-      .album-sleeve, .vinyl-aura {
+      .album-sleeve, .vinyl-aura, .vinyl-halo-ring {
         width: min(156px, 40vw);
         height: min(156px, 40vw);
       }
@@ -1209,11 +1243,15 @@
       cursor: pointer;
     }
 
+    .lyrics-scroll.spotlight .lyric-line {
+      text-align: center;
+      transform-origin: center center;
+    }
+
     .lyrics-scroll.spotlight .lyric-line:not(.active) {
-      opacity: 0.38;
+      opacity: 0.36;
       filter: blur(0.45px);
-      transform: scale(0.97);
-      transform-origin: left center;
+      transform: scale(0.95);
     }
 
     .lyric-line.active {
@@ -1225,6 +1263,14 @@
       transform: translateX(3px) scale(1.015);
       opacity: 1;
       filter: none;
+    }
+
+    .lyrics-scroll.spotlight .lyric-line.active {
+      border-left: 0;
+      background: radial-gradient(ellipse at center, rgba(var(--np-art-rgb, 16, 185, 129), 0.26), transparent 76%);
+      box-shadow: none;
+      transform: scale(1.05);
+      text-shadow: 0 0 18px rgba(var(--np-art-rgb, 16, 185, 129), 0.72);
     }
 
     /* In-Player Slide-Up Queue Sheet */
@@ -1849,18 +1895,21 @@
 
       <!-- ARTWORK SHOWCASE PANE -->
       <div id="npArtworkPane" role="tabpanel" aria-labelledby="npTabArtwork" class="artwork-stage">
-        <div id="npVinylShowcase" class="vinyl-showcase" data-art-mode="vinyl">
-          <div class="vinyl-aura" aria-hidden="true"></div>
-          <div id="npVinylPlatter" class="vinyl-platter paused" aria-hidden="true">
-            <img id="npVinylCenterImg" src="assets/icon-192.png" alt="" class="vinyl-center-label">
-            <div class="vinyl-spindle"></div>
+        <div class="np-hero-card">
+          <div id="npVinylShowcase" class="vinyl-showcase" data-art-mode="vinyl">
+            <div class="vinyl-aura" aria-hidden="true"></div>
+            <div class="vinyl-halo-ring" aria-hidden="true"></div>
+            <div id="npVinylPlatter" class="vinyl-platter paused" aria-hidden="true">
+              <img id="npVinylCenterImg" src="assets/icon-192.png" alt="" class="vinyl-center-label">
+              <div class="vinyl-spindle"></div>
+            </div>
+            <div class="album-sleeve">
+              <img id="npCoverImg" src="assets/icon-192.png" alt="Album cover artwork" class="sleeve-cover">
+            </div>
           </div>
-          <div class="album-sleeve">
-            <img id="npCoverImg" src="assets/icon-192.png" alt="Album cover artwork" class="sleeve-cover">
-          </div>
-        </div>
 
-        <canvas id="spectrumCanvas" width="380" height="54" aria-hidden="true"></canvas>
+          <canvas id="spectrumCanvas" width="380" height="54" aria-hidden="true"></canvas>
+        </div>
 
         <div style="width:100%;text-align:center;">
           <div style="display:inline-flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;justify-content:center;">
@@ -3302,6 +3351,64 @@
       var SPECTRUM_ABORT = null;
       var SPECTRUM_AUDIO_CTX = null;
       var SPECTRUM_PREV_BARS = new Float32Array(24);
+      var SPECTRUM_CAPS = new Float32Array(24);
+      var COVER_COLOR_CACHE = {};
+      var COVER_SAMPLE_CANVAS = null;
+
+      function applyCoverThemeColors(rgb1, rgb2) {
+        var dlg = el('nowPlayingDialog');
+        if (!dlg) return;
+        dlg.style.setProperty('--np-art-rgb', rgb1 || '16, 185, 129');
+        dlg.style.setProperty('--np-art-rgb2', rgb2 || '56, 189, 248');
+      }
+
+      function extractCoverColors(imgEl) {
+        if (!imgEl || !imgEl.src) return;
+        var srcKey = imgEl.src;
+        if (COVER_COLOR_CACHE[srcKey]) {
+          applyCoverThemeColors(COVER_COLOR_CACHE[srcKey].c1, COVER_COLOR_CACHE[srcKey].c2);
+          return;
+        }
+        if (!imgEl.complete || !imgEl.naturalWidth) return;
+        try {
+          if (!COVER_SAMPLE_CANVAS) {
+            COVER_SAMPLE_CANVAS = document.createElement('canvas');
+            COVER_SAMPLE_CANVAS.width = 12;
+            COVER_SAMPLE_CANVAS.height = 12;
+          }
+          var sCtx = COVER_SAMPLE_CANVAS.getContext('2d', { willReadFrequently: true });
+          sCtx.clearRect(0, 0, 12, 12);
+          sCtx.drawImage(imgEl, 0, 0, 12, 12);
+          var data = sCtx.getImageData(0, 0, 12, 12).data;
+          var best1 = null, bestScore1 = -1;
+          var best2 = null, bestScore2 = -1;
+          for (var p = 0; p < data.length; p += 4) {
+            if (data[p + 3] < 120) continue;
+            var r = data[p], g = data[p + 1], b = data[p + 2];
+            var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+            var lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            var sat = mx > 0 ? (mx - mn) / mx : 0;
+            if (lum < 0.12 || lum > 0.92) continue;
+            var score = sat * 2.2 + (1 - Math.abs(lum - 0.54));
+            if (score > bestScore1) {
+              bestScore1 = score;
+              best1 = [r, g, b];
+            } else if (score > bestScore2 && best1) {
+              var dist = Math.abs(r - best1[0]) + Math.abs(g - best1[1]) + Math.abs(b - best1[2]);
+              if (dist > 90) {
+                bestScore2 = score;
+                best2 = [r, g, b];
+              }
+            }
+          }
+          var c1 = best1 ? best1.join(', ') : '16, 185, 129';
+          var c2 = best2 ? best2.join(', ') : (best1 ? best1.map(function (v) { return Math.min(255, Math.round(v * 0.7 + 75)); }).join(', ') : '56, 189, 248');
+          COVER_COLOR_CACHE[srcKey] = { c1: c1, c2: c2 };
+          applyCoverThemeColors(c1, c2);
+        } catch (_) {
+          applyCoverThemeColors('16, 185, 129', '56, 189, 248');
+        }
+      }
 
       async function analyzeAudioSource(streamUrl) {
         if (!streamUrl || SPECTRUM_CACHE[streamUrl]) return;
@@ -3431,6 +3538,9 @@
           fIdx = Math.min(env.numFrames - 1, Math.max(0, Math.floor((audioEl.currentTime || 0) * env.fps)));
         }
 
+        var dlgEl = el('nowPlayingDialog');
+        var energySum = 0;
+
         for (var i = 0; i < bars; i++) {
           var target;
           if (fIdx >= 0 && env) {
@@ -3442,11 +3552,32 @@
             target = 0.08;
           }
           SPECTRUM_PREV_BARS[i] = SPECTRUM_PREV_BARS[i] * 0.6 + target * 0.4;
-          var barH = Math.max(4, Math.round(SPECTRUM_PREV_BARS[i] * (cssH - 4)));
+          if (App.player.playing) {
+            SPECTRUM_CAPS[i] = Math.max(SPECTRUM_PREV_BARS[i], SPECTRUM_CAPS[i] - 0.015);
+          } else {
+            SPECTRUM_CAPS[i] = Math.max(0.08, SPECTRUM_CAPS[i] * 0.85);
+          }
+          if (i < 12) energySum += SPECTRUM_PREV_BARS[i];
+
+          var barX = i * (bw + gap);
+          var barH = Math.max(4, Math.round(SPECTRUM_PREV_BARS[i] * (cssH - 8)));
+          ctx.fillStyle = grad;
           ctx.globalAlpha = App.player.playing ? 0.92 : 0.35;
-          drawRoundedBar(ctx, i * (bw + gap), cssH - barH, bw, barH, 3);
+          drawRoundedBar(ctx, barX, cssH - barH, bw, barH, 3);
+
+          if (App.player.playing || SPECTRUM_CAPS[i] > 0.1) {
+            var capBottomY = Math.max(3, Math.round(SPECTRUM_CAPS[i] * (cssH - 8)) + 3);
+            var capY = Math.max(0, cssH - capBottomY - 2.5);
+            ctx.fillStyle = '#ffffff';
+            ctx.globalAlpha = App.player.playing ? 0.86 : 0.25;
+            drawRoundedBar(ctx, barX, capY, bw, 2.5, 1.25);
+          }
         }
         ctx.globalAlpha = 1;
+        if (dlgEl) {
+          var haloEnergy = App.player.playing ? Math.min(1, Math.max(0.08, (energySum / 12) * 1.45)) : 0;
+          dlgEl.style.setProperty('--np-halo-energy', haloEnergy.toFixed(3));
+        }
 
         if (App.player.playing) {
           App.rafId = window.requestAnimationFrame(drawSpectrumFrame);
@@ -3825,8 +3956,14 @@
         el('miniPlayIcon').innerHTML = playSvg;
         el('npPlayIcon').innerHTML = playSvg;
 
-        el('npCoverImg').src = coverUrl;
-        el('npCoverImg').onerror = function () { el('npCoverImg').src = 'assets/icon-192.png'; };
+        var npImg = el('npCoverImg');
+        npImg.onload = function () { extractCoverColors(npImg); };
+        npImg.onerror = function () {
+          npImg.src = 'assets/icon-192.png';
+          applyCoverThemeColors('16, 185, 129', '56, 189, 248');
+        };
+        npImg.src = coverUrl;
+        if (npImg.complete && npImg.naturalWidth) extractCoverColors(npImg);
         if (el('npVinylCenterImg')) {
           el('npVinylCenterImg').src = coverUrl;
           el('npVinylCenterImg').onerror = function () { el('npVinylCenterImg').src = 'assets/icon-192.png'; };

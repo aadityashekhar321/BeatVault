@@ -1012,6 +1012,10 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "npFwd10Btn",
             "initNowPlayingSwipeDismiss",
             "--slider-progress",
+            "np-hero-card",
+            "vinyl-halo-ring",
+            "extractCoverColors",
+            "SPECTRUM_CAPS",
         ):
             self.assertIn(expected, ui_html)
         for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI"):
