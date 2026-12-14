@@ -996,13 +996,14 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         for expected in (
             "lyricsFetchSeq",
             "isSeeking",
-            "syncMuteButtonUI",
             "readClipboardText",
             "extractMusicUrl",
             "createDocumentFragment",
             "truncation_note",
         ):
             self.assertIn(expected, ui_html)
+        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI"):
+            self.assertNotIn(removed, ui_html)
 
     def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):
         from unittest.mock import MagicMock
