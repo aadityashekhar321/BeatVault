@@ -615,10 +615,10 @@ class DownloadWorker:
                 track["error_message"] = "Failed to verify saved file at destination"
                 return False
 
-            # Embed Lyrics & save .lrc file if enabled
-            if self.embed_lyrics and not self._is_cancelled(track):
+            # Embed Lyrics & save .lrc file independently when either option is enabled
+            if (self.embed_lyrics or self.save_lrc_file) and not self._is_cancelled(track):
                 track["status"] = "converting"
-                track["status_message"] = "Fetching & embedding lyrics..."
+                track["status_message"] = "Fetching & syncing lyrics..."
                 self._emit_progress(track, 96.0)
                 try:
                     LyricsService.embed_lyrics_to_mp3(
@@ -626,10 +626,11 @@ class DownloadWorker:
                         title,
                         artist,
                         duration_sec=int(target_duration) if target_duration > 0 else None,
-                        save_lrc_file=self.save_lrc_file
+                        save_lrc_file=self.save_lrc_file,
+                        embed_tags=self.embed_lyrics
                     )
                 except Exception as lyr_err:
-                    logger.debug(f"Lyrics embedding skipped: {lyr_err}")
+                    logger.debug(f"Lyrics sync skipped: {lyr_err}")
 
             return True
 

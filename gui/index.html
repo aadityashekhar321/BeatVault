@@ -798,7 +798,7 @@
               <div class="flex flex-col gap-1">
                 <span class="text-[11px] font-bold uppercase text-on-surface-variant">Destination Target</span>
                 <span id="inspectorStoragePath" class="text-sm font-bold text-on-surface truncate max-w-[170px]">/Music/BeatVault</span>
-                <span class="text-[11px] text-secondary">SAF Write Access Active</span>
+                <span class="text-[11px] text-secondary">Local Folder Write Access</span>
               </div>
               <button type="button" onclick="App.settings.selectFolder()" class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-container-high text-secondary hover:bg-surface-bright transition-colors">
                 <span class="material-symbols-outlined text-[20px]">folder_open</span>
@@ -941,7 +941,7 @@
             </button>
           </div>
           <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-            <span class="px-3 py-1 rounded-full bg-surface-container border border-white/5 text-secondary font-medium">SAF Scoped Write</span>
+            <span class="px-3 py-1 rounded-full bg-surface-container border border-white/5 text-secondary font-medium">Direct Folder Write</span>
             <span class="px-3 py-1 rounded-full bg-surface-container border border-white/5 text-primary font-medium">ID3 v2.4 + LRC Auto-Sync</span>
           </div>
         </div>
@@ -979,7 +979,7 @@
               </div>
               <h1 class="text-3xl lg:text-4xl font-extrabold text-on-surface tracking-tight">Offline Music Library</h1>
               <div class="flex flex-wrap items-center gap-4 text-xs text-on-surface-variant font-medium">
-                <span id="libraryTrackCountBadge" class="tabular-nums">0 Tracks • 0 MB Cached</span>
+                <span id="libraryTrackCountBadge" class="tabular-nums">0 Tracks • 0 MB Used</span>
                 <span class="text-white/20">•</span>
                 <span id="libraryFlacPercent" class="text-secondary font-semibold flex items-center gap-1">
                   <span class="material-symbols-outlined text-[15px]">graphic_eq</span>
@@ -997,8 +997,8 @@
                   <circle id="libraryDonutSecondary" class="stroke-secondary transition-all duration-500" cx="18" cy="18" r="14" fill="none" stroke-width="4" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="0" stroke-linecap="round"></circle>
                 </svg>
                 <div class="flex flex-col">
-                  <span id="libraryStorageText" class="text-xs font-bold text-on-surface">0 MB Cached</span>
-                  <span class="text-[11px] text-on-surface-variant">SAF Scoped Vault</span>
+                  <span id="libraryStorageText" class="text-xs font-bold text-on-surface">0 MB Used</span>
+                  <span class="text-[11px] text-on-surface-variant">Local Music Vault</span>
                 </div>
               </div>
               <button id="btnShuffleAll" type="button" class="px-6 py-3 rounded-full bg-primary-container text-on-primary-container font-bold text-xs flex items-center gap-2.5 shadow-glow-primary hover:bg-primary hover:text-on-primary transition-all">
@@ -1087,19 +1087,19 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.4-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.5-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
-            <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, SAF scoped storage mounts, and worker concurrency.</p>
+            <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, and worker concurrency.</p>
           </div>
           <div class="flex items-center gap-3">
+            <span id="settingsAutoSaveStatus" class="px-3.5 py-2 rounded-xl bg-surface-container-high text-primary text-xs font-semibold flex items-center gap-1.5 border border-primary/20" aria-live="polite">
+              <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+              <span>Auto-Saved</span>
+            </span>
             <button id="btnResetSettings" type="button" class="px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all flex items-center gap-2 border border-white/5">
               <span class="material-symbols-outlined text-[17px]">restart_alt</span>
               <span>Reset Defaults</span>
-            </button>
-            <button id="btnSaveSettings" type="button" class="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs transition-all shadow-glow-primary flex items-center gap-2">
-              <span class="material-symbols-outlined text-[17px]">check_circle</span>
-              <span>Apply Changes</span>
             </button>
           </div>
         </div>
@@ -1109,7 +1109,7 @@
           <div class="flex flex-col gap-6">
             <!-- Audio Quality Profile Card -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-3">
                   <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary">
                     <span class="material-symbols-outlined text-[22px]">high_quality</span>
@@ -1119,7 +1119,16 @@
                     <p class="text-[11px] text-on-surface-variant">Select default bitrate &amp; stream encoding</p>
                   </div>
                 </div>
-                <span class="px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-bold">MP3 128 – 320 KBPS</span>
+                <span id="settingsQualityModeBadge" class="px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-bold">MP3 192 KBPS</span>
+              </div>
+
+              <!-- Inspector Override Banner (shown when Inspector uses 320kbps Max MP3) -->
+              <div id="settingsInspectorOverrideBanner" class="hidden p-3 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-between gap-3">
+                <div class="text-[11px] text-on-surface leading-snug">
+                  <strong class="text-primary font-bold">Inspector Override Active:</strong>
+                  Currently set to <strong>320kbps Max MP3</strong>. Picking a preset below switches Inspector back to standard MP3 mode.
+                </div>
+                <button id="btnUseMp3Preset" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary-container text-[11px] font-bold shrink-0 hover:bg-primary transition-all cursor-pointer">Use MP3 Preset</button>
               </div>
 
               <!-- Quality Options -->
@@ -1189,22 +1198,27 @@
                 </div>
                 <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-highest text-[10px] font-bold text-primary">
                   <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-                  <span>SCOPED STORAGE ACTIVE</span>
+                  <span>LOCAL FOLDER ACCESS</span>
                 </div>
               </div>
 
               <div class="p-3.5 rounded-xl bg-surface-container-lowest flex flex-col gap-2.5 border border-white/5">
                 <div class="flex items-center justify-between text-[11px]">
-                  <span class="font-bold text-on-surface-variant">DESTINATION MOUNT</span>
+                  <span class="font-bold text-on-surface-variant">DESTINATION FOLDER</span>
                   <span class="text-secondary font-semibold">READ / WRITE ACCESS</span>
                 </div>
-                <div class="flex items-center justify-between gap-3">
-                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 border border-white/5 focus:outline-none" value="" placeholder="Default: Music/BeatVault Downloads"/>
-                  <button id="btnChangeFolder" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/5">
+                <div class="flex items-center justify-between gap-2">
+                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 min-w-0 border border-white/5 focus:outline-none focus:border-primary/40" value="" placeholder="Default: Music/BeatVault Downloads"/>
+                  <button id="btnOpenDestFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1 border border-white/5" title="Open Destination Folder in File Explorer" aria-label="Open destination folder">
+                    <span class="material-symbols-outlined text-[16px]">folder_open</span>
+                    <span>Open</span>
+                  </button>
+                  <button id="btnChangeFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1 border border-white/5">
                     <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
                     <span>Change</span>
                   </button>
                 </div>
+                <p id="settingFolderStatus" class="hidden text-[11px] font-medium leading-snug"></p>
               </div>
 
               <!-- Filename Template Selector -->
@@ -1214,10 +1228,10 @@
                   <span class="text-[11px] text-on-surface-variant">Pattern used when saving tracks to disk</span>
                 </div>
                 <select id="settingFilenameTemplate" class="appearance-none bg-surface-container-high text-on-surface text-xs font-semibold px-3 py-1.5 rounded-lg border border-white/5 focus:outline-none cursor-pointer">
-                  <option value="title_artist">Title — Artist.mp3</option>
-                  <option value="artist_title">Artist — Title.mp3</option>
-                  <option value="title">Title.mp3</option>
-                  <option value="track_title">01. Title — Artist.mp3</option>
+                  <option value="title_artist">Title — Artist</option>
+                  <option value="artist_title">Artist — Title</option>
+                  <option value="title_only">Title Only</option>
+                  <option value="track_title_artist">01. Title — Artist</option>
                 </select>
               </div>
             </div>
@@ -1274,6 +1288,15 @@
                   <span class="text-[11px] text-on-surface-variant truncate">Writes time-coded lyric frames directly into audio metadata</span>
                 </div>
                 <input id="toggleEmbedLyrics" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer"/>
+              </div>
+
+              <!-- Toggle: Save External .LRC File -->
+              <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low border border-white/5">
+                <div class="flex flex-col min-w-0 pr-3">
+                  <span class="text-xs font-bold text-on-surface">Save External .LRC File</span>
+                  <span class="text-[11px] text-on-surface-variant truncate">Writes a companion .lrc lyrics file next to each track</span>
+                </div>
+                <input id="toggleSaveLrcFile" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer"/>
               </div>
 
               <!-- Toggle: Embed Artwork -->
@@ -1343,7 +1366,7 @@
                     <p class="text-[11px] text-on-surface-variant">Volume metrics &amp; disk buffer cleanup</p>
                   </div>
                 </div>
-                <span id="settingStorageTotalBadge" class="text-sm font-bold text-on-surface">0 MB Cached</span>
+                <span id="settingStorageTotalBadge" class="text-sm font-bold text-on-surface">0 MB Used</span>
               </div>
 
               <div class="flex flex-col gap-2.5">
@@ -1376,7 +1399,7 @@
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.4</span>
+                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.5</span>
                   </div>
                   <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
                 </div>
@@ -1906,11 +1929,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.4</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.5</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.4</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.5</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1">
           <span class="text-on-surface-variant font-medium">Release Highlights:</span>
@@ -2160,6 +2183,7 @@
           destinationFolder: '',
           destination_folder: '',
           embedLyrics: true,
+          saveLrcFile: true,
           embedArtwork: true,
           autoSkipDupes: true,
           wifiOnly: true,
@@ -3171,6 +3195,9 @@
         });
 
         this.updateSelectionSummary();
+        if (App.settings && typeof App.settings.syncQualityModeUI === 'function') {
+          App.settings.syncQualityModeUI();
+        }
       },
 
       renderTrackRows() {
@@ -3544,6 +3571,7 @@
           : `${quality}kbps MP3`;
         const template = App.state.settings.filenameTemplate || 'title_artist';
         const embedLyrics = App.state.settings.embedLyrics !== false;
+        const saveLrc = App.state.settings.saveLrcFile !== false;
         const embedArtwork = App.state.settings.embedArtwork !== false;
         const concurrency = App.state.settings.concurrency || 2;
 
@@ -3575,7 +3603,7 @@
               quality,
               template,
               embedLyrics,
-              embedLyrics,
+              saveLrc,
               concurrency,
               embedArtwork
             );
@@ -3821,6 +3849,7 @@
         const quality = App.state.targetQuality === 'flac' ? 'flac' : (App.state.settings.audioQuality || '192');
         const template = App.state.settings.filenameTemplate || 'title_artist';
         const embedLyrics = App.state.settings.embedLyrics !== false;
+        const saveLrc = App.state.settings.saveLrcFile !== false;
         const embedArtwork = App.state.settings.embedArtwork !== false;
 
         App.state.isDownloading = true;
@@ -3841,7 +3870,7 @@
               quality,
               template,
               embedLyrics,
-              embedLyrics,
+              saveLrc,
               1,
               embedArtwork
             );
@@ -4522,11 +4551,11 @@
 
         if (App.state.libraryTracks.length === 0) {
           App.state.filteredLibraryTracks = [];
-          if (countBadge) countBadge.textContent = '0 Tracks • 0 MB Cached';
+          if (countBadge) countBadge.textContent = '0 Tracks • 0 MB Used';
           if (flacBadge) {
             flacBadge.innerHTML = `<span class="material-symbols-outlined text-[15px]">graphic_eq</span> 0% Lossless FLAC`;
           }
-          if (storageText) storageText.textContent = '0 MB Cached';
+          if (storageText) storageText.textContent = '0 MB Used';
           if (donutPrimary) donutPrimary.setAttribute('stroke-dasharray', '0 100');
           if (donutSecondary) donutSecondary.setAttribute('stroke-dasharray', '0 100');
           if (emptyState) emptyState.classList.remove('hidden');
@@ -4560,13 +4589,13 @@
         }
 
         if (countBadge) {
-          countBadge.textContent = `${totalTracks} Tracks • ${totalMB >= 1024 ? (totalMB / 1024).toFixed(1) + ' GB' : totalMB.toFixed(1) + ' MB'} Cached`;
+          countBadge.textContent = `${totalTracks} Tracks • ${totalMB >= 1024 ? (totalMB / 1024).toFixed(1) + ' GB' : totalMB.toFixed(1) + ' MB'} Used`;
         }
         if (flacBadge) {
           flacBadge.innerHTML = `<span class="material-symbols-outlined text-[15px]">graphic_eq</span> ${flacPct}% Lossless FLAC`;
         }
         if (storageText) {
-          storageText.textContent = `${totalMB >= 1024 ? (totalMB / 1024).toFixed(1) + ' GB' : totalMB.toFixed(1) + ' MB'} Cached`;
+          storageText.textContent = `${totalMB >= 1024 ? (totalMB / 1024).toFixed(1) + ' GB' : totalMB.toFixed(1) + ' MB'} Used`;
         }
 
         let tracks = [...App.state.libraryTracks];
@@ -4764,12 +4793,18 @@
               activeIcon.classList.add('text-primary');
             }
 
+            const wasFlacOverride = App.state.targetQuality === 'flac';
             const selectedQ = card.getAttribute('data-quality') || '192';
+            App.state.targetQuality = 'mp3';
+            App.state.settings.targetQuality = 'mp3';
+            App.state.settings.target_quality = 'mp3';
             App.state.settings.audioQuality = selectedQ;
             App.state.settings.audio_quality = selectedQ;
             try {
               localStorage.setItem('beatvault_audio_quality', selectedQ);
+              localStorage.setItem('beatvault_target_quality', 'mp3');
             } catch (e) {}
+            this.syncQualityModeUI();
             this.save({ silent: true });
             if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
               App.inspector.updateQualityDisplay();
@@ -4777,8 +4812,32 @@
                 App.inspector.renderTrackRows();
               }
             }
+            if (wasFlacOverride) {
+              App.ui.showToast(`Switched to ${selectedQ} kbps MP3 preset (Inspector synced)`, 'info');
+            }
           });
         });
+
+        // Quick exit from Inspector 320kbps Max override in Settings
+        const useMp3Btn = document.getElementById('btnUseMp3Preset');
+        if (useMp3Btn) {
+          useMp3Btn.addEventListener('click', () => {
+            App.state.targetQuality = 'mp3';
+            App.state.settings.targetQuality = 'mp3';
+            App.state.settings.target_quality = 'mp3';
+            try { localStorage.setItem('beatvault_target_quality', 'mp3'); } catch (e) {}
+            this.syncQualityModeUI();
+            this.save({ silent: true });
+            if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
+              App.inspector.updateQualityDisplay();
+              if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
+                App.inspector.renderTrackRows();
+              }
+            }
+            const curQ = App.state.settings.audioQuality || '192';
+            App.ui.showToast(`Switched back to ${curQ} kbps MP3 preset`, 'info');
+          });
+        }
 
         // Concurrency Slider & Real-time Badge Sync + Auto-Persist
         const slider = document.getElementById('settingConcurrencySlider');
@@ -4797,28 +4856,44 @@
         }
 
         // Auto-save filename template and boolean toggles immediately on change
-        ['settingFilenameTemplate', 'toggleEmbedLyrics', 'toggleEmbedArtwork', 'toggleAutoSkipDupes'].forEach(id => {
+        ['settingFilenameTemplate', 'toggleEmbedLyrics', 'toggleSaveLrcFile', 'toggleEmbedArtwork', 'toggleAutoSkipDupes'].forEach(id => {
           const el = document.getElementById(id);
           if (el) {
             el.addEventListener('change', () => this.save({ silent: true }));
           }
         });
 
-        // Change Folder Button & Direct Path Input Sync
+        // Open, Change & Direct Path Input Validation/Sync
+        const openDestBtn = document.getElementById('btnOpenDestFolder');
+        if (openDestBtn) {
+          openDestBtn.addEventListener('click', () => {
+            const inputEl = document.getElementById('settingDestinationFolder');
+            this.openFolder(inputEl ? inputEl.value.trim() : '');
+          });
+        }
         const changeFolderBtn = document.getElementById('btnChangeFolder');
         if (changeFolderBtn) {
           changeFolderBtn.addEventListener('click', () => this.selectFolder());
         }
         const folderInputEl = document.getElementById('settingDestinationFolder');
         if (folderInputEl) {
+          folderInputEl.addEventListener('input', () => {
+            const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
+            this.showFolderValidationMessage(val, false);
+          });
           folderInputEl.addEventListener('change', async () => {
             const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
-            if (val) {
-              this.applyFolderToUI(val);
-              await this.save();
-              if (App.state.loadedTracks && App.state.loadedTracks.length > 0 && App.inspector && App.inspector.scanFolderDuplicates) {
-                App.inspector.scanFolderDuplicates();
-              }
+            const check = await this.validateFolderPath(val);
+            if (!check.valid) {
+              App.ui.showToast(check.reason || 'Invalid folder path — reverted to default', 'error');
+              this.applyFolderToUI(check.resolved_path);
+              await this.save({ silent: true });
+              return;
+            }
+            this.applyFolderToUI(check.resolved_path || val);
+            await this.save();
+            if (App.state.loadedTracks && App.state.loadedTracks.length > 0 && App.inspector && App.inspector.scanFolderDuplicates) {
+              App.inspector.scanFolderDuplicates();
             }
           });
         }
@@ -4827,12 +4902,6 @@
         const clearCacheBtn = document.getElementById('btnClearCache');
         if (clearCacheBtn) {
           clearCacheBtn.addEventListener('click', () => this.clearCache());
-        }
-
-        // Save & Reset Buttons
-        const saveBtn = document.getElementById('btnSaveSettings');
-        if (saveBtn) {
-          saveBtn.addEventListener('click', () => this.save());
         }
 
         const resetBtn = document.getElementById('btnResetSettings');
@@ -4872,6 +4941,7 @@
         if (App.state.diskStats) {
           App.state.diskStats.cache_bytes = 0;
         }
+        this.syncQualityModeUI();
         this.updateStorageMetrics();
         const freedLabel = App.ui && App.ui.formatBytes ? App.ui.formatBytes(freedBytes) : `${Math.round(freedBytes / (1024 * 1024))} MB`;
         App.ui.showToast(
@@ -4888,6 +4958,7 @@
 
         const folderInput = document.getElementById('settingDestinationFolder');
         if (folderInput) folderInput.value = folder;
+        this.showFolderValidationMessage(folder, true);
 
         const parts = folder.replace(/\\/g, '/').split('/').filter(Boolean);
         const shortName = parts[parts.length - 1] || 'BeatVault Downloads';
@@ -4905,6 +4976,67 @@
         if (inspectorPath) {
           inspectorPath.textContent = folder;
           inspectorPath.title = folder;
+        }
+      },
+
+      showFolderValidationMessage(folder, hideWhenValid = true) {
+        const statusEl = document.getElementById('settingFolderStatus');
+        if (!statusEl) return;
+        if (this.isInvalidFolderPath(folder)) {
+          statusEl.textContent = 'Enter a full folder path (e.g. C:\\Users\\...\\Music) or BeatVault will use the default folder.';
+          statusEl.className = 'text-[11px] font-medium leading-snug text-error';
+          return;
+        }
+        if (hideWhenValid) {
+          statusEl.className = 'hidden text-[11px] font-medium leading-snug';
+          statusEl.textContent = '';
+        } else {
+          statusEl.textContent = 'Press Enter or click outside to apply folder path.';
+          statusEl.className = 'text-[11px] font-medium leading-snug text-secondary';
+        }
+      },
+
+      async validateFolderPath(folder) {
+        const clean = String(folder || '').trim().replace(/^["']|["']$/g, '');
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.validate_folder && !window.__beatvaultMockPywebview) {
+          try {
+            const res = await window.pywebview.api.validate_folder(clean);
+            if (res && res.success) {
+              const statusEl = document.getElementById('settingFolderStatus');
+              if (statusEl) {
+                if (res.valid) {
+                  statusEl.textContent = res.reason || 'Valid writable folder';
+                  statusEl.className = 'text-[11px] font-medium leading-snug text-primary';
+                } else {
+                  statusEl.textContent = res.reason || 'Invalid or unwritable path — using default folder';
+                  statusEl.className = 'text-[11px] font-medium leading-snug text-error';
+                }
+              }
+              return res;
+            }
+          } catch (e) {}
+        }
+        const localValid = !this.isInvalidFolderPath(clean);
+        this.showFolderValidationMessage(clean, localValid);
+        return { valid: localValid, resolved_path: localValid ? clean : (App.state.settings.destinationFolder || ''), reason: localValid ? 'Valid folder' : 'Invalid or relative path' };
+      },
+
+      syncQualityModeUI() {
+        const isFlacOverride = App.state.targetQuality === 'flac';
+        const q = (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || '192';
+        const badge = document.getElementById('settingsQualityModeBadge');
+        if (badge) {
+          badge.textContent = isFlacOverride ? '320KBPS MAX (INSPECTOR)' : `MP3 ${q} KBPS`;
+          badge.classList.toggle('text-primary', isFlacOverride);
+          badge.classList.toggle('text-secondary', !isFlacOverride);
+        }
+        const banner = document.getElementById('settingsInspectorOverrideBanner');
+        if (banner) {
+          banner.classList.toggle('hidden', !isFlacOverride);
+        }
+        const optionsGrid = document.getElementById('settingsQualityOptions');
+        if (optionsGrid) {
+          optionsGrid.classList.toggle('opacity-70', isFlacOverride);
         }
       },
 
@@ -5017,7 +5149,9 @@
         }
 
         const template = document.getElementById('settingFilenameTemplate');
-        const resolvedTemplate = s.filenameTemplate || s.filename_template || 'title_artist';
+        let resolvedTemplate = s.filenameTemplate || s.filename_template || 'title_artist';
+        if (resolvedTemplate === 'title') resolvedTemplate = 'title_only';
+        if (resolvedTemplate === 'track_title') resolvedTemplate = 'track_title_artist';
         if (template) {
           template.value = resolvedTemplate;
           App.state.settings.filenameTemplate = resolvedTemplate;
@@ -5029,6 +5163,12 @@
         if (embedLyrics) embedLyrics.checked = resolvedEmbedLyrics;
         App.state.settings.embedLyrics = resolvedEmbedLyrics;
         App.state.settings.embed_lyrics = resolvedEmbedLyrics;
+
+        const saveLrc = document.getElementById('toggleSaveLrcFile');
+        const resolvedSaveLrc = s.saveLrcFile !== undefined ? !!s.saveLrcFile : (s.save_lrc_file !== undefined ? !!s.save_lrc_file : true);
+        if (saveLrc) saveLrc.checked = resolvedSaveLrc;
+        App.state.settings.saveLrcFile = resolvedSaveLrc;
+        App.state.settings.save_lrc_file = resolvedSaveLrc;
 
         const embedArt = document.getElementById('toggleEmbedArtwork');
         const resolvedEmbedArt = s.embedArtwork !== undefined ? !!s.embedArtwork : (s.embed_artwork !== undefined ? !!s.embed_artwork : true);
@@ -5083,6 +5223,7 @@
           }
         });
 
+        this.syncQualityModeUI();
         this.updateStorageMetrics();
 
         if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
@@ -5123,7 +5264,7 @@
 
         const badge = document.getElementById('settingStorageTotalBadge');
         if (badge) {
-          badge.textContent = audioMb >= 1024 ? `${(audioMb / 1024).toFixed(1)} GB Cached` : `${Math.round(audioMb)} MB Cached`;
+          badge.textContent = audioMb >= 1024 ? `${(audioMb / 1024).toFixed(1)} GB Used` : `${Math.round(audioMb)} MB Used`;
         }
 
         const legendFlac = document.getElementById('settingLegendFlac');
@@ -5168,13 +5309,20 @@
         const slider = document.getElementById('settingConcurrencySlider');
         const template = document.getElementById('settingFilenameTemplate');
         const embedLyrics = document.getElementById('toggleEmbedLyrics');
+        const saveLrc = document.getElementById('toggleSaveLrcFile');
         const embedArt = document.getElementById('toggleEmbedArtwork');
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
+
+        const autoSaveStatus = document.getElementById('settingsAutoSaveStatus');
+        if (autoSaveStatus) {
+          autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]">sync</span><span>Saving...</span>`;
+        }
 
         const currentQ = App.state.settings.audioQuality || App.state.settings.audio_quality || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_audio_quality')) || '192';
         let targetFolder = (folderInput && folderInput.value) ? folderInput.value.trim().replace(/^["']|["']$/g, '') : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
         const resolvedTemplate = template ? template.value : (App.state.settings.filenameTemplate || App.state.settings.filename_template || 'title_artist');
         const resolvedEmbedLyrics = embedLyrics ? embedLyrics.checked : (App.state.settings.embedLyrics !== false);
+        const resolvedSaveLrc = saveLrc ? saveLrc.checked : (App.state.settings.saveLrcFile !== false);
         const resolvedEmbedArt = embedArt ? embedArt.checked : (App.state.settings.embedArtwork !== false);
         const resolvedAutoSkip = autoSkip ? autoSkip.checked : (App.state.settings.autoSkipDupes !== false);
         const resolvedTheme = App.state.settings.themeAccent || App.state.settings.theme_accent || (typeof localStorage !== 'undefined' && localStorage.getItem('beatvault_theme_accent')) || 'green';
@@ -5188,6 +5336,8 @@
           filename_template: resolvedTemplate,
           embedLyrics: resolvedEmbedLyrics,
           embed_lyrics: resolvedEmbedLyrics,
+          saveLrcFile: resolvedSaveLrc,
+          save_lrc_file: resolvedSaveLrc,
           embedArtwork: resolvedEmbedArt,
           embed_artwork: resolvedEmbedArt,
           autoSkipDupes: resolvedAutoSkip,
@@ -5229,6 +5379,10 @@
               App.inspector.scanFolderDuplicates();
             }
           }
+        }
+
+        if (autoSaveStatus) {
+          autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span><span>Auto-Saved</span>`;
         }
 
         if (!silent) {
@@ -5315,6 +5469,8 @@
         if (template) template.value = 'title_artist';
         const embedLyrics = document.getElementById('toggleEmbedLyrics');
         if (embedLyrics) embedLyrics.checked = true;
+        const saveLrc = document.getElementById('toggleSaveLrcFile');
+        if (saveLrc) saveLrc.checked = true;
         const embedArt = document.getElementById('toggleEmbedArtwork');
         if (embedArt) embedArt.checked = true;
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
@@ -5331,6 +5487,8 @@
           destination_folder: defaultFolder,
           embedLyrics: true,
           embed_lyrics: true,
+          saveLrcFile: true,
+          save_lrc_file: true,
           embedArtwork: true,
           embed_artwork: true,
           autoSkipDupes: true,
@@ -5340,6 +5498,7 @@
           targetQuality: 'mp3',
           target_quality: 'mp3'
         };
+        this.syncQualityModeUI();
         await this.save({ silent: true });
         await this.load();
         App.ui.showToast('Reset settings to factory defaults', 'info');
@@ -7240,7 +7399,7 @@
           if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates && (!window.__beatvaultMockPywebview || manual)) {
             res = await window.pywebview.api.check_for_updates(manual);
           } else {
-            res = { success: true, update_available: false, current_version: '1.7.4', latest_version: '1.7.4' };
+            res = { success: true, update_available: false, current_version: '1.7.5', latest_version: '1.7.5' };
           }
 
           if (res && res.update_available) {
@@ -7325,7 +7484,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.4'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.7.5'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -7963,9 +8122,9 @@
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.4' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.5' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.4' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.5' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

@@ -488,6 +488,35 @@
       border-color: rgba(239, 68, 68, 0.35);
     }
 
+    .is-dimmed {
+      opacity: 0.46;
+      transition: opacity 0.2s ease;
+    }
+
+    .location-subcard {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      margin-top: 10px;
+    }
+
+    .location-subcard.is-active {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    .vault-warning-box {
+      margin-top: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: var(--warn-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
     /* Playlist / Track Rows */
     .track-list {
       list-style: none;
@@ -1390,7 +1419,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.6</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.7</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1653,20 +1682,26 @@
           </button>
         </div>
 
-        <h3>MP3 Bitrate Preset</h3>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;" role="group" aria-label="MP3 Bitrate">
-          <button type="button" class="segment-card bitrate-btn" data-bitrate="320" aria-pressed="false" style="text-align:center;">
-            <div style="font-weight:800;">320 kbps</div>
-            <div class="segment-sub">Ultra</div>
-          </button>
-          <button type="button" class="segment-card bitrate-btn" data-bitrate="192" aria-pressed="true" style="text-align:center;">
-            <div style="font-weight:800;">192 kbps</div>
-            <div class="segment-sub" style="color:var(--accent);">Recommended</div>
-          </button>
-          <button type="button" class="segment-card bitrate-btn" data-bitrate="128" aria-pressed="false" style="text-align:center;">
-            <div style="font-weight:800;">128 kbps</div>
-            <div class="segment-sub">Saver</div>
-          </button>
+        <div id="mp3BitrateSection" style="transition:opacity 0.2s ease;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <h3 style="margin:0;">MP3 Bitrate Preset</h3>
+            <span class="badge-mini" id="mp3BitrateModeHint">ACTIVE FOR MP3</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;" role="group" aria-label="MP3 Bitrate">
+            <button type="button" class="segment-card bitrate-btn" data-bitrate="320" aria-pressed="false" style="text-align:center;">
+              <div style="font-weight:800;">320 kbps</div>
+              <div class="segment-sub">Ultra</div>
+            </button>
+            <button type="button" class="segment-card bitrate-btn" data-bitrate="192" aria-pressed="true" style="text-align:center;">
+              <div style="font-weight:800;">192 kbps</div>
+              <div class="segment-sub" style="color:var(--accent);">Recommended</div>
+            </button>
+            <button type="button" class="segment-card bitrate-btn" data-bitrate="128" aria-pressed="false" style="text-align:center;">
+              <div style="font-weight:800;">128 kbps</div>
+              <div class="segment-sub">Saver</div>
+            </button>
+          </div>
+          <p id="mp3BitrateSwitchNote" class="subtitle hidden" style="margin:8px 0 0;font-size:11px;">FLAC Lossless is selected above. Tap any bitrate preset to switch back to MP3.</p>
         </div>
       </div>
 
@@ -1675,31 +1710,42 @@
           <h2 style="margin:0;">Save Location on Phone</h2>
           <span class="badge-mini" id="setLocationModeBadge">MEDIASTORE</span>
         </div>
-        <div style="padding:10px 12px;border-radius:12px;background:var(--bg-void);border:1px solid var(--border);margin-bottom:10px;">
-          <div class="mono" style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Current Save Folder</div>
+        <div style="padding:10px 12px;border-radius:12px;background:var(--bg-void);border:1px solid var(--border);margin-bottom:4px;">
+          <div class="mono" style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Active Save Folder</div>
           <div class="mono truncate" style="font-size:12px;color:var(--text-primary);margin-top:3px;" id="setLocationDisplay">Music/BeatVault</div>
         </div>
 
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <button type="button" id="chooseFolderBtn" class="btn-primary" style="flex:1;">Choose Folder on Phone</button>
-          <button type="button" id="resetFolderBtn" class="btn-ghost">Reset Default</button>
-        </div>
-
-        <div class="chip-row" style="margin-bottom:10px;" role="group" aria-label="Quick Music folder presets">
-          <button type="button" class="chip-btn folder-preset" data-subfolder="BeatVault">Music/BeatVault</button>
-          <button type="button" class="chip-btn folder-preset" data-subfolder="Hindi">Music/Hindi</button>
-          <button type="button" class="chip-btn folder-preset" data-subfolder="Workout">Music/Workout</button>
-          <button type="button" class="chip-btn folder-preset" data-subfolder="Favorites">Music/Favorites</button>
-        </div>
-
-        <div style="display:flex;gap:8px;align-items:center;">
-          <div class="input-box" style="flex:1;">
-            <label for="setSubfolderInput" class="visually-hidden">Custom Music subfolder name</label>
-            <input id="setSubfolderInput" type="text" class="text-input" placeholder="Custom Music subfolder (e.g. Hindi)" style="min-block-size:38px;font-size:13px;">
+        <div id="locOptionBCard" class="location-subcard">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span class="mono" style="font-size:10px;font-weight:700;color:var(--text-secondary);">OPTION A · CUSTOM PHONE / SD FOLDER</span>
+            <span id="locOptionBBadge" class="badge-mini" style="opacity:0.75;">SAF PICKER</span>
           </div>
-          <button type="button" id="applySubfolderBtn" class="btn-ghost">Apply</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="chooseFolderBtn" class="btn-primary" style="flex:1;">Choose Folder on Phone</button>
+            <button type="button" id="resetFolderBtn" class="btn-ghost">Reset Default</button>
+          </div>
+          <p class="subtitle" style="margin:8px 0 0;font-size:11px;">Opens Android's folder picker so you can save directly to Download, SD card, or any custom folder.</p>
         </div>
-        <p class="subtitle" style="margin:8px 0 0;font-size:11px;">Tip: In Android's folder picker, open or create any subfolder (e.g. Download/Songs or Music/Hindi) and tap "Use this folder".</p>
+
+        <div id="locOptionACard" class="location-subcard is-active">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span class="mono" style="font-size:10px;font-weight:700;color:var(--text-secondary);">OPTION B · QUICK PUBLIC MUSIC SUBFOLDER</span>
+            <span id="locOptionABadge" class="badge-mini">ACTIVE</span>
+          </div>
+          <div class="chip-row" style="margin-bottom:10px;" role="group" aria-label="Quick Music folder presets">
+            <button type="button" class="chip-btn folder-preset" data-subfolder="BeatVault">Music/BeatVault</button>
+            <button type="button" class="chip-btn folder-preset" data-subfolder="Hindi">Music/Hindi</button>
+            <button type="button" class="chip-btn folder-preset" data-subfolder="Workout">Music/Workout</button>
+            <button type="button" class="chip-btn folder-preset" data-subfolder="Favorites">Music/Favorites</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="input-box" style="flex:1;">
+              <label for="setSubfolderInput" class="visually-hidden">Custom Music subfolder name</label>
+              <input id="setSubfolderInput" type="text" class="text-input" placeholder="Custom Music subfolder (e.g. Hindi)" style="min-block-size:38px;font-size:13px;">
+            </div>
+            <button type="button" id="applySubfolderBtn" class="btn-ghost">Apply</button>
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -1711,16 +1757,17 @@
           </div>
           <label for="setTemplate" class="visually-hidden">Filename Template</label>
           <select id="setTemplate" class="btn-ghost" style="background:var(--bg-void);">
-            <option value="title_artist">Title - Artist</option>
-            <option value="artist_title">Artist - Title</option>
-            <option value="track_title_artist">01. Title - Artist</option>
+            <option value="title_artist">Title — Artist</option>
+            <option value="artist_title">Artist — Title</option>
+            <option value="title_only">Title Only</option>
+            <option value="track_title_artist">01. Title — Artist</option>
           </select>
         </div>
 
         <div class="setting-row">
           <div>
             <div class="setting-title">Parallel Downloads (<span id="concLabel" class="mono">2</span>)</div>
-            <div class="setting-desc">Lower values save battery & cellular RAM</div>
+            <div class="setting-desc">Lower values save battery &amp; cellular RAM</div>
           </div>
           <label for="setConcurrency" class="visually-hidden">Parallel downloads count</label>
           <input id="setConcurrency" type="range" min="1" max="4" value="2" style="width:110px;accent-color:var(--accent);">
@@ -1729,10 +1776,21 @@
         <div class="setting-row">
           <div>
             <div class="setting-title">Embed Synced .LRC Lyrics</div>
-            <div class="setting-desc">Fetches LRCLIB time-synced lyrics</div>
+            <div class="setting-desc">Writes time-coded lyrics inside audio tags</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="setEmbedLyrics" checked aria-label="Embed synced LRC lyrics">
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Save External .LRC File</div>
+            <div class="setting-desc">Writes a companion .lrc file alongside each track</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setSaveLrcFile" checked aria-label="Save external LRC lyrics file">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -1770,8 +1828,8 @@
           </label>
         </div>
 
-        <div class="setting-row">
-          <div>
+        <div class="setting-row" id="exportPublicRow">
+          <div style="padding-right:10px;">
             <div class="setting-title">Export to Public Music Folder</div>
             <div class="setting-desc" id="publicMusicHintText">Syncs into Music/BeatVault via MediaStore</div>
           </div>
@@ -1779,6 +1837,9 @@
             <input type="checkbox" id="setExportPublic" checked aria-label="Export songs to public Music folder">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
+        </div>
+        <div id="privateVaultWarning" class="vault-warning-box hidden" role="note">
+          App Private Vault Mode is active: downloads are hidden from other phone music players and will be deleted if BeatVault is uninstalled.
         </div>
       </div>
 
@@ -1821,12 +1882,22 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.6 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.7 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
         <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;"></div>
         <button type="button" id="apkDownloadBtn" class="btn-primary btn-block hidden" style="margin-top:10px;">Download Latest APK</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:800;font-size:14px;">Restore Default Settings</div>
+            <div class="subtitle" style="margin:2px 0 0;font-size:11px;">Resets audio, lyrics &amp; folder settings without deleting downloaded music.</div>
+          </div>
+          <button type="button" id="resetSettingsBtn" class="btn-ghost" style="min-inline-size:120px;">Reset Defaults</button>
+        </div>
       </div>
     </section>
   </main>
@@ -2085,7 +2156,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.6</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.7</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -2138,6 +2209,7 @@
           filenameTemplate: 'title_artist',
           concurrency: 2,
           embedLyrics: true,
+          saveLrcFile: true,
           embedArtwork: true,
           autoSkipDupes: true,
           themeAccent: 'green',
@@ -2314,7 +2386,33 @@
         if (el('setLocationDisplay')) el('setLocationDisplay').textContent = display;
         if (el('setLocationModeBadge')) el('setLocationModeBadge').textContent = isSaf ? 'CUSTOM FOLDER' : (isPublic ? 'MEDIASTORE' : 'PRIVATE');
         if (el('libraryPathHint')) el('libraryPathHint').textContent = display;
-        if (el('publicMusicHintText')) el('publicMusicHintText').textContent = isPublic ? ('Saves to ' + display) : 'Saved inside app private vault only';
+
+        if (el('locOptionBCard')) el('locOptionBCard').classList.toggle('is-active', isSaf);
+        if (el('locOptionACard')) el('locOptionACard').classList.toggle('is-active', !isSaf);
+        if (el('locOptionBBadge')) el('locOptionBBadge').textContent = isSaf ? 'ACTIVE' : 'TAP TO PICK';
+        if (el('locOptionABadge')) el('locOptionABadge').textContent = !isSaf ? 'ACTIVE' : 'MEDIASTORE';
+
+        var exportToggle = el('setExportPublic');
+        var exportRow = el('exportPublicRow');
+        var vaultWarn = el('privateVaultWarning');
+        if (exportToggle) {
+          exportToggle.disabled = isSaf;
+          exportToggle.checked = isSaf ? true : isPublic;
+        }
+        if (exportRow) {
+          exportRow.classList.toggle('is-dimmed', isSaf);
+        }
+        if (el('publicMusicHintText')) {
+          if (isSaf) {
+            el('publicMusicHintText').textContent = 'Locked while Option A (Custom Folder) is active — saves to ' + display;
+          } else {
+            el('publicMusicHintText').textContent = isPublic ? ('Saves to ' + display + ' via MediaStore') : 'Saved inside app private vault only';
+          }
+        }
+        if (vaultWarn) {
+          vaultWarn.classList.toggle('hidden', isSaf || isPublic);
+        }
+
         if (el('setSubfolderInput') && !isSaf) {
           el('setSubfolderInput').value = App.settings.publicSubfolder || 'BeatVault';
         }
@@ -2325,15 +2423,26 @@
       }
 
       function renderQualitySummary() {
-        var qLabel = App.settings.targetQuality === 'flac'
+        var isFlac = App.settings.targetQuality === 'flac';
+        var qLabel = isFlac
           ? 'FLAC Lossless'
           : ('MP3 ' + (App.settings.audioQuality || '192') + ' kbps');
         el('ingestQualitySummary').textContent = qLabel;
         el('insMp3BitrateHint').textContent = (App.settings.audioQuality || '192') + ' kbps Studio MP3';
-        el('insMp3Btn').setAttribute('aria-pressed', String(App.settings.targetQuality !== 'flac'));
-        el('insFlacBtn').setAttribute('aria-pressed', String(App.settings.targetQuality === 'flac'));
-        el('setTargetMp3').setAttribute('aria-pressed', String(App.settings.targetQuality !== 'flac'));
-        el('setTargetFlac').setAttribute('aria-pressed', String(App.settings.targetQuality === 'flac'));
+        el('insMp3Btn').setAttribute('aria-pressed', String(!isFlac));
+        el('insFlacBtn').setAttribute('aria-pressed', String(isFlac));
+        el('setTargetMp3').setAttribute('aria-pressed', String(!isFlac));
+        el('setTargetFlac').setAttribute('aria-pressed', String(isFlac));
+        if (el('mp3BitrateSection')) {
+          el('mp3BitrateSection').classList.toggle('is-dimmed', isFlac);
+        }
+        if (el('mp3BitrateModeHint')) {
+          el('mp3BitrateModeHint').textContent = isFlac ? 'MP3 MODE ONLY' : 'ACTIVE FOR MP3';
+          el('mp3BitrateModeHint').classList.toggle('badge-warn', isFlac);
+        }
+        if (el('mp3BitrateSwitchNote')) {
+          el('mp3BitrateSwitchNote').classList.toggle('hidden', !isFlac);
+        }
         document.querySelectorAll('.bitrate-btn').forEach(function (btn) {
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-bitrate') === String(App.settings.audioQuality)));
         });
@@ -2352,6 +2461,7 @@
             filenameTemplate: String(s.filename_template || s.filenameTemplate || 'title_artist'),
             concurrency: Number(s.concurrency || 2),
             embedLyrics: s.embed_lyrics !== false,
+            saveLrcFile: s.save_lrc_file !== undefined ? s.save_lrc_file !== false : (s.saveLrcFile !== false),
             embedArtwork: s.embed_artwork !== false,
             autoSkipDupes: s.auto_skip_duplicates !== false,
             themeAccent: String(s.theme_accent || s.themeAccent || 'green').toLowerCase(),
@@ -2363,11 +2473,14 @@
             destinationDisplay: String(s.destination_display || s.destinationDisplay || 'Music/BeatVault')
           };
 
-          var tplVal = App.settings.filenameTemplate === 'index_title_artist' ? 'track_title_artist' : App.settings.filenameTemplate;
+          var tplVal = App.settings.filenameTemplate;
+          if (tplVal === 'index_title_artist' || tplVal === 'track_title') tplVal = 'track_title_artist';
+          if (tplVal === 'title') tplVal = 'title_only';
           el('setTemplate').value = tplVal;
           el('setConcurrency').value = String(App.settings.concurrency);
           el('concLabel').textContent = String(App.settings.concurrency);
           el('setEmbedLyrics').checked = App.settings.embedLyrics;
+          if (el('setSaveLrcFile')) el('setSaveLrcFile').checked = App.settings.saveLrcFile;
           el('setEmbedArtwork').checked = App.settings.embedArtwork;
           el('setAutoSkipDupes').checked = App.settings.autoSkipDupes;
           el('setWifiOnly').checked = App.settings.wifiOnly;
@@ -2398,6 +2511,7 @@
         if ('filenameTemplate' in src) out.filename_template = src.filenameTemplate;
         if ('concurrency' in src) out.concurrency = src.concurrency;
         if ('embedLyrics' in src) out.embed_lyrics = src.embedLyrics;
+        if ('saveLrcFile' in src) out.save_lrc_file = src.saveLrcFile;
         if ('embedArtwork' in src) out.embed_artwork = src.embedArtwork;
         if ('autoSkipDupes' in src) out.auto_skip_duplicates = src.autoSkipDupes;
         if ('themeAccent' in src) out.theme_accent = src.themeAccent;
@@ -2788,7 +2902,7 @@
             quality: qualityToSend,
             filename_template: App.settings.filenameTemplate,
             embed_lyrics: App.settings.embedLyrics,
-            save_lrc_file: App.settings.embedLyrics,
+            save_lrc_file: App.settings.saveLrcFile !== false,
             concurrency: App.settings.concurrency,
             embed_artwork: App.settings.embedArtwork
           });
@@ -4421,17 +4535,44 @@
         el('setTargetFlac').addEventListener('click', function () { persistSettings({ targetQuality: 'flac' }); });
         document.querySelectorAll('.bitrate-btn').forEach(function (btn) {
           btn.addEventListener('click', function () {
-            persistSettings({ targetQuality: 'mp3', audioQuality: btn.getAttribute('data-bitrate') });
+            var wasFlac = App.settings.targetQuality === 'flac';
+            var chosenBitrate = btn.getAttribute('data-bitrate');
+            persistSettings({ targetQuality: 'mp3', audioQuality: chosenBitrate });
+            if (wasFlac) {
+              showToast('Switched to MP3 ' + chosenBitrate + ' kbps');
+            }
           });
         });
         el('setTemplate').addEventListener('change', function (e) { persistSettings({ filenameTemplate: e.target.value }); });
         el('setConcurrency').addEventListener('input', function (e) { el('concLabel').textContent = e.target.value; });
         el('setConcurrency').addEventListener('change', function (e) { persistSettings({ concurrency: Number(e.target.value) }); });
         el('setEmbedLyrics').addEventListener('change', function (e) { persistSettings({ embedLyrics: e.target.checked }); });
+        if (el('setSaveLrcFile')) {
+          el('setSaveLrcFile').addEventListener('change', function (e) { persistSettings({ saveLrcFile: e.target.checked }); });
+        }
         el('setEmbedArtwork').addEventListener('change', function (e) { persistSettings({ embedArtwork: e.target.checked }); });
         el('setAutoSkipDupes').addEventListener('change', function (e) { persistSettings({ autoSkipDupes: e.target.checked }); });
         el('setWifiOnly').addEventListener('change', function (e) { persistSettings({ wifiOnly: e.target.checked }); });
         el('setExportPublic').addEventListener('change', function (e) { persistSettings({ exportPublicMusic: e.target.checked }); });
+        if (el('resetSettingsBtn')) {
+          el('resetSettingsBtn').addEventListener('click', async function () {
+            try {
+              if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.resetDestinationFolder === 'function') {
+                window.BeatVaultAndroid.resetDestinationFolder();
+              }
+              var res = await apiPost('/api/reset_settings', {});
+              if (res && res.success) {
+                await hydrateSettings();
+                showToast('Settings reset to defaults');
+                loadLibrary();
+              } else {
+                showToast((res && res.error) || 'Could not reset settings', true);
+              }
+            } catch (err) {
+              showToast('Reset failed: ' + err.message, true);
+            }
+          });
+        }
         document.querySelectorAll('.theme-btn').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var ac = btn.getAttribute('data-accent');
@@ -4475,7 +4616,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.7.6';
+          var curVer = res.current_version || '1.7.7';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -4553,7 +4694,7 @@
             } else if (res && res.success !== false) {
               if (isManual) {
                 var curB = Number(res.current_build_number || App.buildNumber || 0);
-                el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.6') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.7') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';

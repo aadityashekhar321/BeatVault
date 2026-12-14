@@ -129,6 +129,10 @@ class AndroidAppAPI:
         src["embed_lyrics"] = embed_lyrics
         src["embedLyrics"] = embed_lyrics
 
+        save_lrc = bool(pick("save_lrc_file", "saveLrcFile", True))
+        src["save_lrc_file"] = save_lrc
+        src["saveLrcFile"] = save_lrc
+
         embed_artwork = bool(pick("embed_artwork", "embedArtwork", True))
         src["embed_artwork"] = embed_artwork
         src["embedArtwork"] = embed_artwork
@@ -183,6 +187,7 @@ class AndroidAppAPI:
             "target_quality": "mp3",
             "filename_template": "title_artist",
             "embed_lyrics": True,
+            "save_lrc_file": True,
             "embed_artwork": True,
             "auto_skip_duplicates": True,
             "theme_accent": "green",
@@ -238,6 +243,31 @@ class AndroidAppAPI:
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
             return {"success": False, "error": str(e)}
+
+    def reset_settings(self) -> Dict[str, Any]:
+        """Restores factory default Android settings without deleting downloaded music."""
+        default_folder = self.get_default_folder()
+        defaults = {
+            "concurrency": 2,
+            "audio_quality": "192",
+            "target_quality": "mp3",
+            "filename_template": "title_artist",
+            "embed_lyrics": True,
+            "save_lrc_file": True,
+            "embed_artwork": True,
+            "auto_skip_duplicates": True,
+            "theme_accent": "green",
+            "wifi_only": False,
+            "export_public_music": True,
+            "custom_tree_uri": "",
+            "public_subfolder": "BeatVault",
+            "destination_display": "Music/BeatVault",
+            "destination_folder": default_folder,
+            "destinationFolder": default_folder,
+        }
+        with self._meta_lock:
+            self._cached_saf_sig = None
+        return self.save_settings(defaults)
 
     def load_playlist(self, url: str, force_refresh: bool = False) -> Dict[str, Any]:
         if not url or not isinstance(url, str) or not url.strip():

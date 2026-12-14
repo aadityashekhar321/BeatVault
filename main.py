@@ -162,6 +162,14 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
+                      validate_folder: async (folder) => {
+                        const r = await fetch('/api/validate_folder', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({folder})
+                        });
+                        return await r.json();
+                      },
                       load_playlist: async (url) => {
                         const r = await fetch('/api/load_playlist', {
                           method: 'POST',
@@ -403,6 +411,10 @@ def run_browser_mode(port=8080):
             elif parsed.path == "/api/open_folder":
                 res = app_api.open_folder(payload.get("folder", ""))
                 self._send_json({"success": res})
+
+            elif parsed.path == "/api/validate_folder":
+                res = app_api.validate_folder(payload.get("folder", ""))
+                self._send_json(res)
 
             elif parsed.path == "/api/scan_duplicates":
                 res = app_api.scan_duplicates(payload.get("tracks", []), payload.get("folder", ""))

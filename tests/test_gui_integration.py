@@ -254,7 +254,7 @@ class TestDesktopCleanStateAndDynamicLogic(unittest.TestCase):
         self.assertIn('id="libraryEmptyState"', self.html, "Library must define #libraryEmptyState container")
         self.assertIn("Your Offline Vault is Empty", self.html, "Library empty state must display 'Your Offline Vault is Empty'")
         self.assertIn("Archive Music Now", self.html, "Library empty state action button must exist")
-        self.assertIn("0 Tracks • 0 MB Cached", self.html, "Library header badge must default to 0 Tracks")
+        self.assertIn("0 Tracks • 0 MB Used", self.html, "Library header badge must default to 0 Tracks")
         self.assertIn("0% Lossless FLAC", self.html, "Library FLAC badge must default to 0%")
 
     def test_player_bar_initializes_in_clean_idle_state(self):
@@ -420,15 +420,31 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.4")
+        self.assertEqual(__version__, "1.7.5")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.4-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.4</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.4</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.5-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.5</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.5</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
+
+        # Desktop Settings v1.7.5 clarity & independent .lrc toggle checks
+        for token in (
+            'id="settingsAutoSaveStatus"',
+            'id="settingsInspectorOverrideBanner"',
+            'id="btnUseMp3Preset"',
+            'id="btnOpenDestFolder"',
+            'id="settingFolderStatus"',
+            'id="toggleSaveLrcFile"',
+            "Local Folder Write Access",
+            "LOCAL FOLDER ACCESS",
+            "Local Music Vault",
+        ):
+            self.assertIn(token, self.gui_html, f"Desktop v1.7.5 Settings token {token} missing")
+        for removed in ("btnSaveSettings", "Apply Changes", "SCOPED STORAGE ACTIVE", "SAF scoped storage", "SAF Scoped Vault", "SAF Write Access Active"):
+            self.assertNotIn(removed, self.gui_html, f"Misleading copy/control {removed} must be removed")
 
     def test_converting_to_mp3_status_in_downloader_and_queue(self):
         """3. Verify downloader emits converting status and GUI queue renders dynamic 'Converting to MP3...' text."""

@@ -727,7 +727,7 @@ class DownloadWorker:
                 track["error_message"] = "Failed to verify saved audio file"
                 return False
 
-            if self.embed_lyrics and not self._is_cancelled(track):
+            if (self.embed_lyrics or self.save_lrc_file) and not self._is_cancelled(track):
                 track["status"] = "converting"
                 track["status_message"] = "Syncing LRCLIB lyrics..."
                 self._emit_progress(track, 96.0)
@@ -739,6 +739,7 @@ class DownloadWorker:
                             artist,
                             duration_sec=int(target_duration) if target_duration > 0 else None,
                             save_lrc_file=self.save_lrc_file,
+                            embed_tags=self.embed_lyrics,
                         )
                     else:
                         lyrics = LyricsService.fetch_lyrics(
@@ -749,12 +750,13 @@ class DownloadWorker:
                             plain_text = (lyrics.get("plain") or "").strip()
                             lrc_text = synced_text or plain_text
                             if lrc_text:
-                                flac_audio = FLAC(final_output_path)
-                                if plain_text or lrc_text:
-                                    flac_audio["lyrics"] = plain_text or lrc_text
-                                if synced_text:
-                                    flac_audio["syncedlyrics"] = synced_text
-                                flac_audio.save()
+                                if self.embed_lyrics:
+                                    flac_audio = FLAC(final_output_path)
+                                    if plain_text or lrc_text:
+                                        flac_audio["lyrics"] = plain_text or lrc_text
+                                    if synced_text:
+                                        flac_audio["syncedlyrics"] = synced_text
+                                    flac_audio.save()
                                 if self.save_lrc_file:
                                     lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
                                     with open(lrc_path, "w", encoding="utf-8") as lf:

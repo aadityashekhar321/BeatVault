@@ -75,18 +75,22 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.6")
+        self.assertEqual(initial["app_version"], "1.7.7")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
+        self.assertTrue(initial["settings"]["save_lrc_file"])
         self.assertEqual(initial["settings"]["theme_accent"], "green")
 
         saved = api1.save_settings({
             "themeAccent": "cyan",
             "embedLyrics": False,
+            "saveLrcFile": False,
             "targetQuality": "flac",
             "audioQuality": "320",
             "concurrency": 99,
             "wifiOnly": True,
+            "exportPublicMusic": False,
+            "customTreeUri": "content://tree/custom",
         })
         self.assertTrue(saved["success"])
 
@@ -96,10 +100,26 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertEqual(reloaded["theme_accent"], "cyan")
         self.assertEqual(reloaded["themeAccent"], "cyan")
         self.assertFalse(reloaded["embed_lyrics"])
+        self.assertFalse(reloaded["save_lrc_file"])
+        self.assertFalse(reloaded["saveLrcFile"])
         self.assertEqual(reloaded["target_quality"], "flac")
         self.assertEqual(reloaded["audio_quality"], "320")
         self.assertEqual(reloaded["concurrency"], 4)
         self.assertTrue(reloaded["wifi_only"])
+
+        # Reset defaults restores clean factory settings without removing saved files
+        reset_res = api2.reset_settings()
+        self.assertTrue(reset_res["success"])
+        reset_s = api2.get_settings()["settings"]
+        self.assertEqual(reset_s["theme_accent"], "green")
+        self.assertEqual(reset_s["target_quality"], "mp3")
+        self.assertEqual(reset_s["audio_quality"], "192")
+        self.assertEqual(reset_s["concurrency"], 2)
+        self.assertTrue(reset_s["embed_lyrics"])
+        self.assertTrue(reset_s["save_lrc_file"])
+        self.assertTrue(reset_s["export_public_music"])
+        self.assertEqual(reset_s["custom_tree_uri"], "")
+        self.assertEqual(reset_s["public_subfolder"], "BeatVault")
 
     def test_wifi_only_blocks_cellular_downloads(self):
         api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
@@ -224,7 +244,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.6")
+                self.assertEqual(health["version"], "1.7.7")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1042,6 +1062,17 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             self.assertIn(expected, ui_html)
         for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "readClipboardText", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES"):
             self.assertNotIn(removed, ui_html)
+        for v177_setting in (
+            "setSaveLrcFile",
+            "resetSettingsBtn",
+            "privateVaultWarning",
+            "mp3BitrateSection",
+            "mp3BitrateModeHint",
+            "locOptionACard",
+            "locOptionBCard",
+            "ANDROID v1.7.7",
+        ):
+            self.assertIn(v177_setting, ui_html)
 
     def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):
         from unittest.mock import MagicMock
@@ -1183,9 +1214,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         from updater import UpdateChecker, parse_build_marker
 
         parsed = parse_build_marker(
-            "Changelog line\n\n<!-- bv-build:version=1.7.6;run=42;commit=def5678;sha256=" + ("a" * 64) + " -->"
+            "Changelog line\n\n<!-- bv-build:version=1.7.7;run=42;commit=def5678;sha256=" + ("a" * 64) + " -->"
         )
-        self.assertEqual(parsed["version"], "1.7.6")
+        self.assertEqual(parsed["version"], "1.7.7")
         self.assertEqual(parsed["build_number"], 42)
         self.assertEqual(parsed["commit"], "def5678")
         self.assertEqual(parsed["sha256"], "a" * 64)
@@ -1203,16 +1234,16 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         release_list = [
             {
-                "tag_name": "android-v1.7.6",
-                "name": "BeatVault Android android-v1.7.6",
-                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.6",
-                "body": "**Latest CI Build:** `v1.7.6` • Build `#42` (`def5678`)\n<!-- bv-build:version=1.7.6;run=42;commit=def5678;sha256=" + ("b" * 64) + " -->",
+                "tag_name": "android-v1.7.7",
+                "name": "BeatVault Android android-v1.7.7",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.7",
+                "body": "**Latest CI Build:** `v1.7.7` • Build `#42` (`def5678`)\n<!-- bv-build:version=1.7.7;run=42;commit=def5678;sha256=" + ("b" * 64) + " -->",
                 "assets": [
                     {
-                        "name": "BeatVault-v1.7.6-android.apk",
+                        "name": "BeatVault-v1.7.7-android.apk",
                         "size": 60403852,
                         "digest": "sha256:" + ("b" * 64),
-                        "browser_download_url": "https://github.com/aadityashekhar321/BeatVault/releases/download/android-v1.7.6/BeatVault-v1.7.6-android.apk",
+                        "browser_download_url": "https://github.com/aadityashekhar321/BeatVault/releases/download/android-v1.7.7/BeatVault-v1.7.7-android.apk",
                         "download_count": 50,
                     }
                 ],
@@ -1220,18 +1251,18 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ]
 
         with patch("updater.requests.get", return_value=FakeResp(200, release_list)):
-            # Older CI build (#41) on same 1.7.6 must detect same-version update (#42)
-            older = UpdateChecker(current_version="1.7.6", current_build_number=41, current_build_commit="abc1234").check_for_updates(manual=True)
+            # Older CI build (#41) on same 1.7.7 must detect same-version update (#42)
+            older = UpdateChecker(current_version="1.7.7", current_build_number=41, current_build_commit="abc1234").check_for_updates(manual=True)
             self.assertTrue(older["success"])
             self.assertTrue(older["update_available"])
             self.assertTrue(older["same_version_update"])
-            self.assertEqual(older["latest_version"], "1.7.6")
+            self.assertEqual(older["latest_version"], "1.7.7")
             self.assertEqual(older["latest_build_number"], 42)
-            self.assertEqual(older["update_key"], "1.7.6-b42")
+            self.assertEqual(older["update_key"], "1.7.7-b42")
             self.assertIn("Build #42", older["status_message"])
 
             # Same CI build (#42 / def5678) must report up-to-date
-            current = UpdateChecker(current_version="1.7.6", current_build_number=42, current_build_commit="def5678").check_for_updates(manual=True)
+            current = UpdateChecker(current_version="1.7.7", current_build_number=42, current_build_commit="def5678").check_for_updates(manual=True)
             self.assertTrue(current["success"])
             self.assertFalse(current["update_available"])
             self.assertFalse(current["same_version_update"])

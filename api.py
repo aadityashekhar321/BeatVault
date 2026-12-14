@@ -92,11 +92,15 @@ class AppAPI:
         src["embed_lyrics"] = embed_lyrics
         src["embedLyrics"] = embed_lyrics
 
+        save_lrc = bool(pick("save_lrc_file", "saveLrcFile", True))
+        src["save_lrc_file"] = save_lrc
+        src["saveLrcFile"] = save_lrc
+
         embed_artwork = bool(pick("embed_artwork", "embedArtwork", True))
         src["embed_artwork"] = embed_artwork
         src["embedArtwork"] = embed_artwork
 
-        auto_skip = bool(pick("auto_skip_duplicates", "autoSkipDupes", False))
+        auto_skip = bool(pick("auto_skip_duplicates", "autoSkipDupes", True))
         src["auto_skip_duplicates"] = auto_skip
         src["autoSkipDupes"] = auto_skip
 
@@ -123,10 +127,11 @@ class AppAPI:
             "audio_quality": "192",
             "filename_template": "title_artist",
             "embed_lyrics": True,
+            "save_lrc_file": True,
             "embed_artwork": True,
             "destination_folder": default_folder,
             "destinationFolder": default_folder,
-            "auto_skip_duplicates": False,
+            "auto_skip_duplicates": True,
             "theme_accent": "green",
             "target_quality": "mp3"
         }
@@ -176,6 +181,56 @@ class AppAPI:
         music_dir = os.path.join(os.path.expanduser("~"), "Music", "BeatVault Downloads")
         os.makedirs(music_dir, exist_ok=True)
         return music_dir
+
+    def validate_folder(self, folder_path: Optional[str]) -> Dict[str, Any]:
+        """Validates whether a typed destination folder path is absolute and writable."""
+        if not folder_path or not isinstance(folder_path, str):
+            return {
+                "success": True,
+                "valid": False,
+                "exists": False,
+                "writable": False,
+                "resolved_path": self.get_default_folder(),
+                "reason": "Folder path is empty; will use default folder."
+            }
+        cleaned = folder_path.strip().strip('"').strip("'")
+        normalized_slash = cleaned.replace("\\", "/")
+        if (
+            not cleaned
+            or "C:/Users/Music" in normalized_slash
+            or normalized_slash in ("/Music/BeatVault", "Downloads/BeatVault", "BeatVault Downloads", "BeatVault/Music")
+            or not os.path.isabs(cleaned)
+        ):
+            return {
+                "success": True,
+                "valid": False,
+                "exists": False,
+                "writable": False,
+                "resolved_path": self.get_default_folder(),
+                "reason": "Enter a full absolute path (e.g. C:\\Users\\...\\Music) or BeatVault will use the default folder."
+            }
+        norm = os.path.normpath(cleaned)
+        exists = os.path.isdir(norm)
+        writable = False
+        if exists:
+            writable = os.access(norm, os.W_OK)
+        else:
+            parent = os.path.dirname(norm)
+            while parent and not os.path.exists(parent):
+                next_parent = os.path.dirname(parent)
+                if next_parent == parent:
+                    break
+                parent = next_parent
+            writable = bool(parent and os.path.isdir(parent) and os.access(parent, os.W_OK))
+        reason = "Valid writable folder" if (writable and exists) else ("New folder will be created on save" if writable else "Folder path is not writable")
+        return {
+            "success": True,
+            "valid": writable,
+            "exists": exists,
+            "writable": writable,
+            "resolved_path": norm if writable else self.get_default_folder(),
+            "reason": reason,
+        }
 
     def select_folder(self) -> Optional[str]:
         """Opens native Windows folder selection dialog."""

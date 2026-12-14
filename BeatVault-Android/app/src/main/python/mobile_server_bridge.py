@@ -316,6 +316,8 @@ class BeatVaultMobileServer:
 
                 if parsed.path == "/api/save_settings":
                     self._send_json(api.save_settings(payload.get("settings", payload)))
+                elif parsed.path == "/api/reset_settings":
+                    self._send_json(api.reset_settings())
                 elif parsed.path == "/api/load_playlist":
                     self._send_json(api.load_playlist(payload.get("url", "")))
                 elif parsed.path == "/api/search_single_song":

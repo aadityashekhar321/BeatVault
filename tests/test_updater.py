@@ -146,7 +146,7 @@ class TestUpdateChecker(unittest.TestCase):
         ]
         mock_get.return_value = mock_resp
 
-        checker = UpdateChecker(current_version="1.7.4")
+        checker = UpdateChecker(current_version="1.7.5")
         res = checker.check_for_updates()
         self.assertTrue(res["success"])
         self.assertTrue(res["update_available"])
@@ -157,9 +157,9 @@ class TestUpdateChecker(unittest.TestCase):
     @patch("requests.get")
     def test_same_version_build_update_detection_and_marker_parsing(self, mock_get):
         parsed = parse_build_marker(
-            "Notes\n<!-- bv-build:version=1.7.4;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->"
+            "Notes\n<!-- bv-build:version=1.7.5;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->"
         )
-        self.assertEqual(parsed["version"], "1.7.4")
+        self.assertEqual(parsed["version"], "1.7.5")
         self.assertEqual(parsed["build_number"], 51)
         self.assertEqual(parsed["commit"], "abc1234")
         self.assertEqual(parsed["sha256"], "d" * 64)
@@ -168,41 +168,41 @@ class TestUpdateChecker(unittest.TestCase):
         mock_resp.status_code = 200
         mock_resp.json.return_value = [
             {
-                "tag_name": "v1.7.4",
-                "name": "BeatVault v1.7.4 (Windows Setup & Portable)",
-                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.4",
-                "body": "**Latest CI Build:** `v1.7.4` • Build `#51` (`abc1234`)\n<!-- bv-build:version=1.7.4;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->",
+                "tag_name": "v1.7.5",
+                "name": "BeatVault v1.7.5 (Windows Setup & Portable)",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.5",
+                "body": "**Latest CI Build:** `v1.7.5` • Build `#51` (`abc1234`)\n<!-- bv-build:version=1.7.5;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->",
                 "assets": [
                     {
                         "name": "BeatVault-Setup.exe",
                         "size": 37065451,
                         "digest": "sha256:" + ("d" * 64),
-                        "browser_download_url": "https://github.com/releases/download/v1.7.4/BeatVault-Setup.exe",
+                        "browser_download_url": "https://github.com/releases/download/v1.7.5/BeatVault-Setup.exe",
                     },
                     {
                         "name": "BeatVault.exe",
                         "size": 36259808,
-                        "browser_download_url": "https://github.com/releases/download/v1.7.4/BeatVault.exe",
+                        "browser_download_url": "https://github.com/releases/download/v1.7.5/BeatVault.exe",
                     },
                 ],
             }
         ]
         mock_get.return_value = mock_resp
 
-        # Older Windows CI build (#50) inside v1.7.4 detects same-version update (#51)
-        older = UpdateChecker(current_version="1.7.4", current_build_number=50, current_build_commit="999aaaa")
+        # Older Windows CI build (#50) inside v1.7.5 detects same-version update (#51)
+        older = UpdateChecker(current_version="1.7.5", current_build_number=50, current_build_commit="999aaaa")
         res = older.check_for_updates(manual=True)
         self.assertTrue(res["success"])
         self.assertTrue(res["update_available"])
         self.assertTrue(res["same_version_update"])
-        self.assertEqual(res["latest_version"], "1.7.4")
+        self.assertEqual(res["latest_version"], "1.7.5")
         self.assertEqual(res["latest_build_number"], 51)
-        self.assertEqual(res["update_key"], "1.7.4-b51")
+        self.assertEqual(res["update_key"], "1.7.5-b51")
         self.assertTrue(res["download_url"].endswith("BeatVault-Setup.exe"))
         self.assertIn("Build #51", res["status_message"])
 
         # Same CI build (#51 / abc1234) reports up-to-date
-        same = UpdateChecker(current_version="1.7.4", current_build_number=51, current_build_commit="abc1234")
+        same = UpdateChecker(current_version="1.7.5", current_build_number=51, current_build_commit="abc1234")
         res_same = same.check_for_updates(manual=True)
         self.assertTrue(res_same["success"])
         self.assertFalse(res_same["update_available"])
@@ -233,8 +233,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.4")
-        self.assertEqual(info["version"], "1.7.4")
+        self.assertEqual(__version__, "1.7.5")
+        self.assertEqual(info["version"], "1.7.5")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 

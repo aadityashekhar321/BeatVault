@@ -7,10 +7,10 @@
 **Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
 
 [![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
-[![Windows Release](https://img.shields.io/badge/Windows-v1.7.4-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.4)
-[![Android Release](https://img.shields.io/badge/Android-v1.7.6-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.6)
+[![Windows Release](https://img.shields.io/badge/Windows-v1.7.5-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.5)
+[![Android Release](https://img.shields.io/badge/Android-v1.7.7-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.7)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-199%2F199%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-204%2F204%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -30,7 +30,7 @@
 
 - **Multi-Platform Ingest & Full Playlists:** Load full playlists of any size (`>100` tracks via Spotify Pathfinder & Apple Music expansion + 5-min cache) from **Spotify**, **YouTube / YouTube Music**, **Apple Music**, and **SoundCloud**, or search tracks directly by name.
 - **Studio Audio & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 & FLAC lossless), writing ID3v2.3 / FLAC tags and embedded cover artwork via Mutagen.
-- **Artwork Showcase & Synced Lyrics:** Rotating vinyl artwork view with audio-reactive halo, HiDPI canvas visualizer (`Studio Bars` / `Mirror Wave` / `Vinyl Halo`) supporting HTTP loopback streams, slide-over Up Next Queue drawer, Playback Speed & Sleep Timer, Open File Location shortcut, Spotlight Focus karaoke mode, and `-0.5s` / `+0.5s` LRC sync offset controls.
+- **Artwork Showcase & Synced Lyrics:** Rotating vinyl artwork view with audio-reactive halo, HiDPI canvas visualizer (`Studio Bars` / `Mirror Wave` / `Vinyl Halo`) supporting HTTP loopback streams, slide-over Up Next Queue drawer, Sleep Timer, Open File Location shortcut, Spotlight Focus karaoke mode, and `-0.5s` / `+0.5s` LRC sync offset controls.
 - **Queue & Duplicate Protection:** Parallel downloads (`1x–4x`), live bandwidth & ETA, Pause / Resume / Cancel controls, and fuzzy multi-format duplicate scanning.
 - **Persistent Settings & Themes:** Format, bitrate, folder location, naming template, switches, auto-update alerts (`v*` / `android-v*`), and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Velvet Violet**, **Sunset Amber**) persist cleanly across restarts.
 - **Native Android `.apk` (`BeatVault-Android/`):** Offline-capable WebView UI backed by Chaquopy Python 3.11 + `ffmpeg-kit-audio` JNI, persistent Play Protect-compliant Release signing (`com.beatvault.android`), multi-client HTTP `403` download recovery, Wi-Fi-only download guard, MediaSession lockscreen playback + hardware volume support, background notifications, share-link ingest (`ACTION_SEND`), in-app update alerts, and a **custom phone folder picker** (Android SAF folder browser + `Music/` presets).
@@ -40,7 +40,7 @@
 ## Quick Start
 
 ### Windows Desktop
-Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.7.4`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.4) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
+Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.7.5`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.5) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
 
 ```powershell
 git clone https://github.com/aadityashekhar321/BeatVault.git
@@ -59,7 +59,7 @@ Pass `python main.py --browser --port 8080` to launch in browser fallback mode, 
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.6-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.6`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.4`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
+- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.7-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.7`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.5`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
@@ -96,7 +96,7 @@ BeatVault/
 ├── lyrics_service.py               # LRCLIB synced lyrics (.lrc & ID3 USLT)
 ├── tray_and_media_service.py       # Windows system tray & global media keys
 ├── updater.py                      # GitHub release check (semver + CI build marker) & downloader
-├── version.py                      # Central release metadata (v1.7.4)
+├── version.py                      # Central release metadata (v1.7.5)
 ├── gui/index.html                  # Desktop Obsidian Sonic GUI
 ├── BeatVault-Android/              # Standalone native Android (.apk) project
 ├── .github/workflows/              # CI release (.exe) & Android APK build workflows
@@ -115,15 +115,15 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 
 | Test Module | Tests | Scope |
 | :--- | :---: | :--- |
-| `test_api_settings.py` | 21 | Settings persistence, concurrency clamping, IPC validation |
+| `test_api_settings.py` | 23 | Settings persistence, path validation, independent LRC saving, concurrency clamping |
 | `test_downloader.py` | 16 | Parallel queue, pause/resume, cancel cleanup, duration matching |
 | `test_duplicate_detector.py` | 30 | Multi-format scanning, ID3 inspection, fuzzy matching |
 | `test_lyrics_service.py` | 21 | LRCLIB client, `.lrc` generation, ID3 `USLT` embedding |
 | `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
-| `test_updater.py` | 11 | Semver, same-version CI build marker detection & Windows GitHub release check |
-| `test_gui_integration.py` | 48 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
+| `test_updater.py` | 13 | Semver, same-version CI build marker detection & Windows GitHub release check |
+| `test_gui_integration.py` | 49 | Desktop GUI, Artwork/Karaoke & backend IPC integration checks |
 | `test_android_backend.py` | 14 | Android Chaquopy API, >100 pagination, SAF picker, FFmpegKit, HTTP 206 & same-version update checks |
-| **Total** | **199** | **100% Passing** |
+| **Total** | **204** | **100% Passing** |
 
 ---
 

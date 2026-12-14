@@ -198,10 +198,11 @@ class LyricsService:
         title: str,
         artist: str,
         duration_sec: Optional[int] = None,
-        save_lrc_file: bool = True
+        save_lrc_file: bool = True,
+        embed_tags: bool = True
     ) -> bool:
         """
-        Fetches lyrics, embeds plain/synced lyrics into MP3 ID3 tags,
+        Fetches lyrics, optionally embeds plain/synced lyrics into MP3 ID3 tags,
         and optionally writes a .lrc file in the same directory.
         """
         if not os.path.exists(mp3_path):
@@ -214,24 +215,25 @@ class LyricsService:
         plain_lyrics = lyrics.get("plain", "")
         synced_lyrics = lyrics.get("synced", "")
 
-        # Embed into MP3 ID3 tags
-        try:
-            audio = MP3(mp3_path, ID3=ID3)
+        # Embed into MP3 ID3 tags when requested
+        if embed_tags:
             try:
-                audio.add_tags()
-            except Exception:
-                pass
+                audio = MP3(mp3_path, ID3=ID3)
+                try:
+                    audio.add_tags()
+                except Exception:
+                    pass
 
-            if plain_lyrics:
-                audio.tags.add(USLT(encoding=3, lang="eng", desc="Lyrics", text=plain_lyrics))
+                if plain_lyrics:
+                    audio.tags.add(USLT(encoding=3, lang="eng", desc="Lyrics", text=plain_lyrics))
 
-            if synced_lyrics:
-                # Also store synced lyrics in standard TXXX:LYRICS tag for players supporting LRC text
-                audio.tags.add(TXXX(encoding=3, desc="LYRICS", text=synced_lyrics))
+                if synced_lyrics:
+                    # Also store synced lyrics in standard TXXX:LYRICS tag for players supporting LRC text
+                    audio.tags.add(TXXX(encoding=3, desc="LYRICS", text=synced_lyrics))
 
-            audio.save(v2_version=3)
-        except Exception as e:
-            logger.warning(f"Could not embed lyrics in {mp3_path}: {e}")
+                audio.save(v2_version=3)
+            except Exception as e:
+                logger.warning(f"Could not embed lyrics in {mp3_path}: {e}")
 
         # Write .lrc file alongside MP3 if synced lyrics are available
         if save_lrc_file and synced_lyrics:

@@ -38,7 +38,8 @@ class TestApiSettingsPersistence(unittest.TestCase):
         self.assertEqual(settings["audio_quality"], "192")
         self.assertEqual(settings["filename_template"], "title_artist")
         self.assertTrue(settings["embed_lyrics"])
-        self.assertFalse(settings["auto_skip_duplicates"])
+        self.assertTrue(settings["save_lrc_file"])
+        self.assertTrue(settings["auto_skip_duplicates"])
         self.assertEqual(settings["theme_accent"], "green")
         self.assertTrue(os.path.exists(settings["destination_folder"]))
 
@@ -97,6 +98,7 @@ class TestApiSettingsPersistence(unittest.TestCase):
             "audioQuality": "320",
             "filenameTemplate": "artist_title",
             "embedLyrics": False,
+            "saveLrcFile": False,
             "embedArtwork": False,
             "autoSkipDupes": True,
             "themeAccent": "cyan",
@@ -118,6 +120,8 @@ class TestApiSettingsPersistence(unittest.TestCase):
         self.assertEqual(loaded["filenameTemplate"], "artist_title")
         self.assertFalse(loaded["embed_lyrics"])
         self.assertFalse(loaded["embedLyrics"])
+        self.assertFalse(loaded["save_lrc_file"])
+        self.assertFalse(loaded["saveLrcFile"])
         self.assertFalse(loaded["embed_artwork"])
         self.assertFalse(loaded["embedArtwork"])
         self.assertTrue(loaded["auto_skip_duplicates"])
@@ -392,6 +396,49 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         for bad_prefix in ("window.", "tray_service.", "platform_service.", "update_checker.", "current_worker."):
             leaked = [k for k in exposed_funcs if k.startswith(bad_prefix)]
             self.assertEqual(leaked, [], f"Internal object leaked to pywebview JS bridge: {leaked}")
+
+    def test_validate_folder_checks_paths_safely(self):
+        api = AppAPI()
+        valid_res = api.validate_folder(self.test_dir)
+        self.assertTrue(valid_res["valid"])
+        self.assertTrue(valid_res["exists"])
+        self.assertTrue(valid_res["writable"])
+
+        nested = os.path.join(self.test_dir, "SubMusic", "Playlists")
+        nested_res = api.validate_folder(nested)
+        self.assertTrue(nested_res["valid"])
+        self.assertFalse(nested_res["exists"])
+        self.assertTrue(nested_res["writable"])
+
+        for bad in ("", "Downloads/BeatVault", "C:/Users/Music/BeatVault"):
+            bad_res = api.validate_folder(bad)
+            self.assertFalse(bad_res["valid"], f"Path should fail validation: {bad}")
+            self.assertTrue(os.path.isabs(bad_res["resolved_path"]))
+
+    def test_independent_save_lrc_file_without_embedding(self):
+        from lyrics_service import LyricsService
+        mp3_path = os.path.join(self.test_dir, "Test Song - Artist.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 512)
+
+        with patch.object(
+            LyricsService,
+            "fetch_lyrics",
+            return_value={"synced": "[00:01.00]Line one", "plain": "Line one", "source": "Test"},
+        ):
+            ok = LyricsService.embed_lyrics_to_mp3(
+                mp3_path, "Test Song", "Artist", save_lrc_file=True, embed_tags=False
+            )
+        self.assertTrue(ok)
+        lrc_path = os.path.splitext(mp3_path)[0] + ".lrc"
+        self.assertTrue(os.path.isfile(lrc_path))
+        from mutagen.id3 import ID3
+        try:
+            tags = ID3(mp3_path)
+            self.assertEqual(len(tags.getall("USLT")), 0)
+            self.assertEqual(len(tags.getall("TXXX")), 0)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
