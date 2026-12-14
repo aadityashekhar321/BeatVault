@@ -271,6 +271,38 @@ class TestVersionInfo(unittest.TestCase):
             if os.path.exists(valid_exe):
                 os.remove(valid_exe)
 
+    @patch("requests.get")
+    def test_startup_update_check_deduplicated_and_auto_popup_wired(self, mock_get):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = [
+            {
+                "tag_name": "v1.9.0",
+                "name": "BeatVault v1.9.0",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.9.0",
+                "assets": [{"name": "BeatVault-Setup.exe", "browser_download_url": "https://example.com/BeatVault-Setup.exe", "size": 1000}],
+            }
+        ]
+        mock_get.return_value = mock_resp
+
+        api = AppAPI()
+        res1 = api.check_for_updates(manual=False)
+        res2 = api.check_for_updates(manual=False)
+        self.assertTrue(res1["update_available"])
+        self.assertEqual(res1["latest_version"], "1.9.0")
+        self.assertEqual(res2["latest_version"], "1.9.0")
+        self.assertEqual(mock_get.call_count, 1)
+
+        res3 = api.check_for_updates(manual=True)
+        self.assertTrue(res3["update_available"])
+        self.assertEqual(mock_get.call_count, 2)
+
+        gui_path = os.path.join(PROJECT_ROOT, "gui", "index.html")
+        with open(gui_path, encoding="utf-8") as fh:
+            gui_html = fh.read()
+        self.assertIn("presentAutoUpdateModal", gui_html)
+        self.assertIn("bv_update_dismissed", gui_html)
+
 
 if __name__ == "__main__":
     unittest.main()

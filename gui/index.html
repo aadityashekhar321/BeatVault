@@ -7258,8 +7258,11 @@
         if (text) text.textContent = 'Checking...';
 
         try {
+          if (!manual && App.ingest && typeof App.ingest.waitForBridgeReady === 'function') {
+            await App.ingest.waitForBridgeReady(3500);
+          }
           let res = null;
-          if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates) {
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates && (!window.__beatvaultMockPywebview || manual)) {
             res = await window.pywebview.api.check_for_updates(manual);
           } else {
             res = { success: true, update_available: false, current_version: '1.7.4', latest_version: '1.7.4' };
@@ -7277,7 +7280,11 @@
                 : `v${res.latest_version} Ready`;
             }
             if (badge) badge.classList.remove('hidden');
-            if (manual) this.showUpdateModal(res);
+            if (manual) {
+              this.showUpdateModal(res);
+            } else {
+              this.presentAutoUpdateModal(res);
+            }
           } else if (res && res.success === false && manual) {
             App.ui.showToast(res.error || 'Could not check for updates', 'error');
           } else if (manual) {
@@ -7291,6 +7298,17 @@
         } finally {
           if (text) text.textContent = 'Check Updates';
         }
+      },
+
+      presentAutoUpdateModal(info) {
+        if (!info || !info.update_available) return;
+        const modal = document.getElementById('updateModal');
+        if (modal && modal.classList.contains('active')) return;
+        const dismissKey = String(info.update_key || info.latest_version || '').trim();
+        try {
+          if (dismissKey && sessionStorage.getItem('bv_update_dismissed') === dismissKey) return;
+        } catch (_) {}
+        this.showUpdateModal(info);
       },
 
       showUpdateModal(info) {
@@ -7364,6 +7382,11 @@
       closeModal() {
         const modal = document.getElementById('updateModal');
         if (modal) modal.classList.remove('active');
+        const rel = this.latestRelease;
+        const dismissKey = String((rel && (rel.update_key || rel.latest_version)) || '').trim();
+        if (dismissKey) {
+          try { sessionStorage.setItem('bv_update_dismissed', dismissKey); } catch (_) {}
+        }
       },
 
       async downloadUpdate() {
@@ -7884,7 +7907,7 @@
             }
             if (badge) badge.classList.remove('hidden');
           }
-          App.updates.showUpdateModal(data);
+          App.updates.presentAutoUpdateModal(data);
           break;
         }
         case 'update_download_progress': {

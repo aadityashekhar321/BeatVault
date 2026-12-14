@@ -3,6 +3,7 @@ import sys
 import re
 import json
 import glob
+import time
 import shutil
 import base64
 import hashlib
@@ -28,6 +29,7 @@ class AppAPI:
         self._worker_thread: Optional[threading.Thread] = None
         self._tray_service = None
         self._update_checker = UpdateChecker(current_version=__version__)
+        self._last_update_check_mono = 0.0
 
     def set_window(self, window):
         self._window = window
@@ -849,7 +851,16 @@ class AppAPI:
     def check_for_updates(self, manual: bool = False) -> Dict[str, Any]:
         """Checks GitHub for application updates (non-blocking safe)."""
         try:
-            return self._update_checker.check_for_updates(manual=manual)
+            if (
+                not manual
+                and isinstance(self._update_checker.last_result, dict)
+                and self._update_checker.last_result.get("success")
+                and (time.monotonic() - self._last_update_check_mono) < 30.0
+            ):
+                return self._update_checker.last_result
+            res = self._update_checker.check_for_updates(manual=manual)
+            self._last_update_check_mono = time.monotonic()
+            return res
         except Exception as e:
             logger.error(f"Error checking for updates: {e}")
             return {
@@ -947,16 +958,17 @@ class AppAPI:
 
     def start_background_update_check(self, delay_seconds: float = 2.5):
         """Runs background check at startup; dispatches 'update_available' if newer release exists."""
-        def on_checked(result: Dict[str, Any]):
-            if result.get("update_available"):
+        def worker():
+            if delay_seconds > 0:
+                time.sleep(delay_seconds)
+            result = self.check_for_updates(manual=False)
+            if isinstance(result, dict) and result.get("update_available"):
                 logger.info(f"Update available: {result.get('latest_version')}. Sending to UI...")
                 self._send_event_to_frontend("update_available", result)
 
-        return self._update_checker.check_for_updates_async(
-            callback=on_checked,
-            manual=False,
-            delay_seconds=delay_seconds,
-        )
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        return thread
 
     # =========================================================================
     # High-level API Bridge Compatibility Aliases
