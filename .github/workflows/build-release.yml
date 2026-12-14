@@ -41,6 +41,18 @@ jobs:
 
       - name: Build Standalone Executable (PyInstaller)
         run: |
+          $metaScript = @'
+          import datetime, json, os
+          meta = {
+              "build_number": int(os.environ.get("GITHUB_RUN_NUMBER") or 0),
+              "commit_sha": str(os.environ.get("GITHUB_SHA") or "")[:7],
+              "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open("build_meta.json", "w", encoding="utf-8") as f:
+              json.dump(meta, f)
+          print("Embedded Desktop build_meta.json:", meta)
+          '@
+          $metaScript | python -
           python build_exe.py
 
       - name: Verify Executable Exists
@@ -100,3 +112,36 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+
+      - name: Stamp CI Build Marker in GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.release_tag }}
+        run: |
+          $env:SETUP_SHA256 = (Get-FileHash "dist\BeatVault-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+          $markerScript = @'
+          import os, re, subprocess
+          tag = (os.environ.get("TARGET_TAG") or "").strip()
+          if not tag:
+              raise SystemExit(0)
+          app_ver = tag.lstrip("vV")
+          run_num = os.environ.get("GITHUB_RUN_NUMBER", "0")
+          short_sha = (os.environ.get("GITHUB_SHA", "") or "")[:7]
+          setup_sha = os.environ.get("SETUP_SHA256", "")
+          raw = subprocess.check_output(["gh", "release", "view", tag, "--json", "body", "-q", ".body"], text=True)
+          lines = [
+              line for line in raw.splitlines()
+              if not re.match(r"^\s*(?:\*\*Latest CI Build:\*\*|Latest CI Build:|<!--\s*bv-build:)", line.strip())
+          ]
+          cleaned = "\n".join(lines).strip()
+          footer = (
+              f"**Latest CI Build:** `v{app_ver}` • Build `#{run_num}` (`{short_sha}`) • Setup SHA-256: `{setup_sha}`\n"
+              f"<!-- bv-build:version={app_ver};run={run_num};commit={short_sha};sha256={setup_sha} -->"
+          )
+          notes_path = os.path.join(os.environ.get("RUNNER_TEMP", "."), "win-release-notes.md")
+          with open(notes_path, "w", encoding="utf-8") as fh:
+              fh.write((f"{cleaned}\n\n{footer}".strip() if cleaned else footer) + "\n")
+          subprocess.run(["gh", "release", "edit", tag, "--notes-file", notes_path], check=False)
+          '@
+          $markerScript | python -

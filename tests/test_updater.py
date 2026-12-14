@@ -9,9 +9,10 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 try:
-    from version import __version__, get_version_info
+    from version import __version__, get_build_meta, get_version_info
     from updater import (
         parse_version,
+        parse_build_marker,
         is_newer_version,
         compare_semver,
         UpdateChecker
@@ -145,13 +146,85 @@ class TestUpdateChecker(unittest.TestCase):
         ]
         mock_get.return_value = mock_resp
 
-        checker = UpdateChecker(current_version="1.7.2")
+        checker = UpdateChecker(current_version="1.7.3")
         res = checker.check_for_updates()
         self.assertTrue(res["success"])
         self.assertTrue(res["update_available"])
         self.assertEqual(res["release_tag"], "v1.8.0")
         self.assertEqual(res["latest_version"], "1.8.0")
         self.assertTrue(res["download_url"].endswith("BeatVault-Setup.exe"))
+
+    @patch("requests.get")
+    def test_same_version_build_update_detection_and_marker_parsing(self, mock_get):
+        parsed = parse_build_marker(
+            "Notes\n<!-- bv-build:version=1.7.3;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->"
+        )
+        self.assertEqual(parsed["version"], "1.7.3")
+        self.assertEqual(parsed["build_number"], 51)
+        self.assertEqual(parsed["commit"], "abc1234")
+        self.assertEqual(parsed["sha256"], "d" * 64)
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = [
+            {
+                "tag_name": "v1.7.3",
+                "name": "BeatVault v1.7.3 (Windows Setup & Portable)",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.3",
+                "body": "**Latest CI Build:** `v1.7.3` • Build `#51` (`abc1234`)\n<!-- bv-build:version=1.7.3;run=51;commit=abc1234;sha256=" + ("d" * 64) + " -->",
+                "assets": [
+                    {
+                        "name": "BeatVault-Setup.exe",
+                        "size": 37065451,
+                        "digest": "sha256:" + ("d" * 64),
+                        "browser_download_url": "https://github.com/releases/download/v1.7.3/BeatVault-Setup.exe",
+                    },
+                    {
+                        "name": "BeatVault.exe",
+                        "size": 36259808,
+                        "browser_download_url": "https://github.com/releases/download/v1.7.3/BeatVault.exe",
+                    },
+                ],
+            }
+        ]
+        mock_get.return_value = mock_resp
+
+        # Older Windows CI build (#50) inside v1.7.3 detects same-version update (#51)
+        older = UpdateChecker(current_version="1.7.3", current_build_number=50, current_build_commit="999aaaa")
+        res = older.check_for_updates(manual=True)
+        self.assertTrue(res["success"])
+        self.assertTrue(res["update_available"])
+        self.assertTrue(res["same_version_update"])
+        self.assertEqual(res["latest_version"], "1.7.3")
+        self.assertEqual(res["latest_build_number"], 51)
+        self.assertEqual(res["update_key"], "1.7.3-b51")
+        self.assertTrue(res["download_url"].endswith("BeatVault-Setup.exe"))
+        self.assertIn("Build #51", res["status_message"])
+
+        # Same CI build (#51 / abc1234) reports up-to-date
+        same = UpdateChecker(current_version="1.7.3", current_build_number=51, current_build_commit="abc1234")
+        res_same = same.check_for_updates(manual=True)
+        self.assertTrue(res_same["success"])
+        self.assertFalse(res_same["update_available"])
+        self.assertFalse(res_same["same_version_update"])
+        self.assertIn("latest build", res_same["status_message"].lower())
+
+    def test_version_build_meta_and_desktop_ui_tokens(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "build_meta.json")
+            with open(meta_file, "w", encoding="utf-8") as fh:
+                json.dump({"build_number": 77, "commit_sha": "beef777", "built_at": "2026-12-14T14:00:00Z"}, fh)
+            with patch("version.os.path.abspath", return_value=os.path.join(tmpdir, "version.py")):
+                meta = get_build_meta()
+        self.assertEqual(meta["build_number"], 77)
+        self.assertEqual(meta["build_commit"], "beef777")
+
+        gui_path = os.path.join(PROJECT_ROOT, "gui", "index.html")
+        with open(gui_path, encoding="utf-8") as fh:
+            gui_html = fh.read()
+        for token in ("same_version_update", "modalLatestLabel", "hydrateBuildBadge", "Same-Version Update Available"):
+            self.assertIn(token, gui_html)
 
 
 @unittest.skipUnless(HAS_UPDATER, "updater module not available")
@@ -160,8 +233,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.2")
-        self.assertEqual(info["version"], "1.7.2")
+        self.assertEqual(__version__, "1.7.3")
+        self.assertEqual(info["version"], "1.7.3")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 

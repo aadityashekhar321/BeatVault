@@ -10,6 +10,9 @@ datas = [
     (os.path.join(project_dir, 'gui'), 'gui'),
     (os.path.join(project_dir, 'assets'), 'assets'),
 ]
+build_meta_path = os.path.join(project_dir, 'build_meta.json')
+if os.path.isfile(build_meta_path):
+    datas.append((build_meta_path, '.'))
 
 hiddenimports = [
     'pywebview',

@@ -1043,7 +1043,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.2-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.3-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, SAF scoped storage mounts, and worker concurrency.</p>
@@ -1332,7 +1332,7 @@
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.2</span>
+                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.3</span>
                   </div>
                   <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
                 </div>
@@ -1809,11 +1809,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.2</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.3</span>
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.2</span>
+          <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.3</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1">
           <span class="text-on-surface-variant font-medium">Release Highlights:</span>
@@ -6638,6 +6638,22 @@
         if (btnManual) {
           btnManual.addEventListener('click', () => this.check(true));
         }
+        setTimeout(() => this.hydrateBuildBadge(), 800);
+      },
+
+      async hydrateBuildBadge() {
+        try {
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.get_version_info) {
+            const vRes = await window.pywebview.api.get_version_info();
+            const info = vRes && vRes.info ? vRes.info : null;
+            if (info && Number(info.build_number || 0) > 0) {
+              const badge = document.getElementById('appBuildBadge');
+              const settingsBadge = document.getElementById('settingsVersionBadge');
+              if (badge) badge.textContent = `v${info.version} #${info.build_number}`;
+              if (settingsBadge) settingsBadge.textContent = `v${info.version} (Build #${info.build_number})`;
+            }
+          }
+        } catch (_) {}
       },
 
       async check(manual = false) {
@@ -6649,7 +6665,7 @@
           if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates) {
             res = await window.pywebview.api.check_for_updates(manual);
           } else {
-            res = { success: true, update_available: false, current_version: '1.7.2', latest_version: '1.7.2' };
+            res = { success: true, update_available: false, current_version: '1.7.3', latest_version: '1.7.3' };
           }
 
           if (res && res.update_available) {
@@ -6657,14 +6673,18 @@
             const badge = document.getElementById('headerUpdateBadge');
             const badgeText = document.getElementById('headerUpdateText');
             if (badgeText && res.latest_version) {
-              badgeText.textContent = `v${res.latest_version} Ready`;
+              const isSameVer = Boolean(res.same_version_update);
+              const latBuild = Number(res.latest_build_number || 0);
+              badgeText.textContent = (isSameVer && latBuild > 0)
+                ? `v${res.latest_version} #${latBuild}`
+                : `v${res.latest_version} Ready`;
             }
             if (badge) badge.classList.remove('hidden');
             if (manual) this.showUpdateModal(res);
           } else if (res && res.success === false && manual) {
             App.ui.showToast(res.error || 'Could not check for updates', 'error');
           } else if (manual) {
-            App.ui.showToast('You are running the latest version of BeatVault', 'info');
+            App.ui.showToast((res && res.status_message) || 'You are running the latest version of BeatVault', 'info');
           }
         } catch (e) {
           console.error('Update check error:', e);
@@ -6701,13 +6721,38 @@
         const restartBtn = document.getElementById('btnRestartUpdate');
         if (restartBtn) restartBtn.classList.add('hidden');
 
+        const isSameVer = Boolean(rel.same_version_update);
+        const curBuild = Number(rel.current_build_number || 0);
+        const latBuild = Number(rel.latest_build_number || 0);
+
+        const titleEl = document.getElementById('updateModalTitle');
+        if (titleEl) {
+          titleEl.textContent = isSameVer
+            ? 'Same-Version Update Available'
+            : 'BeatVault Update Available';
+        }
+        const subEl = document.getElementById('modalUpdateSubtitle');
+        if (subEl) {
+          subEl.textContent = isSameVer
+            ? `A newer build inside v${rel.latest_version || '1.7.3'} is ready to install`
+            : 'A new stable studio release is ready';
+        }
+        const latestLabelEl = document.getElementById('modalLatestLabel');
+        if (latestLabelEl) {
+          latestLabelEl.textContent = isSameVer ? 'Updated Build:' : 'Latest Release:';
+        }
+
         const curEl = document.getElementById('modalCurrentVersion');
-        if (curEl && rel.current_version) curEl.textContent = `v${rel.current_version}`;
+        if (curEl && rel.current_version) {
+          curEl.textContent = `v${rel.current_version}` + (curBuild > 0 ? ` (Build #${curBuild})` : '');
+        }
         const latestEl = document.getElementById('modalLatestVersion');
-        if (latestEl && rel.latest_version) latestEl.textContent = `v${rel.latest_version}`;
+        if (latestEl && rel.latest_version) {
+          latestEl.textContent = `v${rel.latest_version}` + (latBuild > 0 ? ` (Build #${latBuild})` : '');
+        }
         const notesEl = document.getElementById('modalReleaseNotes');
         if (notesEl) {
-          const notes = (rel.release_notes || rel.body || '').trim();
+          const notes = (rel.release_notes || rel.body || '').replace(/<!--[\s\S]*?-->/g, '').trim();
           notesEl.textContent = notes || 'Performance optimizations, stability improvements, and latest platform patches.';
         }
 
@@ -7193,7 +7238,11 @@
             const badge = document.getElementById('headerUpdateBadge');
             const badgeText = document.getElementById('headerUpdateText');
             if (badgeText && data.latest_version) {
-              badgeText.textContent = `v${data.latest_version} Ready`;
+              const isSameVer = Boolean(data.same_version_update);
+              const latBuild = Number(data.latest_build_number || 0);
+              badgeText.textContent = (isSameVer && latBuild > 0)
+                ? `v${data.latest_version} #${latBuild}`
+                : `v${data.latest_version} Ready`;
             }
             if (badge) badge.classList.remove('hidden');
           }
@@ -7272,9 +7321,9 @@
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.2' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.3' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.2' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.3' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };
