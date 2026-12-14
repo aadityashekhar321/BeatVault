@@ -15,7 +15,7 @@ from typing import Dict, Any, List, Optional, Tuple
 
 import requests
 
-from version import __version__, get_version_info
+from version import __version__, get_build_meta, get_version_info
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from lyrics_service import LyricsService
@@ -209,7 +209,14 @@ class AndroidAppAPI:
         folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
         merged["destination_folder"] = folder
         merged["destinationFolder"] = folder
-        return {"success": True, "settings": merged, "app_version": self.version}
+        build_meta = get_build_meta()
+        return {
+            "success": True,
+            "settings": merged,
+            "app_version": self.version,
+            "app_build_number": build_meta["build_number"],
+            "app_build_commit": build_meta["build_commit"],
+        }
 
     def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(settings, dict):

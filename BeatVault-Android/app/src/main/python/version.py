@@ -3,10 +3,36 @@ BeatVault Version & Release Metadata
 Central source of truth for version tracking, metadata, and GitHub release synchronization.
 """
 
+import json
+import os
 from typing import Dict, Any
 
 __version__ = "1.7.6"
 BUILD_ID = "2026.12-STABLE"
+
+
+def get_build_meta() -> Dict[str, Any]:
+    """Reads optional CI build metadata (build_meta.json) packaged with the APK."""
+    default_meta: Dict[str, Any] = {
+        "build_number": 0,
+        "build_commit": "",
+        "built_at": "",
+    }
+    meta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_meta.json")
+    if not os.path.isfile(meta_path):
+        return default_meta
+    try:
+        with open(meta_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return default_meta
+        return {
+            "build_number": int(raw.get("build_number") or 0),
+            "build_commit": str(raw.get("commit_sha") or raw.get("build_commit") or "").strip(),
+            "built_at": str(raw.get("built_at") or "").strip(),
+        }
+    except Exception:
+        return default_meta
 
 APP_NAME = "BeatVault"
 APP_TITLE = "BeatVault - Music & Lyrics Studio"
@@ -28,9 +54,13 @@ def get_version_info() -> Dict[str, Any]:
     """
     Returns application version and repository metadata as a serializable dict.
     """
+    build_meta = get_build_meta()
     return {
         "version": __version__,
         "build_id": BUILD_ID,
+        "build_number": build_meta["build_number"],
+        "build_commit": build_meta["build_commit"],
+        "built_at": build_meta["built_at"],
         "app_name": APP_NAME,
         "app_title": APP_TITLE,
         "app_description": APP_DESCRIPTION,

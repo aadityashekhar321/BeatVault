@@ -22,10 +22,65 @@ from version import (
     GITHUB_API_RELEASES,
     GITHUB_RELEASES_URL,
     GITHUB_REPO_URL,
-    get_version_info
+    get_build_meta,
+    get_version_info,
 )
 
 logger = logging.getLogger("updater")
+
+
+def _normalize_sha256(val: Any) -> str:
+    if not val or not isinstance(val, str):
+        return ""
+    cleaned = val.strip().lower()
+    if cleaned.startswith("sha256:"):
+        cleaned = cleaned[len("sha256:"):].strip()
+    return cleaned if re.fullmatch(r"[a-f0-9]{64}", cleaned) else ""
+
+
+def parse_build_marker(body: Optional[str]) -> Dict[str, Any]:
+    """
+    Extracts CI build metadata (`<!-- bv-build:version=...;run=...;commit=...;sha256=... -->`)
+    from GitHub Release notes so same-version APK updates can be detected reliably.
+    """
+    info: Dict[str, Any] = {
+        "version": "",
+        "build_number": 0,
+        "commit": "",
+        "sha256": "",
+    }
+    if not body or not isinstance(body, str):
+        return info
+
+    marker = re.search(r"<!--\s*bv-build:([^>]+?)\s*-->", body, re.IGNORECASE)
+    if marker:
+        for part in marker.group(1).split(";"):
+            if "=" not in part:
+                continue
+            k, v = part.split("=", 1)
+            key = k.strip().lower()
+            val = v.strip()
+            if key == "version":
+                info["version"] = val.lstrip("vV")
+            elif key in ("run", "build", "build_number"):
+                try:
+                    info["build_number"] = int(val)
+                except ValueError:
+                    pass
+            elif key in ("commit", "sha"):
+                info["commit"] = val
+            elif key == "sha256":
+                info["sha256"] = _normalize_sha256(val)
+        return info
+
+    # Graceful fallback for visible build footer if HTML comment stripped
+    build_match = re.search(r"Build\s*#(\d+)", body, re.IGNORECASE)
+    if build_match:
+        try:
+            info["build_number"] = int(build_match.group(1))
+        except ValueError:
+            pass
+    return info
 
 
 def parse_version(v_str: str) -> Tuple[int, ...]:
@@ -82,8 +137,20 @@ class UpdateChecker:
     """
     _serializable = False
 
-    def __init__(self, current_version: str = __version__):
+    def __init__(
+        self,
+        current_version: str = __version__,
+        current_build_number: Optional[int] = None,
+        current_build_commit: Optional[str] = None,
+    ):
         self.current_version = current_version
+        meta = get_build_meta()
+        self.current_build_number = int(
+            meta["build_number"] if current_build_number is None else (current_build_number or 0)
+        )
+        self.current_build_commit = str(
+            meta["build_commit"] if current_build_commit is None else (current_build_commit or "")
+        ).strip()
         self.last_result: Optional[Dict[str, Any]] = None
         self.is_checking: bool = False
 
@@ -96,8 +163,15 @@ class UpdateChecker:
         result: Dict[str, Any] = {
             "success": False,
             "update_available": False,
+            "same_version_update": False,
             "current_version": self.current_version,
             "latest_version": self.current_version,
+            "current_build_number": self.current_build_number,
+            "current_build_commit": self.current_build_commit,
+            "latest_build_number": 0,
+            "latest_build_commit": "",
+            "update_key": self.current_version,
+            "apk_sha256": "",
             "release_tag": f"v{self.current_version}",
             "release_name": "",
             "release_notes": "",
@@ -157,12 +231,14 @@ class UpdateChecker:
                 assets_list: List[Dict[str, Any]] = []
                 apk_download_url = ""
                 apk_size = 0
+                apk_sha256 = ""
                 fallback_download_url = ""
 
                 for a in raw_assets:
                     asset_info = {
                         "name": a.get("name", ""),
                         "size": a.get("size", 0),
+                        "digest": _normalize_sha256(a.get("digest", "")),
                         "download_url": a.get("browser_download_url", ""),
                         "download_count": a.get("download_count", 0),
                     }
@@ -173,6 +249,7 @@ class UpdateChecker:
                         if not apk_download_url or not is_debug_apk:
                             apk_download_url = asset_info["download_url"]
                             apk_size = int(asset_info.get("size") or 0)
+                            apk_sha256 = asset_info["digest"] or apk_sha256
                     elif name_lower.endswith(".exe") or "setup" in name_lower:
                         fallback_download_url = asset_info["download_url"]
 
@@ -187,12 +264,59 @@ class UpdateChecker:
                     clean_latest_v = clean_latest_v[len("android-v"):]
                 elif clean_latest_v.startswith("android-"):
                     clean_latest_v = clean_latest_v[len("android-"):]
-                has_update = is_newer_version(clean_latest_v, self.current_version)
+
+                remote_meta = parse_build_marker(body)
+                remote_build_number = int(remote_meta.get("build_number") or 0)
+                remote_build_commit = str(remote_meta.get("commit") or "").strip()
+                apk_sha256 = apk_sha256 or str(remote_meta.get("sha256") or "")
+
+                has_semver_update = is_newer_version(clean_latest_v, self.current_version)
+                same_version_update = False
+                if (
+                    not has_semver_update
+                    and compare_semver(clean_latest_v, self.current_version) == 0
+                    and remote_build_number > 0
+                    and self.current_build_number > 0
+                ):
+                    commit_changed = (
+                        bool(remote_build_commit)
+                        and bool(self.current_build_commit)
+                        and remote_build_commit != self.current_build_commit
+                        and remote_build_number >= self.current_build_number
+                    )
+                    if remote_build_number > self.current_build_number or commit_changed:
+                        same_version_update = True
+
+                has_update = has_semver_update or same_version_update
+                update_key = (
+                    f"{clean_latest_v}-b{remote_build_number}"
+                    if (same_version_update and remote_build_number > 0)
+                    else clean_latest_v
+                )
+                if has_semver_update:
+                    status_msg = f"BeatVault v{clean_latest_v} is available!"
+                elif same_version_update:
+                    status_msg = (
+                        f"New build update in BeatVault v{clean_latest_v} "
+                        f"(Build #{remote_build_number})!"
+                    )
+                elif self.current_build_number > 0:
+                    status_msg = (
+                        f"You're running the latest build of BeatVault "
+                        f"(v{self.current_version} • Build #{self.current_build_number})."
+                    )
+                else:
+                    status_msg = f"You're running the latest version of BeatVault (v{self.current_version})."
 
                 result.update({
                     "success": True,
                     "update_available": has_update,
+                    "same_version_update": same_version_update,
                     "latest_version": clean_latest_v,
+                    "latest_build_number": remote_build_number,
+                    "latest_build_commit": remote_build_commit,
+                    "update_key": update_key,
+                    "apk_sha256": apk_sha256,
                     "release_tag": tag_name,
                     "release_name": release_name,
                     "release_notes": body,
@@ -202,15 +326,11 @@ class UpdateChecker:
                     "apk_size": apk_size,
                     "published_at": published_at,
                     "assets": assets_list,
-                    "status_message": (
-                        f"BeatVault v{clean_latest_v} is available!"
-                        if has_update
-                        else f"You're running the latest version of BeatVault (v{self.current_version})."
-                    ),
+                    "status_message": status_msg,
                 })
                 logger.info(
-                    f"Update check completed. Has update: {has_update} "
-                    f"(latest: {tag_name}, current: {self.current_version})"
+                    f"Update check completed. Has update: {has_update} (same_version={same_version_update}, "
+                    f"latest={tag_name}#{remote_build_number}, current={self.current_version}#{self.current_build_number})"
                 )
 
             elif resp.status_code == 404:

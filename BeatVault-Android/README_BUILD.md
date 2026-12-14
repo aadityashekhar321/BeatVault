@@ -34,7 +34,7 @@ gradle wrapper --gradle-version 8.9
 ```
 
 ## Offline Backend & UI Integrity Tests
-Run all `13` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
+Run all `14` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
 ```powershell
 cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
 python -B -m unittest discover -s tests -v

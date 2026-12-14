@@ -82,6 +82,17 @@ jobs:
           BEATVAULT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           BEATVAULT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          "$CHAQUOPY_BUILD_PYTHON" - <<'EOF'
+          import datetime, json, os
+          meta = {
+              "build_number": int(os.environ.get("GITHUB_RUN_NUMBER") or 0),
+              "commit_sha": str(os.environ.get("GITHUB_SHA") or "")[:7],
+              "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          with open("app/src/main/python/build_meta.json", "w", encoding="utf-8") as f:
+              json.dump(meta, f)
+          print("Embedded build_meta.json:", meta)
+          EOF
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$BEATVAULT_KEYSTORE_PASSWORD" ] && [ -n "$BEATVAULT_KEY_ALIAS" ] && [ -n "$BEATVAULT_KEY_PASSWORD" ]; then
             RAW_KS="${RUNNER_TEMP}/beatvault-raw.keystore"
             P12_KS="${RUNNER_TEMP}/beatvault-release.p12"
@@ -160,16 +171,40 @@ jobs:
             TARGET_TAG="android-v${APP_VER}"
           fi
           echo "Publishing ${APK_OUT} to GitHub Release: ${TARGET_TAG}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK_SHA256="$(sha256sum "$APK_OUT" | awk '{print $1}')"
+          update_release_build_marker() {
+            local notes_file="${RUNNER_TEMP}/release-notes.md"
+            local existing_body
+            existing_body="$(gh release view "$TARGET_TAG" --json body -q .body 2>/dev/null || true)"
+            EXISTING_BODY="$existing_body" APP_VER="$APP_VER" RUN_NUM="$GITHUB_RUN_NUMBER" SHORT_SHA="$SHORT_SHA" APK_SHA="$APK_SHA256" "$CHAQUOPY_BUILD_PYTHON" - <<'EOF' > "$notes_file"
+          import os, re
+          body = os.environ.get("EXISTING_BODY", "") or ""
+          lines = [
+              line for line in body.splitlines()
+              if not re.match(r'^\s*(?:\*\*Latest CI Build:\*\*|Latest CI Build:|<!--\s*bv-build:)', line.strip())
+          ]
+          cleaned = "\n".join(lines).strip()
+          footer = (
+              f"**Latest CI Build:** `v{os.environ['APP_VER']}` • Build `#{os.environ['RUN_NUM']}` (`{os.environ['SHORT_SHA']}`) • SHA-256: `{os.environ['APK_SHA']}`\n"
+              f"<!-- bv-build:version={os.environ['APP_VER']};run={os.environ['RUN_NUM']};commit={os.environ['SHORT_SHA']};sha256={os.environ['APK_SHA']} -->"
+          )
+          print(f"{cleaned}\n\n{footer}".strip() if cleaned else footer)
+          EOF
+            gh release edit "$TARGET_TAG" --notes-file "$notes_file" || true
+          }
           for attempt in 1 2 3; do
             if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
               if gh release upload "$TARGET_TAG" "$APK_OUT" --clobber; then
                 if [ "${APK_VARIANT}" = "release" ]; then
                   gh release delete-asset "$TARGET_TAG" "BeatVault-v${APP_VER}-android-debug.apk" -y >/dev/null 2>&1 || true
                 fi
+                update_release_build_marker
                 exit 0
               fi
             else
               if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault Android ${TARGET_TAG}" --latest=false --generate-notes; then
+                update_release_build_marker
                 exit 0
               fi
             fi

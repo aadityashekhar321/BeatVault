@@ -1141,6 +1141,69 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             am_res = ps._fetch_apple_music_metadata("https://music.apple.com/us/playlist/am125/pl.125")
         self.assertEqual(am_res["track_count"], 125)
 
+    def test_same_version_build_update_detection_and_marker_parsing(self):
+        from updater import UpdateChecker, parse_build_marker
+
+        parsed = parse_build_marker(
+            "Changelog line\n\n<!-- bv-build:version=1.7.6;run=42;commit=def5678;sha256=" + ("a" * 64) + " -->"
+        )
+        self.assertEqual(parsed["version"], "1.7.6")
+        self.assertEqual(parsed["build_number"], 42)
+        self.assertEqual(parsed["commit"], "def5678")
+        self.assertEqual(parsed["sha256"], "a" * 64)
+
+        fallback_parsed = parse_build_marker("Release footer: Build #19")
+        self.assertEqual(fallback_parsed["build_number"], 19)
+
+        class FakeResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+
+            def json(self):
+                return self._payload
+
+        release_list = [
+            {
+                "tag_name": "android-v1.7.6",
+                "name": "BeatVault Android android-v1.7.6",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.6",
+                "body": "**Latest CI Build:** `v1.7.6` • Build `#42` (`def5678`)\n<!-- bv-build:version=1.7.6;run=42;commit=def5678;sha256=" + ("b" * 64) + " -->",
+                "assets": [
+                    {
+                        "name": "BeatVault-v1.7.6-android.apk",
+                        "size": 60403852,
+                        "digest": "sha256:" + ("b" * 64),
+                        "browser_download_url": "https://github.com/aadityashekhar321/BeatVault/releases/download/android-v1.7.6/BeatVault-v1.7.6-android.apk",
+                        "download_count": 50,
+                    }
+                ],
+            }
+        ]
+
+        with patch("updater.requests.get", return_value=FakeResp(200, release_list)):
+            # Older CI build (#41) on same 1.7.6 must detect same-version update (#42)
+            older = UpdateChecker(current_version="1.7.6", current_build_number=41, current_build_commit="abc1234").check_for_updates(manual=True)
+            self.assertTrue(older["success"])
+            self.assertTrue(older["update_available"])
+            self.assertTrue(older["same_version_update"])
+            self.assertEqual(older["latest_version"], "1.7.6")
+            self.assertEqual(older["latest_build_number"], 42)
+            self.assertEqual(older["update_key"], "1.7.6-b42")
+            self.assertIn("Build #42", older["status_message"])
+
+            # Same CI build (#42 / def5678) must report up-to-date
+            current = UpdateChecker(current_version="1.7.6", current_build_number=42, current_build_commit="def5678").check_for_updates(manual=True)
+            self.assertTrue(current["success"])
+            self.assertFalse(current["update_available"])
+            self.assertFalse(current["same_version_update"])
+            self.assertIn("latest build", current["status_message"].lower())
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            ui_html = fh.read()
+        for token in ("same_version_update", "update_key", "updLatestLabel", "app_build_number"):
+            self.assertIn(token, ui_html)
+
 
 if __name__ == "__main__":
     unittest.main()

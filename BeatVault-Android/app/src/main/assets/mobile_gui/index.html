@@ -1623,7 +1623,7 @@
   <!-- APP UPDATE POPUP DIALOG -->
   <dialog id="updateDialog" closedby="any" aria-labelledby="updHeading">
     <div style="padding:18px;">
-      <div class="section-kicker" style="color:var(--accent);">New Release Available</div>
+      <div id="updKicker" class="section-kicker" style="color:var(--accent);">New Release Available</div>
       <h1 id="updHeading" style="font-size:18px;margin-bottom:6px;">BeatVault Update Ready</h1>
       <p id="updSubtitle" class="subtitle" style="margin-bottom:12px;">A newer Android APK is available on GitHub Releases. Tap below to start downloading via your browser.</p>
 
@@ -1633,7 +1633,7 @@
           <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.6</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
-          <div class="stat-lbl" style="color:var(--accent);">New Version</div>
+          <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
           <div class="mono" id="updLatestVer" style="font-size:13px;font-weight:800;color:var(--accent);">—</div>
         </div>
       </div>
@@ -1926,6 +1926,11 @@
 
           if (res.app_version) {
             el('versionTag').textContent = 'ANDROID v' + res.app_version;
+          }
+          App.buildNumber = Number(res.app_build_number || 0);
+          if (el('aboutVersionLabel') && res.app_version) {
+            var buildLabel = App.buildNumber > 0 ? (' · Build #' + App.buildNumber) : '';
+            el('aboutVersionLabel').textContent = 'v' + res.app_version + buildLabel + ' · Chaquopy Python 3.11 + FFmpegKit JNI';
           }
 
           applyAccentTheme(App.settings.themeAccent);
@@ -3562,12 +3567,32 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          el('updCurrentVer').textContent = 'v' + (res.current_version || '1.7.6');
-          el('updLatestVer').textContent = 'v' + (res.latest_version || '1.7.6');
-          var rawNotes = String(res.release_notes || '').replace(/[#*`]/g, '').trim();
+          var curVer = res.current_version || '1.7.6';
+          var latVer = res.latest_version || curVer;
+          var curBuild = Number(res.current_build_number || App.buildNumber || 0);
+          var latBuild = Number(res.latest_build_number || 0);
+          var isSameVer = Boolean(res.same_version_update);
+
+          el('updCurrentVer').textContent = 'v' + curVer + (curBuild > 0 ? ' (Build #' + curBuild + ')' : '');
+          el('updLatestVer').textContent = 'v' + latVer + (latBuild > 0 ? ' (Build #' + latBuild + ')' : '');
+          if (el('updKicker')) {
+            el('updKicker').textContent = isSameVer ? 'Same-Version Update Available' : 'New Release Available';
+          }
+          if (el('updLatestLabel')) {
+            el('updLatestLabel').textContent = isSameVer ? 'New Build' : 'New Version';
+          }
+          if (el('updSubtitle')) {
+            el('updSubtitle').textContent = isSameVer
+              ? ('A newer APK build inside v' + latVer + ' was published on GitHub Releases. Tap below to download & update over your current build.')
+              : 'A newer Android APK is available on GitHub Releases. Tap below to start downloading via your browser.';
+          }
+
+          var rawNotes = String(res.release_notes || '').replace(/<!--[\s\S]*?-->/g, '').replace(/[#*`]/g, '').trim();
           el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
-          var dlLabel = res.latest_version ? ('Download BeatVault v' + res.latest_version + ' APK') : 'Download Latest APK';
+          var dlLabel = isSameVer
+            ? ('Update BeatVault v' + latVer + (latBuild > 0 ? ' (#' + latBuild + ')' : '') + ' APK')
+            : (res.latest_version ? ('Download BeatVault v' + res.latest_version + ' APK') : 'Download Latest APK');
           el('updDownloadBtn').textContent = dlLabel;
         }
 
@@ -3622,25 +3647,36 @@
             App.latestApkUrl = apkUrl;
             if (res && res.update_available && res.latest_version) {
               App.latestUpdate = res;
-              el('updateStatusLine').textContent = 'New release available: v' + res.latest_version;
-              dlBtn.textContent = 'Download v' + res.latest_version + ' APK';
+              var updKey = res.update_key || res.latest_version;
+              var isSameVer = Boolean(res.same_version_update);
+              var latBuild = Number(res.latest_build_number || 0);
+              el('updateStatusLine').textContent = isSameVer
+                ? ('New update available in v' + res.latest_version + (latBuild > 0 ? ' (Build #' + latBuild + ')' : ''))
+                : ('New release available: v' + res.latest_version);
+              dlBtn.textContent = isSameVer
+                ? ('Update v' + res.latest_version + (latBuild > 0 ? ' (#' + latBuild + ')' : '') + ' APK')
+                : ('Download v' + res.latest_version + ' APK');
               dlBtn.classList.remove('hidden');
-              el('headerUpdateText').textContent = 'v' + res.latest_version;
+              el('headerUpdateText').textContent = isSameVer
+                ? ('v' + res.latest_version + (latBuild > 0 ? ' · #' + latBuild : ' Update'))
+                : ('v' + res.latest_version);
               el('headerUpdateBtn').classList.remove('hidden');
 
-              if (App.notifiedUpdateVer !== res.latest_version) {
-                App.notifiedUpdateVer = res.latest_version;
+              if (App.notifiedUpdateVer !== updKey) {
+                App.notifiedUpdateVer = updKey;
                 if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.notifyAppUpdateAvailable === 'function') {
-                  window.BeatVaultAndroid.notifyAppUpdateAvailable(res.latest_version, res.release_notes || '');
+                  var notifyLabel = isSameVer && latBuild > 0 ? (res.latest_version + ' Build #' + latBuild) : res.latest_version;
+                  window.BeatVaultAndroid.notifyAppUpdateAvailable(notifyLabel, res.release_notes || '');
                 }
               }
-              if (isManual || sessionStorage.getItem('bv_update_dismissed') !== res.latest_version) {
+              if (isManual || sessionStorage.getItem('bv_update_dismissed') !== updKey) {
                 renderUpdateDialog(res);
                 if (!el('updateDialog').open) el('updateDialog').showModal();
               }
             } else if (res && res.success !== false) {
               if (isManual) {
-                el('updateStatusLine').textContent = 'Running latest version (' + (res.current_version || '1.7.6') + ').';
+                var curB = Number(res.current_build_number || App.buildNumber || 0);
+                el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.6') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
@@ -3675,8 +3711,8 @@
           launchTrustedExternalUrl(url);
         });
         el('updLaterBtn').addEventListener('click', function () {
-          if (App.latestUpdate && App.latestUpdate.latest_version) {
-            try { sessionStorage.setItem('bv_update_dismissed', App.latestUpdate.latest_version); } catch (_) {}
+          if (App.latestUpdate && (App.latestUpdate.update_key || App.latestUpdate.latest_version)) {
+            try { sessionStorage.setItem('bv_update_dismissed', App.latestUpdate.update_key || App.latestUpdate.latest_version); } catch (_) {}
           }
           el('updateDialog').close();
         });

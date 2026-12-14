@@ -11,3 +11,4 @@ local.properties
 .idea/
 __pycache__/
 *.py[cod]
+app/src/main/python/build_meta.json
