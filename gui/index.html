@@ -225,9 +225,53 @@
       .artwork-vinyl-disc {
         animation: none !important;
       }
-      #nowPlayingModal, #nowPlayingModal * {
+      #nowPlayingModal, #nowPlayingModal *,
+      #nowPlayingQueueDrawer, #nowPlayingQueueDrawer * {
         transition-duration: 0.01ms !important;
+        animation: none !important;
       }
+    }
+
+    /* Now Playing Micro-Animation, Audio Halo & Queue Drawer */
+    #nowPlayingModal {
+      transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    .artwork-vinyl-stage-halo {
+      box-shadow: 0 24px 70px rgb(var(--primary-rgb) / calc(0.22 + var(--artwork-audio-energy, 0) * 0.32));
+      transition: box-shadow 0.12s linear;
+    }
+    #nowPlayingQueueDrawer {
+      transform: translateX(102%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #nowPlayingQueueDrawer.is-open {
+      transform: translateX(0);
+    }
+
+    /* Spotlight Focus Karaoke Lyrics */
+    #lyricsContainer.is-spotlight {
+      padding-top: 2.25rem;
+      padding-bottom: 2.25rem;
+    }
+    #lyricsContainer.is-spotlight .lyric-line {
+      justify-content: center;
+      text-align: center;
+    }
+    #lyricsContainer.is-spotlight .lyric-line > div {
+      justify-content: center;
+    }
+    #lyricsContainer.is-spotlight .lyric-line:not(.active-lyric-card) {
+      opacity: 0.42;
+      filter: blur(0.45px);
+      transform: scale(0.96);
+    }
+    #lyricsContainer.is-spotlight .lyric-line.active-lyric-card {
+      transform: scale(1.03);
+      text-align: center;
+    }
+    #lyricsContainer.hide-timestamps .lyric-ts {
+      display: none;
     }
 
     /* Sidebar Dynamic Rail Transitions */
@@ -1043,7 +1087,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.3-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.4-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, SAF scoped storage mounts, and worker concurrency.</p>
@@ -1332,7 +1376,7 @@
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.3</span>
+                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.4</span>
                   </div>
                   <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
                 </div>
@@ -1428,7 +1472,7 @@
   <!-- ============================================================ -->
   <!-- FULL NOW PLAYING (ARTWORK SHOWCASE & KARAOKE LYRICS) MODAL   -->
   <!-- ============================================================ -->
-  <div id="nowPlayingModal" role="dialog" aria-modal="true" aria-labelledby="nowPlayingTitle" class="fixed inset-0 bg-surface/95 backdrop-blur-2xl z-50 flex flex-col transition-all duration-300 opacity-0 pointer-events-none select-none overflow-hidden">
+  <div id="nowPlayingModal" role="dialog" aria-modal="true" aria-labelledby="nowPlayingTitle" class="fixed inset-0 bg-surface/95 backdrop-blur-2xl z-50 flex flex-col opacity-0 scale-[0.985] pointer-events-none select-none overflow-hidden">
     <!-- Dynamic Album Ambient Backdrop + Theme Aura -->
     <div id="artworkAmbientBg" class="pointer-events-none absolute inset-0 bg-cover bg-center scale-125 blur-3xl opacity-20 transition-all duration-700"></div>
     <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface/85 via-surface/80 to-surface-container-lowest/95"></div>
@@ -1436,7 +1480,7 @@
     <div class="pointer-events-none absolute top-1/3 right-1/6 w-96 h-96 rounded-full bg-secondary/10 blur-3xl"></div>
 
     <!-- Top Utility Bar -->
-    <header class="relative z-10 flex items-center justify-between px-6 lg:px-8 py-3.5 border-b border-white/5 bg-surface-container-lowest/75 backdrop-blur-md shrink-0">
+    <header class="relative z-10 flex items-center justify-between gap-3 px-6 lg:px-8 py-3 border-b border-white/5 bg-surface-container-lowest/75 backdrop-blur-md shrink-0 flex-wrap">
       <div class="flex items-center gap-4 min-w-0">
         <button id="btnCollapseLyrics" type="button" class="flex items-center justify-center w-10 h-10 rounded-full bg-surface-container-high text-on-surface hover:bg-surface-bright transition-colors" title="Collapse (Esc)" aria-label="Close Now Playing">
           <span class="material-symbols-outlined">keyboard_arrow_down</span>
@@ -1463,13 +1507,24 @@
         </button>
       </div>
 
-      <!-- Right: Studio DAC Status Pill -->
-      <div class="flex items-center gap-3">
-        <div class="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-on-surface font-medium">
-          <span class="material-symbols-outlined text-primary text-[18px]">headphones</span>
-          <span>Studio Audio Engine</span>
-          <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-        </div>
+      <!-- Right: Studio Quick Controls (Speed, Sleep, Queue Drawer, Open Location) -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnModalSpeed" type="button" onclick="App.player.cyclePlaybackRate()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-mono font-bold text-on-surface-variant hover:text-on-surface transition-colors" title="Playback Speed" aria-label="Playback speed">
+          <span class="material-symbols-outlined text-[15px]">speed</span>
+          <span id="modalSpeedLabel">1.0x</span>
+        </button>
+        <button id="btnModalSleep" type="button" onclick="App.player.cycleSleepTimer()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-mono font-bold text-on-surface-variant hover:text-on-surface transition-colors" title="Sleep Timer (15m / 30m / End of Track)" aria-label="Sleep timer" aria-pressed="false">
+          <span class="material-symbols-outlined text-[15px]">bedtime</span>
+          <span id="modalSleepLabel">Sleep</span>
+        </button>
+        <button id="btnModalOpenLocation" type="button" onclick="App.player.openCurrentTrackLocation()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-semibold text-on-surface-variant hover:text-on-surface transition-colors" title="Open File Location in Explorer" aria-label="Open file location">
+          <span class="material-symbols-outlined text-[15px]">folder_open</span>
+          <span class="hidden xl:inline">Folder</span>
+        </button>
+        <button id="btnToggleQueueDrawer" type="button" onclick="App.player.toggleQueueDrawer()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/10 text-xs font-bold text-on-surface transition-colors" title="Toggle Up Next Queue (Q)" aria-label="Toggle playback queue drawer" aria-expanded="false">
+          <span class="material-symbols-outlined text-primary text-[16px]">queue_music</span>
+          <span id="modalQueueCountBadge">Queue</span>
+        </button>
       </div>
     </header>
 
@@ -1496,7 +1551,7 @@
             </div>
 
             <!-- Elevated Specular Album Sleeve -->
-            <div class="relative z-10 w-full h-full rounded-3xl overflow-hidden bg-surface-container border border-white/15 shadow-[0_24px_70px_rgb(var(--primary-rgb)/0.22)] group">
+            <div class="artwork-vinyl-stage-halo relative z-10 w-full h-full rounded-3xl overflow-hidden bg-surface-container border border-white/15 group">
               <img id="artworkStageCover" src="../assets/icon_transparent.png" alt="Track Artwork" class="w-full h-full object-contain p-14 opacity-35 transition-transform duration-700 group-hover:scale-105" onerror="App.ui.fallbackImage(this)"/>
               <div class="pointer-events-none absolute inset-0 bg-gradient-to-tr from-black/50 via-transparent to-white/10"></div>
               <div class="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
@@ -1537,11 +1592,18 @@
 
           <!-- Live Spectrum Analyzer Panel -->
           <div class="rounded-2xl bg-surface-container-low/85 backdrop-blur-md border border-white/10 p-4 flex flex-col gap-3 shadow-elevation-1">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="font-bold uppercase tracking-wider text-on-surface-variant">Live Audio Spectrum</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div class="flex items-center gap-2">
+                <span class="font-bold uppercase tracking-wider text-on-surface-variant">Live Audio Spectrum</span>
+                <div class="inline-flex items-center p-0.5 rounded-full bg-surface-container-highest/80 border border-white/10" role="group" aria-label="Visualizer style">
+                  <button type="button" id="btnVisModeBars" onclick="App.visualizer.setMode('bars')" aria-pressed="true" class="vis-mode-btn px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-container text-on-primary-container transition-all">Studio Bars</button>
+                  <button type="button" id="btnVisModeWave" onclick="App.visualizer.setMode('wave')" aria-pressed="false" class="vis-mode-btn px-2 py-0.5 rounded-full text-[10px] font-semibold text-on-surface-variant hover:text-on-surface transition-all">Mirror Wave</button>
+                  <button type="button" id="btnVisModeHalo" onclick="App.visualizer.setMode('halo')" aria-pressed="false" class="vis-mode-btn px-2 py-0.5 rounded-full text-[10px] font-semibold text-on-surface-variant hover:text-on-surface transition-all">Vinyl Halo</button>
+                </div>
+              </div>
               <span id="artworkCodecTelemetry" class="font-mono text-secondary font-semibold">192kbps MP3 Audio</span>
             </div>
-            <canvas id="artworkCanvasVisualizer" width="480" height="58" class="w-full h-14 rounded-xl bg-surface-container-lowest/70 border border-white/5"></canvas>
+            <canvas id="artworkCanvasVisualizer" width="480" height="64" class="w-full h-16 rounded-xl bg-surface-container-lowest/70 border border-white/5"></canvas>
           </div>
 
           <!-- Telemetry Readouts + Up Next -->
@@ -1556,16 +1618,18 @@
               </div>
             </div>
 
-            <div id="artworkNextCard" class="p-3.5 rounded-xl bg-surface-container-low/80 hover:bg-surface-container border border-white/5 flex items-center justify-between gap-3 cursor-pointer transition-colors" onclick="App.player.playNext()">
+            <div id="artworkNextCard" class="p-3.5 rounded-xl bg-surface-container-low/80 hover:bg-surface-container border border-white/5 flex items-center justify-between gap-2 cursor-pointer transition-colors" onclick="App.player.toggleQueueDrawer(true)" title="Open Up Next Queue Drawer (Q)">
               <div class="flex items-center gap-3 min-w-0">
                 <img id="artworkNextCover" src="../assets/icon_transparent.png" alt="Up Next" class="w-10 h-10 rounded-lg object-contain p-1.5 opacity-35 bg-surface-container-high shrink-0" onerror="App.ui.fallbackImage(this)"/>
                 <div class="min-w-0">
-                  <span class="block text-[10px] font-bold text-primary uppercase">Up Next</span>
+                  <span class="block text-[10px] font-bold text-primary uppercase">Up Next · View Queue</span>
                   <span id="artworkNextTitle" class="block text-xs font-bold text-on-surface truncate">Queue Empty</span>
                   <span id="artworkNextArtist" class="block text-[11px] text-on-surface-variant truncate">Add tracks to queue</span>
                 </div>
               </div>
-              <span class="material-symbols-outlined text-on-surface-variant text-[20px] shrink-0">skip_next</span>
+              <button type="button" onclick="event.stopPropagation(); App.player.playNext();" class="w-8 h-8 rounded-lg hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-primary shrink-0 transition-colors" title="Skip to Next Track" aria-label="Skip to next track">
+                <span class="material-symbols-outlined text-[20px]">skip_next</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1597,16 +1661,16 @@
         <!-- Telemetry Cards -->
         <div class="grid grid-cols-2 gap-3.5 max-w-sm mx-auto lg:mx-0 w-full">
           <div class="flex items-center gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
-            <div class="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-primary">
+            <div class="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-primary shrink-0">
               <span class="material-symbols-outlined text-[20px]">graphic_eq</span>
             </div>
             <div class="min-w-0">
-              <span class="block text-[10px] font-bold uppercase text-on-surface-variant">Studio Profile</span>
-              <span class="block text-xs font-bold text-on-surface truncate">Dynamic Core</span>
+              <span class="block text-[10px] font-bold uppercase text-on-surface-variant">Live Telemetry</span>
+              <span id="nowPlayingDynamicTelemetry" class="block text-xs font-bold text-on-surface truncate">Standby • Ready</span>
             </div>
           </div>
           <div class="flex items-center gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
-            <div class="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-secondary">
+            <div class="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center text-secondary shrink-0">
               <span class="material-symbols-outlined text-[20px]">music_note</span>
             </div>
             <div class="min-w-0">
@@ -1617,42 +1681,53 @@
         </div>
 
         <!-- Up Next Card -->
-        <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container border border-white/5 transition-colors cursor-pointer max-w-sm mx-auto lg:mx-0 w-full" onclick="App.player.playNext()">
+        <div id="nowPlayingNextCard" class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container border border-white/5 transition-colors cursor-pointer max-w-sm mx-auto lg:mx-0 w-full gap-2" onclick="App.player.toggleQueueDrawer(true)" title="Open Up Next Queue Drawer (Q)">
           <div class="flex items-center gap-3.5 min-w-0">
             <img id="nowPlayingNextCover" src="../assets/icon_transparent.png" alt="Next Art" class="w-12 h-12 rounded-lg object-contain p-2 opacity-30 shrink-0" onerror="App.ui.fallbackImage(this)"/>
             <div class="min-w-0">
-              <span class="block text-[10px] font-bold text-primary uppercase">Up Next in Queue</span>
+              <span class="block text-[10px] font-bold text-primary uppercase">Up Next in Queue · View</span>
               <span id="nowPlayingNextTitle" class="block text-xs font-bold text-on-surface truncate">Queue Empty</span>
               <span id="nowPlayingNextArtist" class="block text-[11px] text-on-surface-variant truncate"></span>
             </div>
           </div>
-          <span class="material-symbols-outlined text-on-surface-variant">skip_next</span>
+          <button type="button" onclick="event.stopPropagation(); App.player.playNext();" class="w-8 h-8 rounded-lg hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-primary shrink-0 transition-colors" title="Skip to Next Track" aria-label="Skip to next track">
+            <span class="material-symbols-outlined text-[20px]">skip_next</span>
+          </button>
         </div>
       </div>
 
       <!-- Right Pane: Synced Karaoke Lyrics Stream -->
       <div class="lg:col-span-7 flex flex-col rounded-2xl bg-surface-container-low p-5 lg:p-7 shadow-lg border border-white/5 h-[min(540px,calc(100vh-235px))] min-h-[300px]">
         <!-- Lyrics Header Telemetry Toolbar -->
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/5">
-          <div class="flex items-center gap-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-white/5">
+          <div class="flex flex-wrap items-center gap-2">
             <button id="btnToggleAutoScroll" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 border border-primary/40 text-primary text-xs font-bold hover:bg-primary/25 transition-all shadow-sm">
               <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">lock</span>
               <span id="autoScrollStatusText">Auto-Scroll Active</span>
               <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
             </button>
-            <div class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-container-high border border-white/5 text-on-surface-variant text-[11px]">
-              <span class="text-secondary font-bold">LRC Sync</span>
-              <span>•</span>
-              <span>Tap Line to Seek</span>
-            </div>
+            <button id="btnToggleLyricsSpotlight" type="button" onclick="App.lyrics.toggleSpotlight()" aria-pressed="false" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-xs font-semibold text-on-surface-variant transition-colors" title="Toggle Centered Spotlight Focus Mode">
+              <span class="material-symbols-outlined text-[15px]">center_focus_strong</span>
+              <span>Focus</span>
+            </button>
+            <button id="btnToggleLyricsTimestamps" type="button" onclick="App.lyrics.toggleTimestamps()" aria-pressed="true" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-xs font-semibold text-on-surface transition-colors" title="Show/Hide LRC Timestamps">
+              <span class="material-symbols-outlined text-[15px]">schedule</span>
+              <span>Time</span>
+            </button>
           </div>
-          <div class="flex items-center gap-2">
-            <button id="btnLyricFontSize" type="button" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/5">
-              <span class="material-symbols-outlined text-[16px]">format_size</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <!-- LRC Offset Sync Nudge (-0.5s / +0.5s) -->
+            <div class="inline-flex items-center rounded-lg bg-surface-container-high border border-white/5 p-0.5 text-[11px] font-mono">
+              <button id="btnLyricOffsetDown" type="button" onclick="App.lyrics.nudgeOffset(-0.5)" class="px-2 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Delay Lyrics 0.5s">-0.5s</button>
+              <button id="lyricOffsetDisplay" type="button" onclick="App.lyrics.resetOffset()" class="px-1.5 py-1 text-on-surface-variant hover:text-primary font-bold tabular-nums" title="Click to reset LRC offset">0.0s</button>
+              <button id="btnLyricOffsetUp" type="button" onclick="App.lyrics.nudgeOffset(0.5)" class="px-2 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Advance Lyrics 0.5s">+0.5s</button>
+            </div>
+            <button id="btnLyricFontSize" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/5">
+              <span class="material-symbols-outlined text-[15px]">format_size</span>
               <span>Size</span>
             </button>
-            <button id="btnReloadLyrics" type="button" class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/5">
-              <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <button id="btnReloadLyrics" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/5">
+              <span class="material-symbols-outlined text-[15px]">refresh</span>
               <span>Refetch</span>
             </button>
           </div>
@@ -1719,8 +1794,34 @@
             <input id="modalVolume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" class="w-24 cursor-pointer h-1"/>
           </div>
         </div>
+
+        <!-- Subtle Keyboard Shortcut Hint Strip -->
+        <div id="nowPlayingShortcutStrip" class="hidden md:flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-[10px] font-mono text-on-surface-variant/65 pt-1.5 border-t border-white/5">
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">Space</kbd> Play</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">L</kbd> Lyrics</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">A</kbd> Artwork</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">Q</kbd> Queue</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">← / →</kbd> ±5s</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">M</kbd> Mute</span>
+          <span><kbd class="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface/80 border border-white/10">Esc</kbd> Close</span>
+        </div>
       </div>
     </footer>
+
+    <!-- SLIDE-OVER RIGHT "UP NEXT QUEUE" DRAWER -->
+    <div id="nowPlayingQueueBackdrop" class="hidden fixed inset-0 z-20 bg-black/45 backdrop-blur-[2px]" onclick="App.player.toggleQueueDrawer(false)"></div>
+    <aside id="nowPlayingQueueDrawer" aria-label="Up Next Playback Queue" class="fixed top-[60px] bottom-[84px] right-0 z-30 w-[min(390px,92vw)] bg-surface-container-low/95 backdrop-blur-2xl border-l border-t border-b border-white/10 rounded-l-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-white/5 bg-surface-container/60 shrink-0">
+        <div class="min-w-0">
+          <div class="text-[10px] font-bold uppercase tracking-widest text-primary">Interactive Queue</div>
+          <h3 id="queueDrawerHeading" class="text-sm font-extrabold text-on-surface truncate">Playing Next (0)</h3>
+        </div>
+        <button id="btnCloseQueueDrawer" type="button" onclick="App.player.toggleQueueDrawer(false)" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors" aria-label="Close queue drawer">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+      <div id="nowPlayingQueueList" class="flex-1 overflow-y-auto p-3 flex flex-col gap-2"></div>
+    </aside>
   </div>
 
   <!-- ============================================================ -->
@@ -1809,11 +1910,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.3</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.4</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.3</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.4</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1">
           <span class="text-on-surface-variant font-medium">Release Highlights:</span>
@@ -2046,6 +2147,10 @@
           isOpen: false,
           mode: 'lyrics', // 'cover' | 'lyrics'
           autoScroll: true,
+          isSpotlight: false,
+          showTimestamps: true,
+          offsetSec: 0,
+          hasSynced: false,
           lines: [],
           activeIndex: -1,
           currentKey: '',
@@ -5253,6 +5358,11 @@
       isShuffled: false,
       repeatMode: 'off', // 'off' | 'all' | 'one'
       lastVolume: 0.8,
+      playbackRate: 1.0,
+      sleepMode: 'off', // 'off' | '15' | '30' | 'end'
+      sleepEndAt: 0,
+      sleepTimerId: null,
+      isQueueDrawerOpen: false,
       unplayedIndices: [],
       playHistory: [],
       playbackContext: 'library', // 'library' | 'inspector' | 'completed'
@@ -5260,6 +5370,11 @@
       init() {
         this.audio = document.getElementById('audioPlayer');
         if (!this.audio) return;
+
+        this.audio.addEventListener('loadedmetadata', () => {
+          this.audio.playbackRate = this.playbackRate || 1.0;
+          this.syncNowPlayingMetadata();
+        });
 
         // Audio events
         this.audio.addEventListener('timeupdate', () => {
@@ -5317,6 +5432,11 @@
           App.visualizer.stop();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'none'; } catch (e) {}
+          }
+          if (this.sleepMode === 'end') {
+            this.setSleepMode('off');
+            App.ui.showToast('Sleep timer stopped playback at end of track', 'info');
+            return;
           }
           // Repeat One Logic: restarts the same track
           if (this.repeatMode === 'one') {
@@ -5604,7 +5724,267 @@
           }
         });
 
+        // Live Telemetry readout (replaces static "Dynamic Core")
+        const dynTel = document.getElementById('nowPlayingDynamicTelemetry');
+        if (dynTel) {
+          if (!track) {
+            dynTel.textContent = 'Standby • Ready';
+          } else {
+            const durSec = (this.audio && isFinite(this.audio.duration) && this.audio.duration > 0)
+              ? this.audio.duration
+              : Number(track.duration_sec || (track.duration_ms ? track.duration_ms / 1000 : 0) || 0);
+            const durStr = durSec > 0 ? this.formatTime(durSec) : 'Stream';
+            const lrcFlag = (App.state.lyrics && App.state.lyrics.hasSynced) ? 'Synced LRC' : ((App.state.lyrics && App.state.lyrics.lines && App.state.lyrics.lines.length) ? 'Plain Lyrics' : 'Studio Audio');
+            dynTel.textContent = `${lrcFlag} • ${durStr}`;
+          }
+        }
+
+        const qBadge = document.getElementById('modalQueueCountBadge');
+        if (qBadge) {
+          const upcoming = this.getUpcomingQueueEntries().length;
+          qBadge.textContent = upcoming > 0 ? `Queue (${upcoming})` : 'Queue';
+        }
+        this.syncHeaderQuickControlsUI();
+        if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+
         this.updateLikeButtons();
+      },
+
+      syncHeaderQuickControlsUI() {
+        const speedBtn = document.getElementById('btnModalSpeed');
+        const speedLbl = document.getElementById('modalSpeedLabel');
+        if (speedLbl) speedLbl.textContent = `${this.playbackRate === 1 ? '1.0' : this.playbackRate}x`;
+        if (speedBtn) {
+          const active = this.playbackRate !== 1.0;
+          speedBtn.classList.toggle('text-primary', active);
+          speedBtn.classList.toggle('border-primary/40', active);
+        }
+
+        const sleepBtn = document.getElementById('btnModalSleep');
+        const sleepLbl = document.getElementById('modalSleepLabel');
+        if (sleepBtn && sleepLbl) {
+          const active = this.sleepMode !== 'off';
+          sleepBtn.setAttribute('aria-pressed', String(active));
+          sleepBtn.classList.toggle('text-primary', active);
+          sleepBtn.classList.toggle('border-primary/40', active);
+          if (this.sleepMode === '15' || this.sleepMode === '30') {
+            const rem = Math.max(0, Math.ceil((this.sleepEndAt - Date.now()) / 1000));
+            sleepLbl.textContent = this.formatTime(rem);
+          } else if (this.sleepMode === 'end') {
+            sleepLbl.textContent = 'End Track';
+          } else {
+            sleepLbl.textContent = 'Sleep';
+          }
+        }
+      },
+
+      cyclePlaybackRate() {
+        const rates = [1.0, 1.25, 1.5, 0.8];
+        const idx = rates.indexOf(this.playbackRate);
+        this.playbackRate = rates[(idx + 1) % rates.length];
+        if (this.audio) this.audio.playbackRate = this.playbackRate;
+        this.syncHeaderQuickControlsUI();
+        App.ui.showToast(`Playback speed: ${this.playbackRate === 1 ? '1.0' : this.playbackRate}x`, 'info');
+      },
+
+      setSleepMode(mode) {
+        if (this.sleepTimerId) {
+          clearInterval(this.sleepTimerId);
+          this.sleepTimerId = null;
+        }
+        this.sleepMode = mode || 'off';
+        this.sleepEndAt = 0;
+        if (mode === '15' || mode === '30') {
+          this.sleepEndAt = Date.now() + Number(mode) * 60000;
+          this.sleepTimerId = setInterval(() => {
+            if (this.sleepEndAt - Date.now() <= 0) {
+              this.setSleepMode('off');
+              if (this.audio && !this.audio.paused) this.audio.pause();
+              App.ui.showToast('Sleep timer paused playback', 'info');
+              return;
+            }
+            this.syncHeaderQuickControlsUI();
+          }, 1000);
+          App.ui.showToast(`Sleep timer set for ${mode} minutes`, 'info');
+        } else if (mode === 'end') {
+          App.ui.showToast('Playback will pause after this track finishes', 'info');
+        } else {
+          App.ui.showToast('Sleep timer turned off', 'info');
+        }
+        this.syncHeaderQuickControlsUI();
+      },
+
+      cycleSleepTimer() {
+        const modes = ['off', '15', '30', 'end'];
+        const next = modes[(modes.indexOf(this.sleepMode) + 1) % modes.length];
+        this.setSleepMode(next);
+      },
+
+      async openCurrentTrackLocation() {
+        const track = App.state.currentPlayback;
+        const filePath = track && (track.file_path || track.filePath || track.destination_file);
+        const destFolder = (App.state.settings && (App.state.settings.destinationFolder || App.state.settings.destination_folder)) || '';
+        const target = filePath || destFolder;
+        if (App.settings && typeof App.settings.openFolder === 'function') {
+          await App.settings.openFolder(target);
+          App.ui.showToast(filePath ? 'Opened track folder in Explorer' : 'Opened BeatVault folder in Explorer', 'info');
+        }
+      },
+
+      isSameTrack(a, b) {
+        if (!a || !b) return false;
+        if (a === b) return true;
+        if (a.id && b.id && a.id === b.id) return true;
+        if (a.file_path && b.file_path && a.file_path === b.file_path) return true;
+        return (a.title || '') === (b.title || '') && (a.artist || '') === (b.artist || '');
+      },
+
+      getUpcomingQueueEntries() {
+        const tracks = this.getActiveTrackList();
+        const cur = App.state.currentPlayback;
+        if (!tracks || tracks.length === 0) return [];
+        if (!cur) return tracks.map((t, i) => ({ track: t, trackIdx: i, queuePos: i }));
+        if (this.isShuffled) {
+          if (!this.unplayedIndices || this.unplayedIndices.length === 0) {
+            this.resetUnplayedTracks();
+          }
+          const ordered = [];
+          for (let i = this.unplayedIndices.length - 1; i >= 0; i--) {
+            const tIdx = this.unplayedIndices[i];
+            if (tracks[tIdx]) {
+              ordered.push({ track: tracks[tIdx], trackIdx: tIdx, queuePos: ordered.length });
+            }
+          }
+          return ordered;
+        }
+        const curIdx = tracks.findIndex(t => this.isSameTrack(t, cur));
+        if (curIdx === -1) return tracks.map((t, i) => ({ track: t, trackIdx: i, queuePos: i }));
+        const out = [];
+        for (let i = curIdx + 1; i < tracks.length; i++) {
+          out.push({ track: tracks[i], trackIdx: i, queuePos: out.length });
+        }
+        if (this.repeatMode === 'all') {
+          for (let i = 0; i < curIdx; i++) {
+            out.push({ track: tracks[i], trackIdx: i, queuePos: out.length });
+          }
+        }
+        return out;
+      },
+
+      toggleQueueDrawer(forceState) {
+        const open = typeof forceState === 'boolean' ? forceState : !this.isQueueDrawerOpen;
+        this.isQueueDrawerOpen = open;
+        const drawer = document.getElementById('nowPlayingQueueDrawer');
+        const backdrop = document.getElementById('nowPlayingQueueBackdrop');
+        const toggleBtn = document.getElementById('btnToggleQueueDrawer');
+        if (drawer) drawer.classList.toggle('is-open', open);
+        if (backdrop) backdrop.classList.toggle('hidden', !open);
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(open));
+        if (open) this.renderQueueDrawer();
+      },
+
+      jumpToQueueTrack(trackIdx) {
+        const tracks = this.getActiveTrackList();
+        const track = tracks && tracks[trackIdx];
+        if (!track) return;
+        if (this.isShuffled && Array.isArray(this.unplayedIndices)) {
+          this.unplayedIndices = this.unplayedIndices.filter(i => i !== trackIdx);
+        }
+        this.loadAndPlay(track, this.playbackContext);
+      },
+
+      moveQueueTrack(queuePos, delta) {
+        const entries = this.getUpcomingQueueEntries();
+        const targetPos = queuePos + delta;
+        if (queuePos < 0 || targetPos < 0 || targetPos >= entries.length) return;
+        const tracks = this.getActiveTrackList();
+        if (this.isShuffled) {
+          const revA = this.unplayedIndices.length - 1 - queuePos;
+          const revB = this.unplayedIndices.length - 1 - targetPos;
+          const tmp = this.unplayedIndices[revA];
+          this.unplayedIndices[revA] = this.unplayedIndices[revB];
+          this.unplayedIndices[revB] = tmp;
+        } else if (tracks) {
+          const idxA = entries[queuePos].trackIdx;
+          const idxB = entries[targetPos].trackIdx;
+          const tmp = tracks[idxA];
+          tracks[idxA] = tracks[idxB];
+          tracks[idxB] = tmp;
+        }
+        this.syncNowPlayingMetadata();
+      },
+
+      removeQueueTrack(queuePos, trackIdx) {
+        const tracks = this.getActiveTrackList();
+        if (this.isShuffled && Array.isArray(this.unplayedIndices)) {
+          const revIdx = this.unplayedIndices.length - 1 - queuePos;
+          if (revIdx >= 0 && revIdx < this.unplayedIndices.length) {
+            this.unplayedIndices.splice(revIdx, 1);
+          }
+        } else if (tracks && trackIdx >= 0 && trackIdx < tracks.length) {
+          tracks.splice(trackIdx, 1);
+        }
+        this.syncNowPlayingMetadata();
+      },
+
+      renderQueueDrawer() {
+        const list = document.getElementById('nowPlayingQueueList');
+        const heading = document.getElementById('queueDrawerHeading');
+        if (!list || !heading) return;
+
+        const cur = App.state.currentPlayback;
+        const entries = this.getUpcomingQueueEntries();
+        heading.textContent = `Playing Next (${entries.length})`;
+        const esc = (s) => (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(String(s || '')) : String(s || '');
+
+        let html = '';
+        if (cur) {
+          const curCov = cur.cover_data_url || cur.cover_url || cur.cover || cur.thumbnail || '../assets/icon_transparent.png';
+          html += `
+            <div class="p-2.5 rounded-xl bg-primary/15 border border-primary/40 flex items-center gap-3 mb-2">
+              <img src="${esc(curCov)}" alt="" class="w-10 h-10 rounded-lg object-cover bg-surface-container-high shrink-0" onerror="App.ui.fallbackImage(this)"/>
+              <div class="min-w-0 flex-1">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+                  <span>Now Playing</span>
+                </div>
+                <div class="text-xs font-bold text-on-surface truncate">${esc(cur.title || 'Unknown Title')}</div>
+                <div class="text-[11px] text-on-surface-variant truncate">${esc(cur.artist || 'Unknown Artist')}</div>
+              </div>
+            </div>`;
+        }
+
+        if (!entries.length) {
+          html += `
+            <div class="py-12 text-center text-xs text-on-surface-variant">
+              End of upcoming queue. Play another playlist or enable Repeat All.
+            </div>`;
+        } else {
+          html += entries.map((item, idx) => {
+            const cov = item.track.cover_data_url || item.track.cover_url || item.track.cover || item.track.thumbnail || '../assets/icon_transparent.png';
+            return `
+              <div class="group p-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 flex items-center gap-2.5 transition-colors cursor-pointer" onclick="App.player.jumpToQueueTrack(${item.trackIdx})">
+                <span class="text-[11px] font-mono text-on-surface-variant w-5 text-center shrink-0">${idx + 1}</span>
+                <img src="${esc(cov)}" alt="" class="w-9 h-9 rounded-lg object-cover bg-surface-container-lowest shrink-0" onerror="App.ui.fallbackImage(this)"/>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold text-on-surface truncate">${esc(item.track.title || 'Untitled')}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">${esc(item.track.artist || 'Unknown Artist')}</div>
+                </div>
+                <div class="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 shrink-0" onclick="event.stopPropagation()">
+                  <button type="button" onclick="App.player.moveQueueTrack(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="Move Up" aria-label="Move track up">
+                    <span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+                  </button>
+                  <button type="button" onclick="App.player.moveQueueTrack(${idx}, 1)" ${idx === entries.length - 1 ? 'disabled' : ''} class="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="Move Down" aria-label="Move track down">
+                    <span class="material-symbols-outlined text-[14px]">arrow_downward</span>
+                  </button>
+                  <button type="button" onclick="App.player.removeQueueTrack(${idx}, ${item.trackIdx})" class="w-6 h-6 rounded hover:bg-error/20 flex items-center justify-center text-on-surface-variant hover:text-error" title="Remove from Queue" aria-label="Remove track from queue">
+                    <span class="material-symbols-outlined text-[14px]">close</span>
+                  </button>
+                </div>
+              </div>`;
+          }).join('');
+        }
+        list.innerHTML = html;
       },
 
       async loadAndPlay(track) {
@@ -5685,6 +6065,7 @@
         }
 
         if (audioSrcSet) {
+          this.audio.playbackRate = this.playbackRate || 1.0;
           this.audio.play().catch(() => {});
           if (App.visualizer && typeof App.visualizer.analyzeAudioSource === 'function') {
             App.visualizer.analyzeAudioSource(this.audio.src);
@@ -6151,7 +6532,8 @@
           } else {
             this.setMode(App.state.lyrics.mode || 'lyrics');
           }
-          modal.classList.remove('opacity-0', 'pointer-events-none');
+          modal.classList.remove('opacity-0', 'pointer-events-none', 'scale-[0.985]');
+          modal.classList.add('scale-100');
           App.state.lyrics.isOpen = true;
           this.setBackgroundInert(true);
 
@@ -6209,8 +6591,12 @@
       close() {
         const modal = document.getElementById('nowPlayingModal');
         if (modal) {
-          modal.classList.add('opacity-0', 'pointer-events-none');
+          modal.classList.remove('scale-100');
+          modal.classList.add('opacity-0', 'pointer-events-none', 'scale-[0.985]');
           App.state.lyrics.isOpen = false;
+          if (App.player && typeof App.player.toggleQueueDrawer === 'function') {
+            App.player.toggleQueueDrawer(false);
+          }
           this.setBackgroundInert(false);
           if (this.lastFocusedEl && typeof this.lastFocusedEl.focus === 'function') {
             this.lastFocusedEl.focus({ preventScroll: true });
@@ -6244,6 +6630,9 @@
 
         App.state.lyrics.currentKey = key;
         this.activeRequestKey = key;
+        App.state.lyrics.offsetSec = 0;
+        App.state.lyrics.hasSynced = false;
+        this.syncControlsUI();
 
         const container = document.getElementById('lyricsContainer');
         if (container) {
@@ -6281,25 +6670,94 @@
           this.lines = [];
           App.state.lyrics.lines = [];
           App.state.lyrics.activeIndex = -1;
+          App.state.lyrics.hasSynced = false;
           const artLyricsText = document.getElementById('artworkLyricsReadyText');
           if (artLyricsText) artLyricsText.textContent = 'Karaoke (No Synced LRC)';
           if (container) {
             container.innerHTML = this.renderEmptyLyricsHtml('No synchronized lyrics available for this track.', true);
+          }
+          if (App.player && typeof App.player.syncNowPlayingMetadata === 'function') {
+            App.player.syncNowPlayingMetadata();
           }
           return;
         }
 
         const artLyricsText = document.getElementById('artworkLyricsReadyText');
         const hasTimestamps = /\[\d{2}:\d{2}(?:\.\d{2,3})?\]/.test(lrcText);
+        App.state.lyrics.hasSynced = hasTimestamps;
         if (artLyricsText) {
           artLyricsText.textContent = hasTimestamps ? 'Synced Lyrics Ready — Open Karaoke' : 'Lyrics Ready — Open Karaoke';
         }
         this.parseAndRender(lrcText);
+        if (App.player && typeof App.player.syncNowPlayingMetadata === 'function') {
+          App.player.syncNowPlayingMetadata();
+        }
+      },
+
+      syncControlsUI() {
+        const container = document.getElementById('lyricsContainer');
+        const spotBtn = document.getElementById('btnToggleLyricsSpotlight');
+        const tsBtn = document.getElementById('btnToggleLyricsTimestamps');
+        const offDisp = document.getElementById('lyricOffsetDisplay');
+
+        const isSpot = Boolean(App.state.lyrics.isSpotlight);
+        const showTs = App.state.lyrics.showTimestamps !== false;
+
+        if (container) {
+          container.classList.toggle('is-spotlight', isSpot);
+          container.classList.toggle('hide-timestamps', !showTs);
+        }
+        if (spotBtn) {
+          spotBtn.setAttribute('aria-pressed', String(isSpot));
+          spotBtn.classList.toggle('bg-primary/20', isSpot);
+          spotBtn.classList.toggle('border-primary/40', isSpot);
+          spotBtn.classList.toggle('text-primary', isSpot);
+          spotBtn.classList.toggle('text-on-surface-variant', !isSpot);
+        }
+        if (tsBtn) {
+          tsBtn.setAttribute('aria-pressed', String(showTs));
+          tsBtn.classList.toggle('text-primary', showTs);
+          tsBtn.classList.toggle('text-on-surface-variant', !showTs);
+        }
+        if (offDisp) {
+          const val = Math.round((App.state.lyrics.offsetSec || 0) * 10) / 10;
+          offDisp.textContent = Math.abs(val) < 0.05 ? '0.0s' : `${val > 0 ? '+' : ''}${val.toFixed(1)}s`;
+          offDisp.classList.toggle('text-primary', Math.abs(val) >= 0.05);
+          offDisp.classList.toggle('text-on-surface-variant', Math.abs(val) < 0.05);
+        }
+      },
+
+      toggleSpotlight() {
+        App.state.lyrics.isSpotlight = !App.state.lyrics.isSpotlight;
+        this.syncControlsUI();
+        const active = document.querySelector('.lyric-line.active-lyric-card');
+        if (active && this.isAutoScroll) active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      },
+
+      toggleTimestamps() {
+        App.state.lyrics.showTimestamps = !(App.state.lyrics.showTimestamps !== false);
+        this.syncControlsUI();
+      },
+
+      nudgeOffset(delta) {
+        const cur = Number(App.state.lyrics.offsetSec || 0);
+        App.state.lyrics.offsetSec = Math.max(-15, Math.min(15, Math.round((cur + delta) * 10) / 10));
+        this.syncControlsUI();
+        App.state.lyrics.activeIndex = -1;
+        this.sync(App.player && App.player.audio ? (App.player.audio.currentTime || 0) : 0);
+      },
+
+      resetOffset() {
+        App.state.lyrics.offsetSec = 0;
+        this.syncControlsUI();
+        App.state.lyrics.activeIndex = -1;
+        this.sync(App.player && App.player.audio ? (App.player.audio.currentTime || 0) : 0);
       },
 
       renderLines(lines) {
         const container = document.getElementById('lyricsContainer');
         if (!container) return;
+        this.syncControlsUI();
 
         const linesToRender = lines || this.lines || (App.state.lyrics && App.state.lyrics.lines) || [];
         if (linesToRender.length === 0) {
@@ -6313,7 +6771,7 @@
           return `
             <div id="lyric-line-${idx}" class="lyric-line flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
               <div class="flex items-baseline gap-4 min-w-0 flex-1">
-                <span class="text-[11px] font-mono text-on-surface-variant/40 w-12 shrink-0 tabular-nums">${timeStr}</span>
+                <span class="lyric-ts text-[11px] font-mono text-on-surface-variant/40 w-12 shrink-0 tabular-nums">${timeStr}</span>
                 <span class="lyric-text text-sm font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal">${safeText}</span>
               </div>
               <span class="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-0.5">play_arrow</span>
@@ -6362,6 +6820,7 @@
         lines.sort((a, b) => a.time - b.time);
         this.lines = lines;
         App.state.lyrics.lines = lines;
+        App.state.lyrics.hasSynced = lines.some(l => l.time >= 0);
         App.state.lyrics.activeIndex = -1;
         this.renderLines(lines);
       },
@@ -6370,11 +6829,12 @@
         const lines = App.state.lyrics.lines;
         if (!lines || lines.length === 0) return;
 
+        const adjustedTime = (currentTime || 0) + (App.state.lyrics.offsetSec || 0);
         let activeIdx = -1;
         for (let i = 0; i < lines.length; i++) {
-          if (lines[i].time >= 0 && lines[i].time <= currentTime) {
+          if (lines[i].time >= 0 && lines[i].time <= adjustedTime) {
             activeIdx = i;
-          } else if (lines[i].time > currentTime) {
+          } else if (lines[i].time > adjustedTime) {
             break;
           }
         }
@@ -6412,7 +6872,8 @@
       onLineClick(idx) {
         const line = App.state.lyrics.lines[idx];
         if (line && line.time >= 0) {
-          App.player.seekTo(line.time);
+          const seekTarget = Math.max(0, line.time - (App.state.lyrics.offsetSec || 0));
+          App.player.seekTo(seekTarget);
           this.highlightLine(idx);
           App.ui.showToast(`Jumped to lyrics timestamp ${this.formatLrcTime(line.time)}`, 'info');
         }
@@ -6451,7 +6912,12 @@
       spectrumFrames: null, // Float32Array energy buckets per 50ms window for real audio sync
       spectrumFps: 20,
       analyzedSrc: '',
+      mode: 'bars', // 'bars' | 'wave' | 'halo'
       smoothedBars: new Array(32).fill(0.1),
+      peakCaps: new Array(32).fill(0.1),
+      envelopeCache: {},
+      envelopeCacheKeys: [],
+      fetchAbort: null,
 
       init() {
         this.canvas = document.getElementById('playerMiniVisualizer');
@@ -6463,6 +6929,7 @@
           this.artCtx = this.artCanvas.getContext('2d');
           this.drawRestingArtworkBars();
         }
+        this.setMode(this.mode);
         document.addEventListener('visibilitychange', () => {
           if (document.hidden) {
             App.visualizer.stop();
@@ -6472,21 +6939,65 @@
         });
       },
 
+      setMode(mode) {
+        const resolved = ['bars', 'wave', 'halo'].includes(mode) ? mode : 'bars';
+        this.mode = resolved;
+        const map = { bars: 'btnVisModeBars', wave: 'btnVisModeWave', halo: 'btnVisModeHalo' };
+        Object.keys(map).forEach(k => {
+          const btn = document.getElementById(map[k]);
+          if (!btn) return;
+          const active = k === resolved;
+          btn.setAttribute('aria-pressed', String(active));
+          btn.className = active
+            ? 'vis-mode-btn px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-container text-on-primary-container transition-all'
+            : 'vis-mode-btn px-2 py-0.5 rounded-full text-[10px] font-semibold text-on-surface-variant hover:text-on-surface transition-all';
+        });
+        if (App.player && App.player.isPlaying) {
+          this.draw();
+        } else {
+          this.drawRestingArtworkBars();
+        }
+      },
+
+      isDecodableSource(src) {
+        if (!src || typeof src !== 'string') return false;
+        if (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) return true;
+        try {
+          const parsed = new URL(src, window.location.href);
+          if (parsed.origin === window.location.origin) return true;
+          return ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
+        } catch (_) {
+          return false;
+        }
+      },
+
       async analyzeAudioSource(src) {
         if (!src || src === this.analyzedSrc) return;
         this.analyzedSrc = src;
+
+        if (this.envelopeCache[src]) {
+          this.spectrumFrames = this.envelopeCache[src];
+          return;
+        }
         this.spectrumFrames = null;
 
-        // Decode data URIs via AudioContext without touching <audio> CORS/playback routing
-        if (!src.startsWith('data:') || typeof window === 'undefined') return;
+        // Decode data/blob URIs and same-origin/loopback HTTP /api/stream tracks without touching <audio> routing
+        if (typeof window === 'undefined' || !this.isDecodableSource(src)) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
 
+        if (this.fetchAbort) {
+          try { this.fetchAbort.abort(); } catch (_) {}
+        }
+        const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+        this.fetchAbort = abortCtrl;
+
         try {
           if (!this.decodeCtx) this.decodeCtx = new AudioCtx();
-          const resp = await fetch(src);
+          const resp = await fetch(src, abortCtrl ? { signal: abortCtrl.signal } : undefined);
+          if (!resp.ok) return;
           const buf = await resp.arrayBuffer();
-          if (this.analyzedSrc !== src) return;
+          if (this.analyzedSrc !== src || !buf || buf.byteLength === 0 || buf.byteLength > 45 * 1024 * 1024) return;
 
           const audioBuf = await this.decodeCtx.decodeAudioData(buf);
           if (this.analyzedSrc !== src) return;
@@ -6501,7 +7012,6 @@
           for (let f = 0; f < frameCount; f++) {
             const start = f * stepSamples;
             const segLen = Math.max(8, Math.floor(stepSamples / bands));
-            let framePeak = 0.001;
             for (let b = 0; b < bands; b++) {
               const segStart = start + b * segLen;
               const segEnd = Math.min(start + stepSamples, segStart + segLen);
@@ -6516,16 +7026,45 @@
               const count = Math.max(1, Math.ceil((segEnd - segStart) / 2));
               const rms = Math.sqrt(sumSq / count);
               const highFlux = (diffSum / count) * 0.55;
-              const val = Math.min(1, (rms * 1.9 + highFlux) * 1.45);
-              frames[f * bands + b] = val;
-              if (val > framePeak) framePeak = val;
+              frames[f * bands + b] = Math.min(1, (rms * 1.9 + highFlux) * 1.45);
             }
           }
           if (this.analyzedSrc === src) {
             this.spectrumFrames = frames;
+            this.envelopeCache[src] = frames;
+            this.envelopeCacheKeys.push(src);
+            if (this.envelopeCacheKeys.length > 12) {
+              const evict = this.envelopeCacheKeys.shift();
+              delete this.envelopeCache[evict];
+            }
           }
         } catch (e) {
-          this.spectrumFrames = null;
+          if (this.analyzedSrc === src) this.spectrumFrames = null;
+        }
+      },
+
+      prepareHiDpiCanvas(canvas, ctx, fallbackW, fallbackH) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+        const cssW = Math.max(120, Math.round((rect && rect.width) ? rect.width : fallbackW));
+        const cssH = Math.max(36, Math.round((rect && rect.height) ? rect.height : fallbackH));
+        const targetW = Math.round(cssW * dpr);
+        const targetH = Math.round(cssH * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w: cssW, h: cssH };
+      },
+
+      drawRoundedRect(ctx, x, y, w, h, r) {
+        if (typeof ctx.roundRect === 'function') {
+          ctx.beginPath();
+          ctx.roundRect(x, y, w, h, r);
+          ctx.fill();
+        } else {
+          ctx.fillRect(x, y, w, h);
         }
       },
 
@@ -6542,29 +7081,36 @@
             return this.smoothedBars[mappedBand];
           }
         }
-        const now = performance.now() * 0.006;
-        const wave = 0.45 + 0.5 * Math.sin(now + idx * 0.42);
-        return Math.min(1, Math.max(0.12, wave * (0.45 + Math.random() * 0.5)));
+        const now = performance.now() * 0.0055;
+        const edgeFade = 1 - Math.abs((idx / Math.max(1, totalBars - 1)) - 0.5) * 0.35;
+        const wave = (0.35 + 0.48 * Math.abs(Math.sin(now + idx * 0.44))) * edgeFade;
+        return Math.min(1, Math.max(0.1, wave));
       },
 
       drawRestingArtworkBars() {
         if (!this.artCtx || !this.artCanvas) return;
-        const w = this.artCanvas.width;
-        const h = this.artCanvas.height;
+        const dims = this.prepareHiDpiCanvas(this.artCanvas, this.artCtx, 480, 64);
+        const w = dims.w;
+        const h = dims.h;
         this.artCtx.clearRect(0, 0, w, h);
         const accentPrimary = (getComputedStyle(document.documentElement).getPropertyValue('--primary') || '').trim() || '#53e076';
         const bars = 32;
         const gap = 4;
-        const barW = Math.max(4, Math.floor((w - (bars - 1) * gap) / bars));
+        const barW = Math.max(3, (w - (bars - 1) * gap) / bars);
         for (let i = 0; i < bars; i++) {
           const restH = 4 + Math.round(Math.sin(i * 0.45) * 3 + 3);
           const x = i * (barW + gap);
-          const y = h - restH;
           this.artCtx.fillStyle = i % 3 === 0 ? '#4cd7f6' : accentPrimary;
-          this.artCtx.globalAlpha = 0.35;
-          this.artCtx.fillRect(x, y, barW, restH);
+          this.artCtx.globalAlpha = 0.32;
+          if (this.mode === 'wave') {
+            this.drawRoundedRect(this.artCtx, x, (h - restH) / 2, barW, restH, 2);
+          } else {
+            this.drawRoundedRect(this.artCtx, x, h - restH, barW, restH, 2);
+          }
         }
         this.artCtx.globalAlpha = 1;
+        const modal = document.getElementById('nowPlayingModal');
+        if (modal) modal.style.setProperty('--artwork-audio-energy', '0');
       },
 
       draw() {
@@ -6588,20 +7134,68 @@
         }
 
         if (this.artCtx && this.artCanvas && App.state.lyrics.isOpen && App.state.lyrics.mode === 'cover') {
-          const aw = this.artCanvas.width;
-          const ah = this.artCanvas.height;
+          const dims = this.prepareHiDpiCanvas(this.artCanvas, this.artCtx, 480, 64);
+          const aw = dims.w;
+          const ah = dims.h;
           this.artCtx.clearRect(0, 0, aw, ah);
           const bars = 32;
           const gap = 4;
-          const barW = Math.max(4, Math.floor((aw - (bars - 1) * gap) / bars));
-          for (let i = 0; i < bars; i++) {
-            const level = this.getCurrentBandLevel(i, bars);
-            const barH = Math.max(5, Math.floor(ah * 0.9 * level));
-            const x = i * (barW + gap);
-            const y = ah - barH;
-            this.artCtx.fillStyle = i % 3 === 0 ? '#4cd7f6' : accentPrimary;
-            this.artCtx.fillRect(x, y, barW, barH);
+          const barW = Math.max(3, (aw - (bars - 1) * gap) / bars);
+          let energySum = 0;
+
+          if (this.mode === 'halo') {
+            const mid = aw / 2;
+            const cy = ah / 2;
+            for (let i = 0; i < bars; i++) {
+              const level = this.getCurrentBandLevel(i, bars);
+              if (i < 12) energySum += level;
+              const offsetRatio = (i / (bars - 1)) * 2 - 1;
+              const amp = Math.max(4, level * (ah * 0.86));
+              const x = mid + offsetRatio * (aw * 0.44) - barW / 2;
+              this.artCtx.fillStyle = Math.abs(offsetRatio) < 0.35 ? '#ffffff' : (i % 2 === 0 ? accentPrimary : '#4cd7f6');
+              this.artCtx.globalAlpha = 0.86;
+              this.drawRoundedRect(this.artCtx, x, cy - amp / 2, barW, amp, 3);
+            }
+            const avgE = Math.min(1, energySum / 12);
+            this.artCtx.strokeStyle = accentPrimary;
+            this.artCtx.globalAlpha = 0.25 + avgE * 0.45;
+            this.artCtx.lineWidth = 1.5;
+            this.artCtx.beginPath();
+            this.artCtx.moveTo(16, cy);
+            this.artCtx.lineTo(aw - 16, cy);
+            this.artCtx.stroke();
+          } else {
+            for (let i = 0; i < bars; i++) {
+              const level = this.getCurrentBandLevel(i, bars);
+              if (i < 12) energySum += level;
+              this.peakCaps[i] = Math.max(level, this.peakCaps[i] - 0.015);
+              const x = i * (barW + gap);
+
+              if (this.mode === 'wave') {
+                const amp = Math.max(4, level * (ah * 0.88));
+                this.artCtx.fillStyle = i % 3 === 0 ? '#4cd7f6' : accentPrimary;
+                this.artCtx.globalAlpha = 0.9;
+                this.drawRoundedRect(this.artCtx, x, (ah - amp) / 2, barW, amp, 3);
+              } else {
+                const barH = Math.max(5, Math.round((ah - 8) * level));
+                const grad = this.artCtx.createLinearGradient(0, ah - barH, 0, ah);
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(0.25, i % 3 === 0 ? '#4cd7f6' : accentPrimary);
+                grad.addColorStop(1, accentPrimary);
+                this.artCtx.fillStyle = grad;
+                this.artCtx.globalAlpha = 0.92;
+                this.drawRoundedRect(this.artCtx, x, ah - barH, barW, barH, 2.5);
+
+                const capY = Math.max(0, ah - Math.round((ah - 8) * this.peakCaps[i]) - 5);
+                this.artCtx.fillStyle = '#ffffff';
+                this.artCtx.globalAlpha = 0.82;
+                this.drawRoundedRect(this.artCtx, x, capY, barW, 2.5, 1.25);
+              }
+            }
           }
+          this.artCtx.globalAlpha = 1;
+          const modal = document.getElementById('nowPlayingModal');
+          if (modal) modal.style.setProperty('--artwork-audio-energy', Math.min(1, energySum / 12).toFixed(3));
         }
       },
 
@@ -6665,7 +7259,7 @@
           if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates) {
             res = await window.pywebview.api.check_for_updates(manual);
           } else {
-            res = { success: true, update_available: false, current_version: '1.7.3', latest_version: '1.7.3' };
+            res = { success: true, update_available: false, current_version: '1.7.4', latest_version: '1.7.4' };
           }
 
           if (res && res.update_available) {
@@ -6734,7 +7328,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.3'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.7.4'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -6946,6 +7540,9 @@
             } else {
               App.lyrics.toggle('cover');
             }
+          } else if ((e.key === 'q' || e.key === 'Q') && App.state.lyrics && App.state.lyrics.isOpen) {
+            e.preventDefault();
+            App.player.toggleQueueDrawer();
           } else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
             e.preventDefault();
             const s = document.getElementById('globalSearchInput');
@@ -7321,9 +7918,9 @@
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.3' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.4' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.3' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.4' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

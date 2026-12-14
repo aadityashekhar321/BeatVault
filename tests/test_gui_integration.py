@@ -420,13 +420,13 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.3")
+        self.assertEqual(__version__, "1.7.4")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.3-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.3</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.3</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.4-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.4</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.4</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -581,6 +581,40 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertTrue(lap_match, "loadAndPlay body must be found")
         self.assertNotIn("rain_heavy.ogg", lap_match.group(1))
         self.assertIn("if (applyAllChk) applyAllChk.checked = false;", self.gui_html)
+
+    def test_v174_desktop_player_visualizer_queue_spotlight_upgrades(self):
+        """Verify Desktop v1.7.4 loopback/HiDPI visualizer modes, Queue drawer, Spotlight lyrics, telemetry & shortcuts."""
+        for token in (
+            "isDecodableSource",
+            "prepareHiDpiCanvas",
+            'id="btnVisModeBars"',
+            'id="btnVisModeWave"',
+            'id="btnVisModeHalo"',
+            "peakCaps",
+            "--artwork-audio-energy",
+            'id="nowPlayingQueueDrawer"',
+            'id="btnToggleQueueDrawer"',
+            'id="nowPlayingNextCard"',
+            "jumpToQueueTrack",
+            "moveQueueTrack",
+            "removeQueueTrack",
+            'id="btnToggleLyricsSpotlight"',
+            'id="btnToggleLyricsTimestamps"',
+            'id="btnLyricOffsetDown"',
+            'id="btnLyricOffsetUp"',
+            "nudgeOffset",
+            'id="nowPlayingDynamicTelemetry"',
+            'id="btnModalSpeed"',
+            'id="btnModalSleep"',
+            'id="btnModalOpenLocation"',
+            "cyclePlaybackRate",
+            "cycleSleepTimer",
+            "openCurrentTrackLocation",
+            "scale-[0.985]",
+            'id="nowPlayingShortcutStrip"',
+        ):
+            self.assertIn(token, self.gui_html, f"Desktop v1.7.4 token {token} missing")
+        self.assertNotIn(">Dynamic Core<", self.gui_html, "Static Dynamic Core badge must be replaced by live telemetry")
 
 
 class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
