@@ -486,11 +486,44 @@ object StorageHelper {
         }
     }
 
+    private fun isDescendantOrSame(base: File?, target: File): Boolean {
+        if (base == null) return false
+        return try {
+            val basePath = base.canonicalPath.trimEnd(File.separatorChar)
+            val targetPath = target.canonicalPath
+            targetPath == basePath || targetPath.startsWith(basePath + File.separatorChar)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isShareableAudioFile(context: Context, candidate: File): Boolean {
+        val ext = candidate.extension.lowercase()
+        if (ext !in setOf("mp3", "flac", "m4a", "opus", "ogg", "wav")) return false
+        val defaultMusic = getDefaultMusicDir(context)
+        val appFilesMusic = File(context.filesDir, "Music")
+        val appFilesSafCache = File(File(context.filesDir, "cache"), "saf_cache")
+        val safCache = File(context.cacheDir, "saf_cache")
+        @Suppress("DEPRECATION")
+        val publicMusic = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+        return isDescendantOrSame(defaultMusic, candidate) ||
+            isDescendantOrSame(appFilesMusic, candidate) ||
+            isDescendantOrSame(appFilesSafCache, candidate) ||
+            isDescendantOrSame(safCache, candidate) ||
+            isDescendantOrSame(publicMusic, candidate)
+    }
+
     fun shareAudioFile(context: Context, filePathOrUri: String, title: String): Boolean {
         if (filePathOrUri.isBlank()) return false
         return try {
             val shareFile: File = if (filePathOrUri.startsWith("content://")) {
                 val uri = Uri.parse(filePathOrUri)
+                val auth = (uri.authority ?: "").lowercase()
+                val savedTree = getSavedTreeUri(context)
+                val allowedUri = auth == "media" ||
+                    auth == "com.android.externalstorage.documents" ||
+                    (savedTree.isNotBlank() && filePathOrUri.startsWith(savedTree))
+                if (!allowedUri) return false
                 val digest = MessageDigest.getInstance("SHA-1")
                     .digest(filePathOrUri.toByteArray())
                     .joinToString("") { "%02x".format(it) }
@@ -502,8 +535,8 @@ object StorageHelper {
                 if (!copyContentUriToFile(context, filePathOrUri, staged.absolutePath)) return false
                 staged
             } else {
-                val f = File(filePathOrUri)
-                if (!f.exists()) return false
+                val f = File(filePathOrUri).canonicalFile
+                if (!f.exists() || !f.isFile || !isShareableAudioFile(context, f)) return false
                 f
             }
 

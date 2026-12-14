@@ -42,7 +42,6 @@ class SpotifyService:
         self.session = requests.Session()
         adapter = _SafeTlsAdapter(pool_connections=8, pool_maxsize=8)
         self.session.mount("https://", adapter)
-        self.session.mount("http://", adapter)
         self.session.headers.update({
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

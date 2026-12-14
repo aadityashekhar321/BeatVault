@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 ANDROID_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -19,10 +20,113 @@ if PYTHON_SRC_DIR not in sys.path:
     sys.path.insert(0, PYTHON_SRC_DIR)
 
 import ffmpeg_bridge  # noqa: E402
+import mobile_server_bridge  # noqa: E402
 from android_api import AndroidAppAPI  # noqa: E402
 from downloader import DownloadWorker  # noqa: E402
-from mobile_server_bridge import BeatVaultMobileServer  # noqa: E402
+from mobile_server_bridge import BeatVaultLocalRouter, _guess_mime  # noqa: E402
 from updater import UpdateChecker  # noqa: E402
+
+
+class _TestLocalHttpHarness:
+    """Test-only HTTP wrapper around BeatVaultLocalRouter (never packaged in APK)."""
+
+    def __init__(self, api: AndroidAppAPI, static_root: str = "", port: int = 0):
+        self.router = BeatVaultLocalRouter(api=api, static_root=static_root)
+        self.preferred_port = port
+        self.httpd = None
+        self.bound_port = 0
+
+    def start(self) -> int:
+        router = self.router
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format, *args):
+                pass
+
+            def _send_json(self, data, status=200):
+                raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                if parsed.path == "/api/stream":
+                    resolved = router.resolve_readable_path(qs.get("path", [""])[0])
+                    if not resolved or not os.path.isfile(resolved):
+                        self._send_json({"success": False, "error": "Audio file not found"}, status=404)
+                        return
+                    file_size = os.path.getsize(resolved)
+                    status, start, end = router.parse_byte_range(self.headers.get("Range", ""), file_size)
+                    if status == 416:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    length = (end - start) + 1
+                    self.send_response(status)
+                    self.send_header("Content-Type", _guess_mime(resolved))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(length))
+                    if status == 206:
+                        self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+                    self.end_headers()
+                    with open(resolved, "rb") as f:
+                        f.seek(start)
+                        self.wfile.write(f.read(length))
+                    return
+                if parsed.path == "/api/cover":
+                    status, mime, payload = router.get_cover_payload(qs.get("path", [""])[0])
+                    self.send_response(status)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    if payload:
+                        self.wfile.write(payload)
+                    return
+                if parsed.path.startswith("/api/"):
+                    status, data = router.dispatch_api("GET", self.path)
+                    self._send_json(data, status=status)
+                    return
+                rel = "index.html" if parsed.path in ("", "/") else parsed.path.lstrip("/")
+                data = router.read_static(rel)
+                if data is not None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", _guess_mime(rel))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                body = self.rfile.read(length).decode("utf-8") if length > 0 else ""
+                status, data = router.dispatch_api("POST", self.path, body)
+                self._send_json(data, status=status)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", self.preferred_port), Handler)
+        self.httpd.daemon_threads = True
+        self.bound_port = self.httpd.server_address[1]
+        return self.bound_port
+
+    def serve_forever(self):
+        if self.httpd:
+            self.httpd.serve_forever()
+
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
 
 
 # Minimal valid 1x1 transparent PNG
@@ -232,7 +336,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             lf.write("[00:02.00]Running through the night\n")
 
         api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
-        srv = BeatVaultMobileServer(api=api, static_root=MOBILE_GUI_DIR, port=0)
+        srv = _TestLocalHttpHarness(api=api, static_root=MOBILE_GUI_DIR, port=0)
         port = srv.start()
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
@@ -436,7 +540,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertEqual(dups["duplicate_count"], 1)
 
         # HTTP server streams audio, extracts cover, fetches lyrics, and deletes cleanly from SAF folder
-        srv = BeatVaultMobileServer(api=api, static_root=MOBILE_GUI_DIR, port=0)
+        srv = _TestLocalHttpHarness(api=api, static_root=MOBILE_GUI_DIR, port=0)
         port = srv.start()
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
@@ -729,7 +833,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertFalse(os.path.isdir(legacy_dir))
         self.assertFalse(hasattr(api, "download_app_update"))
 
-        srv = BeatVaultMobileServer(api=api, static_root=MOBILE_GUI_DIR, port=0)
+        srv = _TestLocalHttpHarness(api=api, static_root=MOBILE_GUI_DIR, port=0)
         port = srv.start()
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
@@ -746,6 +850,25 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 404)
         finally:
             srv.stop()
+
+        # Verify in-process Chaquopy router functions directly (no TCP server in APK)
+        mobile_server_bridge._api_instance = None
+        mobile_server_bridge._router_instance = None
+        self.assertTrue(mobile_server_bridge.init_backend(self.files_dir, self.music_dir, MOBILE_GUI_DIR))
+        health = json.loads(mobile_server_bridge.dispatch_api_json("GET", "/api/health"))
+        self.assertTrue(health["ok"])
+        self.assertEqual(health["transport"], "in-process-https")
+        self.assertEqual(health["port"], 0)
+
+        st_404, body_404 = mobile_server_bridge.get_router().dispatch_api("POST", "/api/download_app_update", "{}")
+        self.assertEqual(st_404, 404)
+        self.assertFalse(body_404["success"])
+        self.assertEqual(mobile_server_bridge.resolve_stream_path(os.path.join(self.files_dir, "settings.json")), "")
+        self.assertEqual(json.loads(mobile_server_bridge.get_cover_payload_json("")), {"found": False})
+        self.assertEqual(BeatVaultLocalRouter.parse_byte_range("bytes=0-15", 100), (206, 0, 15))
+        self.assertEqual(BeatVaultLocalRouter.parse_byte_range("bytes=-10", 100), (206, 90, 99))
+        self.assertEqual(BeatVaultLocalRouter.parse_byte_range("bytes=500-", 100), (416, 0, -1))
+        self.assertEqual(BeatVaultLocalRouter.parse_byte_range("", 100), (200, 0, 99))
 
         android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         def _read_text(*parts):
@@ -775,6 +898,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         net_cfg = _read_text("app", "src", "main", "res", "xml", "network_security_config.xml")
         self.assertIn('cleartextTrafficPermitted="false"', net_cfg)
+        for forbidden_net in ('cleartextTrafficPermitted="true"', "127.0.0.1", "localhost"):
+            self.assertNotIn(forbidden_net, net_cfg)
 
         main_kt = _read_text("app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt")
         for forbidden in (
@@ -791,6 +916,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "isLegacyDebugBuildInstalled",
             "uninstallLegacyDebugBuild",
             "getSigningPackageInfoJson",
+            "http://127.0.0.1",
+            "http://localhost",
+            "start_server",
         ):
             self.assertNotIn(forbidden, main_kt)
         for required in (
@@ -798,8 +926,36 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "setSupportMultipleWindows(false)",
             "safeBrowsingEnabled = true",
             "isAllowedExternalUri",
+            "WebViewAssetLoader",
+            "appassets.androidplatform.net",
+            "setHttpAllowed(false)",
+            "shouldInterceptRequest",
+            "BoundedRangeInputStream",
+            "Partial Content",
+            "Range Not Satisfiable",
+            "callApiAsync",
+            "trustedAppOriginLoaded",
         ):
             self.assertIn(required, main_kt)
+
+        storage_kt = _read_text("app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt")
+        self.assertIn("isShareableAudioFile", storage_kt)
+        self.assertIn("isDescendantOrSame", storage_kt)
+
+        bridge_py = _read_text("app", "src", "main", "python", "mobile_server_bridge.py")
+        for forbidden_py in ("ThreadingHTTPServer", "BaseHTTPRequestHandler", "http.server", "18765"):
+            self.assertNotIn(forbidden_py, bridge_py)
+
+        ffmpeg_py = _read_text("app", "src", "main", "python", "ffmpeg_bridge.py")
+        for forbidden_ff in ("subprocess", "static_ffmpeg"):
+            self.assertNotIn(forbidden_ff, ffmpeg_py)
+
+        spotify_py = _read_text("app", "src", "main", "python", "spotify_service.py")
+        self.assertNotIn('mount("http://"', spotify_py)
+
+        ui_html = _read_text("app", "src", "main", "assets", "mobile_gui", "index.html")
+        self.assertIn("callNativeApi", ui_html)
+        self.assertIn("__bvResolveApi", ui_html)
 
         updater_src = _read_text("app", "src", "main", "python", "updater.py")
         self.assertNotIn("download_release_asset", updater_src)

@@ -7,20 +7,24 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -38,18 +42,78 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.chaquo.python.Python
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_OPEN_UPDATE = "extra_open_update"
         private const val NOTIFICATION_ID_UPDATE = 4211
+        private const val APP_ORIGIN_HOST = "appassets.androidplatform.net"
+        private const val APP_ORIGIN = "https://$APP_ORIGIN_HOST"
+        private const val APP_ENTRY_URL = "$APP_ORIGIN/assets/mobile_gui/index.html"
+    }
+
+    private class BoundedRangeInputStream(
+        file: File,
+        startOffset: Long,
+        private var remaining: Long
+    ) : InputStream() {
+        private val raf = RandomAccessFile(file, "r").apply {
+            if (startOffset > 0L) seek(startOffset)
+        }
+
+        override fun read(): Int {
+            if (remaining <= 0L) return -1
+            val b = raf.read()
+            if (b >= 0) remaining--
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0L) return -1
+            val toRead = len.toLong().coerceAtMost(remaining).toInt()
+            if (toRead <= 0) return -1
+            val n = raf.read(b, off, toRead)
+            if (n > 0) remaining -= n
+            return n
+        }
+
+        override fun skip(n: Long): Long {
+            if (n <= 0L || remaining <= 0L) return 0L
+            val toSkip = n.coerceAtMost(remaining)
+            raf.seek(raf.filePointer + toSkip)
+            remaining -= toSkip
+            return toSkip
+        }
+
+        override fun available(): Int {
+            return remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+
+        override fun close() {
+            try {
+                raf.close()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var splashOverlay: LinearLayout
-    private var serverPort: Int = 0
+    private lateinit var assetLoader: WebViewAssetLoader
+    private val apiExecutor: ExecutorService = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "BeatVaultApiWorker").apply { isDaemon = true }
+    }
+    @Volatile
+    private var trustedAppOriginLoaded: Boolean = false
+    private var cachedFallbackCoverBytes: ByteArray? = null
     private var pendingSharedText: String? = null
     private var pendingOpenUpdate: Boolean = false
     private var isPageLoaded: Boolean = false
@@ -267,8 +331,184 @@ class MainActivity : AppCompatActivity() {
             host == "beatvault-app.pages.dev"
     }
 
+    private fun detectAudioMime(fileName: String): String {
+        val lower = fileName.lowercase()
+        return when {
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".m4a") -> "audio/mp4"
+            lower.endsWith(".opus") -> "audio/opus"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            lower.endsWith(".wav") -> "audio/wav"
+            else -> "audio/mpeg"
+        }
+    }
+
+    private fun getFallbackCoverBytes(): ByteArray {
+        cachedFallbackCoverBytes?.let { return it }
+        val loaded = try {
+            assets.open("mobile_gui/assets/icon_transparent.png").use { it.readBytes() }
+        } catch (_: Exception) {
+            ByteArray(0)
+        }
+        cachedFallbackCoverBytes = loaded
+        return loaded
+    }
+
+    private fun serveCoverResponse(rawPath: String): WebResourceResponse {
+        val corsHeaders = mapOf(
+            "Cache-Control" to "max-age=3600",
+            "Access-Control-Allow-Origin" to APP_ORIGIN
+        )
+        try {
+            val rawJson = Python.getInstance()
+                .getModule("mobile_server_bridge")
+                .callAttr("get_cover_payload_json", rawPath)
+                ?.toString()
+            if (!rawJson.isNullOrBlank()) {
+                val obj = JSONObject(rawJson)
+                if (obj.optBoolean("found", false)) {
+                    val mime = obj.optString("mime", "image/jpeg").ifBlank { "image/jpeg" }
+                    val imgBytes = Base64.decode(obj.optString("b64", ""), Base64.DEFAULT)
+                    if (imgBytes.isNotEmpty()) {
+                        return WebResourceResponse(
+                            mime,
+                            null,
+                            200,
+                            "OK",
+                            corsHeaders,
+                            ByteArrayInputStream(imgBytes)
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val fallback = getFallbackCoverBytes()
+        return if (fallback.isNotEmpty()) {
+            WebResourceResponse(
+                "image/png",
+                null,
+                200,
+                "OK",
+                corsHeaders,
+                ByteArrayInputStream(fallback)
+            )
+        } else {
+            WebResourceResponse(
+                "image/png",
+                null,
+                404,
+                "Not Found",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
+    }
+
+    private fun serveAudioStreamResponse(rawPath: String, request: WebResourceRequest): WebResourceResponse {
+        val noStoreError = mapOf(
+            "Cache-Control" to "no-store",
+            "Access-Control-Allow-Origin" to APP_ORIGIN
+        )
+        val resolvedPath = try {
+            Python.getInstance()
+                .getModule("mobile_server_bridge")
+                .callAttr("resolve_stream_path", rawPath)
+                ?.toString() ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+        val file = if (resolvedPath.isNotBlank()) File(resolvedPath) else null
+        if (file == null || !file.isFile || file.length() <= 0L) {
+            return WebResourceResponse(
+                "application/json",
+                "UTF-8",
+                404,
+                "Not Found",
+                noStoreError,
+                ByteArrayInputStream("""{"success":false,"error":"Audio file not found"}""".toByteArray())
+            )
+        }
+
+        val fileSize = file.length()
+        val mime = detectAudioMime(file.name)
+        val rangeHeader = request.requestHeaders?.entries
+            ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+            ?.value
+
+        var start = 0L
+        var end = fileSize - 1L
+        var statusCode = 200
+        var reasonPhrase = "OK"
+
+        if (!rangeHeader.isNullOrBlank()) {
+            val match = Regex("""bytes=(\d*)-(\d*)""").find(rangeHeader.trim())
+            if (match != null) {
+                val sStr = match.groupValues[1]
+                val eStr = match.groupValues[2]
+                var invalid = false
+                if (sStr.isEmpty() && eStr.isEmpty()) {
+                    invalid = true
+                } else if (sStr.isNotEmpty()) {
+                    start = sStr.toLongOrNull() ?: -1L
+                    end = if (eStr.isNotEmpty()) (eStr.toLongOrNull() ?: -1L) else (fileSize - 1L)
+                } else {
+                    val suffix = eStr.toLongOrNull() ?: 0L
+                    if (suffix <= 0L) {
+                        invalid = true
+                    } else {
+                        start = (fileSize - suffix).coerceAtLeast(0L)
+                        end = fileSize - 1L
+                    }
+                }
+                if (invalid || start < 0L || start >= fileSize || start > end) {
+                    return WebResourceResponse(
+                        mime,
+                        null,
+                        416,
+                        "Range Not Satisfiable",
+                        mapOf(
+                            "Content-Range" to "bytes */$fileSize",
+                            "Content-Length" to "0",
+                            "Accept-Ranges" to "bytes",
+                            "Access-Control-Allow-Origin" to APP_ORIGIN
+                        ),
+                        ByteArrayInputStream(ByteArray(0))
+                    )
+                }
+                end = end.coerceAtMost(fileSize - 1L)
+                statusCode = 206
+                reasonPhrase = "Partial Content"
+            }
+        }
+
+        val contentLen = (end - start) + 1L
+        val headers = HashMap<String, String>().apply {
+            put("Accept-Ranges", "bytes")
+            put("Content-Length", contentLen.toString())
+            put("Cache-Control", "no-store")
+            put("Access-Control-Allow-Origin", APP_ORIGIN)
+            if (statusCode == 206) {
+                put("Content-Range", "bytes $start-$end/$fileSize")
+            }
+        }
+
+        val stream: InputStream = if (request.method.equals("HEAD", ignoreCase = true)) {
+            ByteArrayInputStream(ByteArray(0))
+        } else {
+            BoundedRangeInputStream(file, start, contentLen)
+        }
+        return WebResourceResponse(mime, null, statusCode, reasonPhrase, headers, stream)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
+        assetLoader = WebViewAssetLoader.Builder()
+            .setDomain(APP_ORIGIN_HOST)
+            .setHttpAllowed(false)
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         webView.setBackgroundColor(Color.parseColor("#080A0F"))
         webView.settings.apply {
             javaScriptEnabled = true
@@ -277,6 +517,7 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
@@ -291,9 +532,10 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
-                val scheme = uri.scheme?.lowercase() ?: return true
-                val host = uri.host?.lowercase() ?: ""
-                if (scheme == "http" && (host == "127.0.0.1" || host == "localhost") && uri.port == serverPort) {
+                if (uri.scheme.equals("https", ignoreCase = true) &&
+                    uri.host.equals(APP_ORIGIN_HOST, ignoreCase = true) &&
+                    uri.path?.startsWith("/assets/mobile_gui/") == true
+                ) {
                     return false
                 }
                 if (!isAllowedExternalUri(uri)) {
@@ -307,8 +549,34 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (!uri.scheme.equals("https", ignoreCase = true) ||
+                    !uri.host.equals(APP_ORIGIN_HOST, ignoreCase = true)
+                ) {
+                    return null
+                }
+                val reqPath = uri.path ?: ""
+                if (reqPath == "/api/cover") {
+                    return serveCoverResponse(uri.getQueryParameter("path") ?: "")
+                }
+                if (reqPath == "/api/stream") {
+                    return serveAudioStreamResponse(uri.getQueryParameter("path") ?: "", request)
+                }
+                if (reqPath == "/" || reqPath == "/index.html") {
+                    return assetLoader.shouldInterceptRequest(Uri.parse(APP_ENTRY_URL))
+                }
+                return assetLoader.shouldInterceptRequest(uri)
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                trustedAppOriginLoaded = (url ?: "").startsWith("$APP_ORIGIN/assets/mobile_gui/")
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                trustedAppOriginLoaded = (url ?: "").startsWith("$APP_ORIGIN/assets/mobile_gui/")
                 isPageLoaded = true
                 if (splashOverlay.visibility == View.VISIBLE) {
                     splashOverlay.animate()
@@ -347,7 +615,7 @@ class MainActivity : AppCompatActivity() {
                 val appFilesDir = filesDir.absolutePath
                 val musicDir = StorageHelper.getDefaultMusicDir(applicationContext).absolutePath
                 val serverMod = py.getModule("mobile_server_bridge")
-                serverPort = serverMod.callAttr("start_server", appFilesDir, musicDir, "").toInt()
+                serverMod.callAttr("init_backend", appFilesDir, musicDir, "")
 
                 val treeUri = StorageHelper.getSavedTreeUri(applicationContext)
                 val display = StorageHelper.getSavedDisplayPath(applicationContext)
@@ -360,7 +628,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 runOnUiThread {
-                    webView.loadUrl("http://127.0.0.1:$serverPort/index.html")
+                    webView.loadUrl(APP_ENTRY_URL)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -395,7 +663,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        trustedAppOriginLoaded = false
         PlaybackCommandBus.listener = null
+        try {
+            apiExecutor.shutdownNow()
+        } catch (_: Exception) {
+        }
         try {
             if (MediaPlaybackService.isRunning) {
                 stopService(Intent(this, MediaPlaybackService::class.java))
@@ -411,14 +684,49 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun deliverApiResult(reqId: String, ok: Boolean, payload: String) {
+        if (isFinishing || isDestroyed) return
+        val qId = JSONObject.quote(reqId)
+        val qPayload = JSONObject.quote(payload)
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.__bvResolveApi && window.__bvResolveApi($qId, $ok, $qPayload);",
+                    null
+                )
+            }
+        }
+    }
+
     inner class BeatVaultJsBridge {
         @JavascriptInterface
+        fun callApiAsync(reqId: String, method: String, path: String, bodyJson: String) {
+            if (!trustedAppOriginLoaded) {
+                deliverApiResult(reqId, false, "Untrusted WebView origin")
+                return
+            }
+            apiExecutor.execute {
+                try {
+                    val py = Python.getInstance()
+                    val bridge = py.getModule("mobile_server_bridge")
+                    val respJson = bridge.callAttr("dispatch_api_json", method, path, bodyJson)?.toString()
+                        ?: """{"success":false,"error":"Empty backend response"}"""
+                    deliverApiResult(reqId, true, respJson)
+                } catch (e: Exception) {
+                    deliverApiResult(reqId, false, e.message ?: "Native bridge failure")
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun shareTrack(filePath: String, title: String): Boolean {
+            if (!trustedAppOriginLoaded) return false
             return StorageHelper.shareAudioFile(this@MainActivity, filePath, title)
         }
 
         @JavascriptInterface
         fun setPlaybackForegroundState(isPlaying: Boolean, title: String, artist: String, album: String) {
+            if (!trustedAppOriginLoaded) return
             try {
                 if (title.isBlank()) {
                     if (MediaPlaybackService.isRunning) {
@@ -446,6 +754,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openExternalUrl(url: String): Boolean {
+            if (!trustedAppOriginLoaded) return false
             return try {
                 val uri = Uri.parse(url.trim())
                 if (!isAllowedExternalUri(uri)) return false
@@ -461,6 +770,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun notifyAppUpdateAvailable(version: String, releaseNotes: String) {
+            if (!trustedAppOriginLoaded) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {
@@ -500,6 +810,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun pickDestinationFolder() {
+            if (!trustedAppOriginLoaded) return
             runOnUiThread {
                 try {
                     val saved = StorageHelper.getSavedTreeUri(applicationContext)
@@ -513,6 +824,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setPublicMusicSubfolder(subfolder: String): String {
+            if (!trustedAppOriginLoaded) return "{}"
             val display = StorageHelper.savePublicSubfolder(applicationContext, subfolder)
             val cleanSub = StorageHelper.getSavedPublicSubfolder(applicationContext)
             Thread {
@@ -533,16 +845,19 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun resetDestinationFolder(): String {
+            if (!trustedAppOriginLoaded) return "{}"
             return setPublicMusicSubfolder("BeatVault")
         }
 
         @JavascriptInterface
         fun getStorageSummary(): String {
+            if (!trustedAppOriginLoaded) return "{}"
             return StorageHelper.getStorageConfigJson(applicationContext)
         }
 
         @JavascriptInterface
         fun showNativeToast(message: String) {
+            if (!trustedAppOriginLoaded) return
             runOnUiThread {
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
             }
@@ -550,6 +865,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getPublicMusicPathHint(): String {
+            if (!trustedAppOriginLoaded) return ""
             return StorageHelper.getSavedDisplayPath(applicationContext)
         }
     }

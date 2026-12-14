@@ -1,6 +1,6 @@
 """
 Android Native Bridge Hooks for BeatVault Chaquopy Backend.
-Connects pure-Python downloader & HTTP server to Kotlin FFmpegKit, MediaStore,
+Connects pure-Python downloader & local router to Kotlin FFmpegKit, MediaStore,
 SAF Document Trees (user-chosen folders), ForegroundService notifications,
 ConnectivityManager, and APK AssetManager.
 """
@@ -8,9 +8,7 @@ ConnectivityManager, and APK AssetManager.
 import os
 import json
 import base64
-import shutil
 import logging
-import subprocess
 from typing import Optional, Callable, Tuple, Dict, Any, List
 
 logger = logging.getLogger("ffmpeg_bridge")
@@ -123,41 +121,7 @@ def convert_audio(
             logger.error(f"FFmpeg runner error: {e}")
             return False, str(e)
 
-    ffmpeg_exe = shutil.which("ffmpeg")
-    if not ffmpeg_exe:
-        try:
-            import static_ffmpeg  # type: ignore
-            static_ffmpeg.add_paths()
-            ffmpeg_exe = shutil.which("ffmpeg")
-        except Exception:
-            ffmpeg_exe = None
-
-    if not ffmpeg_exe:
-        return False, "FFmpeg executable unavailable in fallback mode"
-
-    if norm_codec == "flac":
-        cmd = [ffmpeg_exe, "-y", "-i", input_path, "-vn", "-c:a", "flac", output_path]
-    else:
-        cmd = [
-            ffmpeg_exe,
-            "-y",
-            "-i",
-            input_path,
-            "-vn",
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            f"{norm_bitrate}k",
-            output_path,
-        ]
-
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-        if proc.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
-            return True, ""
-        return False, (proc.stderr or proc.stdout or "FFmpeg conversion failed")[-300:]
-    except Exception as e:
-        return False, str(e)
+    return False, "Android FFmpegKit host bridge is not initialized"
 
 
 def export_to_mediastore(

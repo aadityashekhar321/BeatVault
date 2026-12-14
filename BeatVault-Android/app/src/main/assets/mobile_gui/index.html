@@ -2309,12 +2309,58 @@
         return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
       }
 
+      var __bvApiSeq = 0;
+      var __bvApiPending = {};
+      window.__bvResolveApi = function (reqId, ok, rawPayload) {
+        var entry = __bvApiPending[reqId];
+        if (!entry) return;
+        delete __bvApiPending[reqId];
+        if (!ok) {
+          entry.reject(new Error(rawPayload || 'Native API bridge error'));
+          return;
+        }
+        try {
+          entry.resolve(typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload);
+        } catch (err) {
+          entry.reject(err);
+        }
+      };
+
+      function callNativeApi(method, path, bodyObj) {
+        return new Promise(function (resolve, reject) {
+          var bridge = window.BeatVaultAndroid;
+          if (!bridge || typeof bridge.callApiAsync !== 'function') {
+            reject(new Error('Native API bridge unavailable'));
+            return;
+          }
+          var reqId = 'bv_' + (++__bvApiSeq);
+          __bvApiPending[reqId] = { resolve: resolve, reject: reject };
+          try {
+            bridge.callApiAsync(
+              reqId,
+              method,
+              String(path || ''),
+              bodyObj ? JSON.stringify(bodyObj) : '{}'
+            );
+          } catch (err) {
+            delete __bvApiPending[reqId];
+            reject(err);
+          }
+        });
+      }
+
       async function apiGet(path) {
+        if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.callApiAsync === 'function') {
+          return callNativeApi('GET', path, null);
+        }
         var res = await fetch(path, { cache: 'no-store' });
         return res.json();
       }
 
       async function apiPost(path, body) {
+        if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.callApiAsync === 'function') {
+          return callNativeApi('POST', path, body || {});
+        }
         var res = await fetch(path, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
