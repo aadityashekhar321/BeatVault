@@ -28,19 +28,19 @@
 
 ## Features
 
-- **Multi-Platform Ingest:** Load playlists, albums, and tracks from **Spotify**, **YouTube / YouTube Music**, **Apple Music**, and **SoundCloud**, or search tracks directly by name.
-- **Studio Audio & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 & FLAC lossless), writing ID3v2.3 / FLAC tags and cover artwork via Mutagen.
+- **Multi-Platform Ingest & Full Playlists:** Load full playlists of any size (`>100` tracks via Spotify Pathfinder & Apple Music expansion + 5-min cache) from **Spotify**, **YouTube / YouTube Music**, **Apple Music**, and **SoundCloud**, or search tracks directly by name.
+- **Studio Audio & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 & FLAC lossless), writing ID3v2.3 / FLAC tags and embedded cover artwork via Mutagen.
 - **Artwork Showcase & Synced Lyrics:** Rotating vinyl artwork view, canvas audio visualizer, LRCLIB synced `.lrc` / embedded lyrics, and tap-to-seek playback.
 - **Queue & Duplicate Protection:** Parallel downloads (`1x–4x`), live bandwidth & ETA, Pause / Resume / Cancel controls, and fuzzy multi-format duplicate scanning.
-- **Persistent Settings & Themes:** Bitrate, folder location, naming template, switches, and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Velvet Violet**, **Sunset Amber**) persist cleanly across restarts.
-- **Native Android `.apk` (`BeatVault-Android/`):** Offline-capable WebView UI backed by Chaquopy Python 3.11 + `ffmpeg-kit-audio` JNI, background download notification, share-link ingest, and a **custom phone folder picker** (Android SAF folder browser + `Music/` presets).
+- **Persistent Settings & Themes:** Format, bitrate, folder location, naming template, switches, auto-update alerts (`v*` / `android-v*`), and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Velvet Violet**, **Sunset Amber**) persist cleanly across restarts.
+- **Native Android `.apk` (`BeatVault-Android/`):** Offline-capable WebView UI backed by Chaquopy Python 3.11 + `ffmpeg-kit-audio` JNI, persistent Play Protect-compliant Release signing (`com.beatvault.android`), multi-client HTTP `403` download recovery, Wi-Fi-only download guard, MediaSession lockscreen playback + hardware volume support, background notifications, share-link ingest (`ACTION_SEND`), in-app update alerts, and a **custom phone folder picker** (Android SAF folder browser + `Music/` presets).
 
 ---
 
 ## Quick Start
 
 ### Windows Desktop
-Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases/latest), or run from source:
+Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.7.2`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.2) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
 
 ```powershell
 git clone https://github.com/aadityashekhar321/BeatVault.git
@@ -51,7 +51,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Build executables locally with `python build_exe.py` or `python build_installer.py`.
+Pass `python main.py --browser --port 8080` to launch in browser fallback mode, or build executables locally with `python build_exe.py` / `python build_installer.py`.
 
 ---
 
@@ -59,7 +59,7 @@ Build executables locally with `python build_exe.py` or `python build_installer.
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **GitHub Releases & Actions:** Separate Android APK builds (`BeatVault-v1.7.6-android.apk`) are published under dedicated **`android-v*`** tags (e.g. `android-v1.7.6`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` updates on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.2`).
+- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.6-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.6`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.2`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **Custom Save Location:** Pick any folder on your phone (`Download/`, `Music/`, Documents, or SD card) using Android's system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) or quick `Music/` presets inside **Settings**, **Inspector**, or **Library**.
 
@@ -67,12 +67,15 @@ The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](Bea
 
 ## Keyboard Shortcuts
 
+Windows Desktop player & studio shortcuts *(on Android, playback uses your device hardware volume buttons and system media controls)*:
+
 | Shortcut | Action |
 | :--- | :--- |
 | <kbd>Space</kbd> | Play / Pause audio |
 | <kbd>→</kbd> / <kbd>←</kbd> | Seek forward / backward 5 seconds |
 | <kbd>M</kbd> | Mute / Unmute |
-| <kbd>L</kbd> | Toggle Synced Lyrics drawer |
+| <kbd>L</kbd> | Toggle Synced Lyrics overlay |
+| <kbd>A</kbd> | Toggle Artwork Showcase overlay |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> or <kbd>/</kbd> | Focus search / URL input |
 | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Focus global search bar |
 | <kbd>Esc</kbd> | Close active modal / lyrics drawer |
