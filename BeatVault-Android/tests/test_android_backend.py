@@ -1000,6 +1000,18 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "extractMusicUrl",
             "createDocumentFragment",
             "truncation_note",
+            "npFavBtn",
+            "npQueueSheet",
+            "npVinylShowcase",
+            "analyzeAudioSource",
+            "fisherYatesShuffle",
+            "lyricOffsetSec",
+            "npSpeedBtn",
+            "npSleepBtn",
+            "npBack10Btn",
+            "npFwd10Btn",
+            "initNowPlayingSwipeDismiss",
+            "--slider-progress",
         ):
             self.assertIn(expected, ui_html)
         for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI"):
