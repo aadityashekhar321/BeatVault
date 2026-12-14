@@ -733,10 +733,25 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 return fh.read()
 
         manifest = _read_text("app", "src", "main", "AndroidManifest.xml")
-        self.assertNotIn("REQUEST_INSTALL_PACKAGES", manifest)
-        self.assertNotIn('usesCleartextTraffic="true"', manifest)
+        for forbidden_perm in (
+            "REQUEST_INSTALL_PACKAGES",
+            "READ_MEDIA_AUDIO",
+            "<queries",
+            "com.beatvault.android.debug",
+            'usesCleartextTraffic="true"',
+        ):
+            self.assertNotIn(forbidden_perm, manifest)
         self.assertIn('allowBackup="false"', manifest)
-        self.assertIn('<package android:name="com.beatvault.android.debug" />', manifest)
+        self.assertIn('READ_EXTERNAL_STORAGE" android:maxSdkVersion="28"', manifest)
+        self.assertIn('WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"', manifest)
+
+        build_gradle = _read_text("app", "build.gradle.kts")
+        for sig_flag in (
+            "enableV1Signing = true",
+            "enableV2Signing = true",
+            "enableV3Signing = true",
+        ):
+            self.assertIn(sig_flag, build_gradle)
 
         net_cfg = _read_text("app", "src", "main", "res", "xml", "network_security_config.xml")
         self.assertIn('cleartextTrafficPermitted="false"', net_cfg)
@@ -748,12 +763,21 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "application/vnd.android.package-archive",
             "MIXED_CONTENT_ALWAYS_ALLOW",
             "allowFileAccess = true",
-        ):
-            self.assertNotIn(forbidden, main_kt)
-        for required in (
+            "allowContentAccess = true",
+            "ClipboardManager",
+            "readClipboardText",
+            "ACTION_DELETE",
+            "getPackageInfo",
             "isLegacyDebugBuildInstalled",
             "uninstallLegacyDebugBuild",
             "getSigningPackageInfoJson",
+        ):
+            self.assertNotIn(forbidden, main_kt)
+        for required in (
+            "allowContentAccess = false",
+            "setSupportMultipleWindows(false)",
+            "safeBrowsingEnabled = true",
+            "isAllowedExternalUri",
         ):
             self.assertIn(required, main_kt)
 
@@ -984,7 +1008,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as fh:
             main_kt = fh.read()
-        self.assertIn("fun readClipboardText()", main_kt)
+        self.assertNotIn("readClipboardText", main_kt)
         self.assertIn("isPageLoaded", main_kt)
 
         with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt"), encoding="utf-8") as fh:
@@ -996,7 +1020,6 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         for expected in (
             "lyricsFetchSeq",
             "isSeeking",
-            "readClipboardText",
             "extractMusicUrl",
             "createDocumentFragment",
             "truncation_note",
@@ -1018,7 +1041,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "SPECTRUM_CAPS",
         ):
             self.assertIn(expected, ui_html)
-        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI"):
+        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "readClipboardText", "legacyCleanupDialog", "legacyCleanupCard"):
             self.assertNotIn(removed, ui_html)
 
     def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):

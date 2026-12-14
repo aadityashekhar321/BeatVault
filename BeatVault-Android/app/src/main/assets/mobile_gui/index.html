@@ -1810,11 +1810,6 @@
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
         <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;"></div>
-        <div id="legacyCleanupCard" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--accent-border);background:var(--accent-soft);">
-          <div style="font-weight:700;font-size:13px;margin-bottom:4px;">Old Debug APK Still Installed</div>
-          <p class="subtitle" style="margin:0 0 8px;font-size:12px;">You are now on the permanently signed Release app. Remove the old debug build so only one BeatVault stays on your phone.</p>
-          <button type="button" id="legacyUninstallSettingsBtn" class="btn-primary btn-block">Delete Old Version Now</button>
-        </div>
         <button type="button" id="apkDownloadBtn" class="btn-primary btn-block hidden" style="margin-top:10px;">Download Latest APK</button>
       </div>
     </section>
@@ -2091,19 +2086,6 @@
         <button type="button" id="updDownloadBtn" class="btn-primary btn-block">Download Latest APK</button>
         <button type="button" id="updBrowserBtn" class="btn-ghost btn-block hidden" style="min-block-size:40px;font-size:12px;">View Release Notes on GitHub</button>
         <button type="button" id="updLaterBtn" class="btn-ghost btn-block" style="min-block-size:40px;">Later</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- LEGACY DEBUG BUILD CLEANUP DIALOG -->
-  <dialog id="legacyCleanupDialog" closedby="any" aria-labelledby="legacyHeading">
-    <div style="padding:18px;">
-      <div class="section-kicker" style="color:var(--accent);">Upgrade Complete</div>
-      <h1 id="legacyHeading" style="font-size:18px;margin-bottom:6px;">Remove Old Debug BeatVault?</h1>
-      <p class="subtitle" style="margin-bottom:14px;">BeatVault Release is now installed with a permanent signing key for seamless future updates. Delete the old <span class="mono">com.beatvault.android.debug</span> build from your phone now?</p>
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <button type="button" id="legacyDialogUninstallBtn" class="btn-primary btn-block">Delete Old Version APK</button>
-        <button type="button" id="legacyDialogLaterBtn" class="btn-ghost btn-block" style="min-block-size:40px;">Keep for Now</button>
       </div>
     </div>
   </dialog>
@@ -4192,15 +4174,6 @@
         });
         el('pasteBtn').addEventListener('click', async function () {
           try {
-            var nativeClip = (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.readClipboardText === 'function')
-              ? String(window.BeatVaultAndroid.readClipboardText() || '')
-              : '';
-            if (nativeClip) {
-              var extracted = extractMusicUrl(nativeClip);
-              el('ingestInput').value = extracted;
-              detectInputType(extracted);
-              return;
-            }
             if (navigator.clipboard && navigator.clipboard.readText) {
               var text = await navigator.clipboard.readText();
               if (text) {
@@ -4470,7 +4443,7 @@
         });
         function launchTrustedExternalUrl(rawUrl) {
           var target = String(rawUrl || '').trim();
-          if (!/^https:\/\/(github\.com|objects\.githubusercontent\.com)\//i.test(target)) {
+          if (!/^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|beatvault-app\.pages\.dev)\//i.test(target)) {
             showToast('Invalid release download URL', true);
             return false;
           }
@@ -4522,37 +4495,6 @@
             ? ('Update BeatVault v' + latVer + (latBuild > 0 ? ' (#' + latBuild + ')' : '') + ' APK')
             : (res.latest_version ? ('Download BeatVault v' + res.latest_version + ' APK') : 'Download Latest APK');
           el('updDownloadBtn').textContent = dlLabel;
-        }
-
-        function syncLegacyDebugCleanupUI(promptModal) {
-          var card = el('legacyCleanupCard');
-          var dlg = el('legacyCleanupDialog');
-          if (!card || !window.BeatVaultAndroid || typeof window.BeatVaultAndroid.isLegacyDebugBuildInstalled !== 'function') {
-            return;
-          }
-          try {
-            var present = Boolean(window.BeatVaultAndroid.isLegacyDebugBuildInstalled());
-            var wasPresent = !card.classList.contains('hidden');
-            card.classList.toggle('hidden', !present);
-            if (!present) {
-              if (dlg && dlg.open) dlg.close();
-              if (wasPresent) showToast('Old debug BeatVault removed cleanly.');
-              return;
-            }
-            if (promptModal && dlg && !dlg.open && !sessionStorage.getItem('bv_legacy_cleanup_prompted')) {
-              try { sessionStorage.setItem('bv_legacy_cleanup_prompted', '1'); } catch (_) {}
-              dlg.showModal();
-            }
-          } catch (_) {}
-        }
-
-        function triggerLegacyUninstall() {
-          if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.uninstallLegacyDebugBuild === 'function') {
-            var launched = window.BeatVaultAndroid.uninstallLegacyDebugBuild();
-            if (!launched) {
-              syncLegacyDebugCleanupUI(false);
-            }
-          }
         }
 
         async function openUpdateModal() {
@@ -4643,23 +4585,6 @@
             try { sessionStorage.setItem('bv_update_dismissed', App.latestUpdate.update_key || App.latestUpdate.latest_version); } catch (_) {}
           }
           el('updateDialog').close();
-        });
-        if (el('legacyUninstallSettingsBtn')) {
-          el('legacyUninstallSettingsBtn').addEventListener('click', triggerLegacyUninstall);
-        }
-        if (el('legacyDialogUninstallBtn')) {
-          el('legacyDialogUninstallBtn').addEventListener('click', triggerLegacyUninstall);
-        }
-        if (el('legacyDialogLaterBtn')) {
-          el('legacyDialogLaterBtn').addEventListener('click', function () {
-            el('legacyCleanupDialog').close();
-          });
-        }
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) syncLegacyDebugCleanupUI(false);
-        });
-        window.addEventListener('focus', function () {
-          syncLegacyDebugCleanupUI(false);
         });
 
         /* Mini Player & Now Playing */
@@ -4955,7 +4880,7 @@
       };
 
       window.__beatvaultHandleBack = function () {
-        var dialogs = ['legacyCleanupDialog', 'updateDialog', 'confirmDeleteDialog', 'trackMenuDialog', 'duplicateDialog', 'nowPlayingDialog'];
+        var dialogs = ['updateDialog', 'confirmDeleteDialog', 'trackMenuDialog', 'duplicateDialog', 'nowPlayingDialog'];
         for (var i = 0; i < dialogs.length; i++) {
           var d = el(dialogs[i]);
           if (d && d.open) {
@@ -4998,7 +4923,6 @@
         } catch (_) {}
 
         setTimeout(function () {
-          syncLegacyDebugCleanupUI(true);
           if (typeof window.__beatvaultCheckUpdatesBg === 'function') {
             window.__beatvaultCheckUpdatesBg();
           }

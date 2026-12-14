@@ -44,14 +44,18 @@ class DownloadForegroundService : Service() {
                 val current = intent?.getIntExtra(EXTRA_CURRENT, 0) ?: 0
                 val total = intent?.getIntExtra(EXTRA_TOTAL, 0) ?: 0
                 val notif = buildNotification(msg, current, total)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notif,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notif)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notif,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif)
+                    }
+                } catch (_: Exception) {
+                    stopSelf()
                 }
             }
         }

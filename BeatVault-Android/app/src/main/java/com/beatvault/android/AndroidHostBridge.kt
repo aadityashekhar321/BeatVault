@@ -98,17 +98,19 @@ class AndroidHostBridge(private val context: Context) {
 
     fun updateNotification(active: Boolean, message: String, current: Int, total: Int) {
         try {
+            if (!active) {
+                context.stopService(Intent(context, DownloadForegroundService::class.java))
+                val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                nm?.cancel(DownloadForegroundService.NOTIFICATION_ID)
+                return
+            }
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
-                action = if (active) {
-                    DownloadForegroundService.ACTION_UPDATE
-                } else {
-                    DownloadForegroundService.ACTION_COMPLETE
-                }
+                action = DownloadForegroundService.ACTION_UPDATE
                 putExtra(DownloadForegroundService.EXTRA_MESSAGE, message)
                 putExtra(DownloadForegroundService.EXTRA_CURRENT, current)
                 putExtra(DownloadForegroundService.EXTRA_TOTAL, total)
             }
-            if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)

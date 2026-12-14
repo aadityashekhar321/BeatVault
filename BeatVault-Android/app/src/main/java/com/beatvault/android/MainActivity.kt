@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -243,25 +242,29 @@ class MainActivity : AppCompatActivity() {
     private fun requestRuntimePermissions() {
         val missing = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.READ_MEDIA_AUDIO)
-            }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.POST_NOTIFICATIONS)
             }
-        } else {
+        } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.READ_EXTERNAL_STORAGE)
             }
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                 missing.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
         }
         if (missing.isNotEmpty()) {
             permissionsLauncher.launch(missing.toTypedArray())
         }
+    }
+
+    private fun isAllowedExternalUri(uri: Uri): Boolean {
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "github.com" ||
+            host == "objects.githubusercontent.com" ||
+            host == "release-assets.githubusercontent.com" ||
+            host == "beatvault-app.pages.dev"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -273,6 +276,11 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
+            allowContentAccess = false
+            setSupportMultipleWindows(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
         }
@@ -282,18 +290,20 @@ class MainActivity : AppCompatActivity() {
         }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val url = request?.url?.toString() ?: return false
-                if (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) {
+                val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase() ?: return true
+                val host = uri.host?.lowercase() ?: ""
+                if (scheme == "http" && (host == "127.0.0.1" || host == "localhost") && uri.port == serverPort) {
                     return false
                 }
-                if (!url.startsWith("https://")) {
+                if (!isAllowedExternalUri(uri)) {
                     return true
                 }
                 return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
                     true
                 } catch (_: Exception) {
-                    false
+                    true
                 }
             }
 
@@ -403,21 +413,6 @@ class MainActivity : AppCompatActivity() {
 
     inner class BeatVaultJsBridge {
         @JavascriptInterface
-        fun readClipboardText(): String {
-            return try {
-                val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = cm?.primaryClip
-                if (clip != null && clip.itemCount > 0) {
-                    clip.getItemAt(0).coerceToText(applicationContext)?.toString() ?: ""
-                } else {
-                    ""
-                }
-            } catch (_: Exception) {
-                ""
-            }
-        }
-
-        @JavascriptInterface
         fun shareTrack(filePath: String, title: String): Boolean {
             return StorageHelper.shareAudioFile(this@MainActivity, filePath, title)
         }
@@ -451,9 +446,10 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openExternalUrl(url: String): Boolean {
-            if (!url.startsWith("https://")) return false
             return try {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                val uri = Uri.parse(url.trim())
+                if (!isAllowedExternalUri(uri)) return false
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(intent)
@@ -555,49 +551,6 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getPublicMusicPathHint(): String {
             return StorageHelper.getSavedDisplayPath(applicationContext)
-        }
-
-        @JavascriptInterface
-        fun isLegacyDebugBuildInstalled(): Boolean {
-            if (packageName.endsWith(".debug")) return false
-            val legacyPkg = "com.beatvault.android.debug"
-            return try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    packageManager.getPackageInfo(legacyPkg, PackageManager.PackageInfoFlags.of(0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    packageManager.getPackageInfo(legacyPkg, 0)
-                }
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        @JavascriptInterface
-        fun uninstallLegacyDebugBuild(): Boolean {
-            if (!isLegacyDebugBuildInstalled()) return false
-            return try {
-                val uninstallIntent = Intent(
-                    Intent.ACTION_DELETE,
-                    Uri.parse("package:com.beatvault.android.debug")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(uninstallIntent)
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        @JavascriptInterface
-        fun getSigningPackageInfoJson(): String {
-            return JSONObject().apply {
-                put("package_name", packageName)
-                put("is_debug_build", packageName.endsWith(".debug"))
-                put("legacy_debug_installed", isLegacyDebugBuildInstalled())
-            }.toString()
         }
     }
 }

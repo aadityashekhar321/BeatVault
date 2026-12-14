@@ -41,6 +41,9 @@ android {
                 storeType = keystoreType
                 keyAlias = keyAliasName
                 keyPassword = keyAliasPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

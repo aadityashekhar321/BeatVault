@@ -5,22 +5,15 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Android 13+ Scoped Audio Access -->
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <!-- Legacy Storage Permissions (Android 6–12) -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- Legacy Storage Permissions (Android 6–9 only; Scoped MediaStore/SAF used on Android 10+) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!-- Background Downloads & Media Playback Foreground Service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Allow Release build (com.beatvault.android) to detect & offer 1-tap cleanup of legacy .debug APK -->
-    <queries>
-        <package android:name="com.beatvault.android.debug" />
-    </queries>
 
     <application
         android:name=".BeatVaultApplication"

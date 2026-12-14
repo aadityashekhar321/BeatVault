@@ -147,6 +147,20 @@ jobs:
           fi
           mkdir -p BeatVault-Android/dist
           cp "$APK_SRC" "$APK_OUT"
+          if [ "${APK_VARIANT}" = "release" ]; then
+            APK_CHECK_PATH="$APK_OUT" python3 - <<'EOF'
+          import os, zipfile
+          apk = os.environ["APK_CHECK_PATH"]
+          with zipfile.ZipFile(apk, "r") as zf:
+              certs = [n for n in zf.namelist() if n.startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC"))]
+          with open(apk, "rb") as f:
+              raw = f.read()
+          has_v23 = b"APK Sig Block 42" in raw
+          print(f"Release APK signature check: v1_certs={certs}, has_v2_v3_sig_block={has_v23}")
+          if not certs or not has_v23:
+              raise SystemExit("ERROR: Release APK is missing v1 or v2/v3 signature scheme!")
+          EOF
+          fi
           echo "APK_OUT=$APK_OUT" >> "$GITHUB_ENV"
           ls -lh "$APK_OUT"
 
