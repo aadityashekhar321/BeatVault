@@ -244,6 +244,33 @@ class TestVersionInfo(unittest.TestCase):
         self.assertTrue(res["success"])
         self.assertEqual(res["info"]["version"], __version__)
 
+    def test_launch_update_installer_validation_and_execution(self):
+        import tempfile
+        api = AppAPI()
+
+        res_empty = api.launch_update_installer("")
+        self.assertFalse(res_empty["success"])
+
+        with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as tf:
+            bad_ext_path = tf.name
+        try:
+            res_ext = api.launch_update_installer(bad_ext_path, close_app=False)
+            self.assertFalse(res_ext["success"])
+        finally:
+            if os.path.exists(bad_ext_path):
+                os.remove(bad_ext_path)
+
+        with tempfile.NamedTemporaryFile(suffix=".exe", delete=False) as exe_f:
+            valid_exe = exe_f.name
+        try:
+            with patch("os.startfile", create=True) as mock_start:
+                res_ok = api.launch_update_installer(valid_exe, close_app=False)
+                self.assertTrue(res_ok["success"])
+                mock_start.assert_called_once_with(os.path.abspath(valid_exe))
+        finally:
+            if os.path.exists(valid_exe):
+                os.remove(valid_exe)
+
 
 if __name__ == "__main__":
     unittest.main()

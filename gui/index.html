@@ -3496,6 +3496,8 @@
         App.state.activeTasks = [];
         App.state.isDownloading = false;
         App.state.isPaused = false;
+        const dupModal = document.getElementById('duplicateModal');
+        if (dupModal) dupModal.classList.remove('active');
         this.renderActiveTasks();
         this.updateTelemetry();
         App.ui.showToast('All active downloads cancelled', 'info');
@@ -7226,6 +7228,7 @@
        ========================================================== */
     App.updates = {
       latestRelease: null,
+      downloadedInstallerPath: '',
 
       init() {
         const btnManual = document.getElementById('btnCheckUpdatesManual');
@@ -7299,6 +7302,7 @@
         if (!modal) return;
 
         // Reset download progress & action button states each time modal opens
+        this.downloadedInstallerPath = '';
         const progressSection = document.getElementById('updateProgressSection');
         if (progressSection) progressSection.classList.add('hidden');
         const pBar = document.getElementById('updateProgressBar');
@@ -7363,8 +7367,11 @@
       },
 
       async downloadUpdate() {
+        this.downloadedInstallerPath = '';
         const progressSection = document.getElementById('updateProgressSection');
         if (progressSection) progressSection.classList.remove('hidden');
+        const status = document.getElementById('updateStatus');
+        if (status) status.textContent = 'Downloading update...';
         const dlBtn = document.getElementById('btnDownloadUpdateAsset');
         if (dlBtn) {
           dlBtn.disabled = true;
@@ -7373,10 +7380,28 @@
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.download_update_asset && this.latestRelease && this.latestRelease.download_url) {
           try {
-            await window.pywebview.api.download_update_asset(this.latestRelease.download_url);
+            const dlRes = await window.pywebview.api.download_update_asset(this.latestRelease.download_url);
+            if (dlRes && dlRes.success) {
+              if (dlRes.file_path) this.downloadedInstallerPath = dlRes.file_path;
+              return;
+            }
+            const errMsg = (dlRes && dlRes.error) || 'Failed to download update installer';
+            if (status) status.textContent = errMsg;
+            if (dlBtn) {
+              dlBtn.disabled = false;
+              dlBtn.classList.remove('opacity-50', 'pointer-events-none');
+            }
+            App.ui.showToast(errMsg, 'error');
             return;
           } catch (e) {
             console.error('Download update asset error:', e);
+            if (status) status.textContent = e.message || 'Download error';
+            if (dlBtn) {
+              dlBtn.disabled = false;
+              dlBtn.classList.remove('opacity-50', 'pointer-events-none');
+            }
+            App.ui.showToast(e.message || 'Failed to download update installer', 'error');
+            return;
           }
         }
 
@@ -7393,9 +7418,25 @@
         return this.downloadUpdate();
       },
 
-      applyUpdate() {
+      async applyUpdate() {
+        const installerPath = this.downloadedInstallerPath || '';
+        if (installerPath && window.pywebview && window.pywebview.api && window.pywebview.api.launch_update_installer) {
+          try {
+            const res = await window.pywebview.api.launch_update_installer(installerPath);
+            if (res && res.success) {
+              App.ui.showToast('Launching BeatVault installer...', 'success');
+              this.closeModal();
+              return;
+            }
+            if (res && res.error) {
+              App.ui.showToast(res.error, 'error');
+            }
+          } catch (e) {
+            console.error('Launch update installer error:', e);
+          }
+        }
         if (window.pywebview && window.pywebview.api && window.pywebview.api.open_release_page) {
-          window.pywebview.api.open_release_page();
+          window.pywebview.api.open_release_page((this.latestRelease && this.latestRelease.html_url) || null);
         } else {
           location.reload();
         }
@@ -7463,7 +7504,7 @@
               App.lyrics.close();
               if (App.updates && App.updates.closeModal) App.updates.closeModal();
               const dup = document.getElementById('duplicateModal');
-              if (dup) dup.classList.remove('active');
+              if (dup && dup.classList.contains('active')) App.ui.resolveDuplicate('skip');
             }
             return;
           }
@@ -7510,7 +7551,7 @@
             App.lyrics.close();
             if (App.updates && App.updates.closeModal) App.updates.closeModal();
             const dup = document.getElementById('duplicateModal');
-            if (dup) dup.classList.remove('active');
+            if (dup && dup.classList.contains('active')) App.ui.resolveDuplicate('skip');
           } else if (((e.ctrlKey || e.metaKey) && (e.code === 'KeyF' || e.key === 'f' || e.key === 'F')) || e.key === '/') {
             e.preventDefault();
             if (App.state.activeView === 'library') {
@@ -7693,7 +7734,7 @@
               : '192kbps MP3');
         if (format) format.textContent = (track && (track.format || track.quality)) ? (track.format || track.quality) : fallbackDupFormat;
         if (file) file.textContent = dupInfo ? (dupInfo.existing_file_name || dupInfo.existing_file || dupInfo.filename || 'file.mp3') : 'file.mp3';
-        if (size) size.textContent = dupInfo ? `${dupInfo.existing_size_formatted || dupInfo.size || '--'}` : '--';
+        if (size) size.textContent = dupInfo ? `${dupInfo.existing_file_size || dupInfo.existing_size_formatted || dupInfo.size || '--'}` : '--';
 
         if (modal) modal.classList.add('active');
       },
@@ -7859,6 +7900,9 @@
           break;
         }
         case 'update_download_complete': {
+          if (data && data.file_path) {
+            App.updates.downloadedInstallerPath = data.file_path;
+          }
           const progressSection = document.getElementById('updateProgressSection');
           if (progressSection) progressSection.classList.remove('hidden');
           const pBar = document.getElementById('updateProgressBar');
@@ -7866,12 +7910,15 @@
           const pText = document.getElementById('updateProgressText');
           if (pText) pText.textContent = '100%';
           const status = document.getElementById('updateStatus');
-          if (status) status.textContent = 'Update download ready. Restart to install.';
+          if (status) {
+            const fname = (data && data.file_name) ? data.file_name : 'installer';
+            status.textContent = `Downloaded ${fname}. Ready to install.`;
+          }
           const restartBtn = document.getElementById('btnRestartUpdate');
           if (restartBtn) restartBtn.classList.remove('hidden');
           const dlBtn = document.getElementById('btnDownloadUpdateAsset');
           if (dlBtn) dlBtn.classList.add('hidden');
-          App.ui.showToast('Update download complete! Ready to install.', 'success');
+          App.ui.showToast('Update download complete! Click Restart & Install.', 'success');
           break;
         }
       }

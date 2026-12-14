@@ -703,6 +703,22 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         for field in ["status", "status_message", "speed", "eta", "percent"]:
             self.assertIn(field, c, f"Field '{field}' must be emitted in track_complete payload")
 
+    def test_duplicate_modal_size_escape_and_browser_shim_fixes(self):
+        """Ensure duplicate size reads existing_file_size, Escape skips active duplicate, and browser shim forwards 3-arg respond_duplicate."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        self.assertIn("dupInfo.existing_file_size || dupInfo.existing_size_formatted", gui_html)
+        self.assertIn("if (dup && dup.classList.contains('active')) App.ui.resolveDuplicate('skip');", gui_html)
+        self.assertIn("launch_update_installer", gui_html)
+        self.assertIn("App.updates.downloadedInstallerPath", gui_html)
+
+        main_py_path = os.path.join(PROJECT_ROOT, "main.py")
+        with open(main_py_path, "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn("ThreadingHTTPServer", main_src)
+        self.assertIn("respond_duplicate: async (...args)", main_src)
+        self.assertIn("/api/launch_update_installer", main_src)
+
 
 if __name__ == "__main__":
     unittest.main()

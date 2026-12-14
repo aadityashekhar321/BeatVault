@@ -888,6 +888,63 @@ class AppAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def launch_update_installer(self, file_path: str = "", close_app: bool = True) -> Dict[str, Any]:
+        """Launches a verified downloaded update installer (.exe/.msi) and optionally closes the app."""
+        if not file_path or not isinstance(file_path, str):
+            return {"success": False, "error": "No downloaded installer path provided"}
+
+        abs_path = os.path.abspath(file_path)
+        if not os.path.isfile(abs_path):
+            return {"success": False, "error": "Downloaded installer file not found"}
+
+        ext = os.path.splitext(abs_path)[1].lower()
+        if ext not in (".exe", ".msi"):
+            return {"success": False, "error": "Unsupported installer file type"}
+
+        allowed_roots = [
+            os.path.abspath(os.path.join(os.path.expanduser("~"), "Downloads")),
+            os.path.abspath(tempfile.gettempdir()),
+        ]
+        in_allowed_dir = False
+        for root in allowed_roots:
+            try:
+                if os.path.commonpath([root, abs_path]) == root:
+                    in_allowed_dir = True
+                    break
+            except ValueError:
+                pass
+        if not in_allowed_dir:
+            return {"success": False, "error": "Installer path is outside authorized download directories"}
+
+        try:
+            startfile_fn = getattr(os, "startfile", None)
+            if callable(startfile_fn):
+                startfile_fn(abs_path)
+            elif sys.platform == "win32":
+                return {"success": False, "error": "Windows shell launcher unavailable"}
+            else:
+                return {"success": False, "error": "Auto-launch is supported on Windows only"}
+
+            if close_app and self._window:
+                def _shutdown():
+                    try:
+                        if self._tray_service:
+                            self._tray_service.stop()
+                    except Exception:
+                        pass
+                    try:
+                        if self._window:
+                            self._window.destroy()
+                    except Exception:
+                        pass
+
+                threading.Timer(0.6, _shutdown).start()
+
+            return {"success": True, "file_path": abs_path}
+        except Exception as e:
+            logger.error(f"Error launching update installer '{abs_path}': {e}")
+            return {"success": False, "error": str(e)}
+
     def start_background_update_check(self, delay_seconds: float = 2.5):
         """Runs background check at startup; dispatches 'update_available' if newer release exists."""
         def on_checked(result: Dict[str, Any]):

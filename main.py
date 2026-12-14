@@ -3,7 +3,7 @@ import sys
 import logging
 import argparse
 import webbrowser
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import threading
 
 # Configure Logging
@@ -214,7 +214,18 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
-                      respond_duplicate: async (decision, apply_to_all) => {
+                      respond_duplicate: async (...args) => {
+                        let decision = 'skip';
+                        let apply_to_all = false;
+                        if (args.length >= 3) {
+                          decision = args[1];
+                          apply_to_all = Boolean(args[2]);
+                        } else if (args.length === 2) {
+                          decision = args[0];
+                          apply_to_all = Boolean(args[1]);
+                        } else if (args.length === 1) {
+                          decision = args[0];
+                        }
                         const r = await fetch('/api/respond_duplicate', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
@@ -298,6 +309,14 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
+                      launch_update_installer: async (file_path) => {
+                        const r = await fetch('/api/launch_update_installer', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({file_path})
+                        });
+                        return await r.json();
+                      },
                       get_playlist: async (url) => window.pywebview.api.load_playlist(url),
                       download_playlist: async (...args) => window.pywebview.api.start_download(...args),
                       download_track: async (t, f) => window.pywebview.api.start_download([t], f),
@@ -373,8 +392,8 @@ def run_browser_mode(port=8080):
 
         def do_POST(self):
             parsed = urlparse(self.path)
-            content_length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(content_length)
+            content_length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(content_length) if content_length > 0 else b""
             payload = json.loads(body.decode("utf-8")) if body else {}
 
             if parsed.path == "/api/load_playlist":
@@ -417,8 +436,8 @@ def run_browser_mode(port=8080):
 
             elif parsed.path == "/api/respond_duplicate":
                 res = app_api.respond_duplicate(
-                    payload.get("decision", "skip"),
-                    payload.get("apply_to_all", False)
+                    decision=payload.get("decision", "skip"),
+                    apply_to_all=bool(payload.get("apply_to_all", False))
                 )
                 self._send_json(res)
 
@@ -432,6 +451,10 @@ def run_browser_mode(port=8080):
 
             elif parsed.path == "/api/download_update_asset":
                 res = app_api.download_update_asset(payload.get("download_url", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/launch_update_installer":
+                res = app_api.launch_update_installer(payload.get("file_path", ""), close_app=False)
                 self._send_json(res)
 
             elif parsed.path == "/api/cancel_track":
@@ -480,7 +503,7 @@ def run_browser_mode(port=8080):
     app_api._send_event_to_frontend = browser_event_sender
     app_api.start_background_update_check(delay_seconds=2.5)
 
-    server = HTTPServer(("127.0.0.1", port), RequestHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), RequestHandler)
     url = f"http://127.0.0.1:{port}"
     print(f"\n==========================================")
     print(f"  {APP_TITLE} v{__version__} (Browser Mode)")
