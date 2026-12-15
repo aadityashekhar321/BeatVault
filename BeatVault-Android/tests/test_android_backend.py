@@ -1393,7 +1393,15 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 "tag_name": "android-v1.7.7",
                 "name": "BeatVault Android android-v1.7.7",
                 "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.7",
-                "body": "**Latest CI Build:** `v1.7.7` • Build `#42` (`def5678`)\n<!-- bv-build:version=1.7.7;run=42;commit=def5678;sha256=" + ("b" * 64) + " -->",
+                "body": (
+                    "<!-- bv-changelog-start -->\n"
+                    "### Latest Build Changes (#42)\n"
+                    "- New (Theme): Add Neon Pulse mobile accent theme\n"
+                    "<!-- bv-changelog-end -->\n"
+                    "**Full Changelog**: https://github.com/aadityashekhar321/BeatVault/compare/v1.7.4...android-v1.7.7\n"
+                    "**Latest CI Build:** `v1.7.7` • Build `#42` (`def5678`)\n"
+                    "<!-- bv-build:version=1.7.7;run=42;commit=def5678;sha256=" + ("b" * 64) + " -->"
+                ),
                 "assets": [
                     {
                         "name": "BeatVault-v1.7.7-android.apk",
@@ -1416,6 +1424,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             self.assertEqual(older["latest_build_number"], 42)
             self.assertEqual(older["update_key"], "1.7.7-b42")
             self.assertIn("Build #42", older["status_message"])
+            self.assertEqual(older["release_highlights"], ["New (Theme): Add Neon Pulse mobile accent theme"])
+            self.assertEqual(older["release_summary"], "New (Theme): Add Neon Pulse mobile accent theme")
 
             # Same CI build (#42 / def5678) must report up-to-date
             current = UpdateChecker(current_version="1.7.7", current_build_number=42, current_build_commit="def5678").check_for_updates(manual=True)
@@ -1426,8 +1436,23 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
             ui_html = fh.read()
-        for token in ("same_version_update", "update_key", "updLatestLabel", "app_build_number"):
+        for token in (
+            "same_version_update",
+            "update_key",
+            "updLatestLabel",
+            "app_build_number",
+            "updNotesHeading",
+            "updatePreviewNotes",
+            "extractReleaseHighlightsClient",
+            "renderUpdateHighlightsBox",
+        ):
             self.assertIn(token, ui_html)
+
+        android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as fh:
+            main_kt = fh.read()
+        self.assertIn("What's New:", main_kt)
+        self.assertIn("highlightLines", main_kt)
 
 
 if __name__ == "__main__":

@@ -223,8 +223,88 @@ class TestUpdateChecker(unittest.TestCase):
         gui_path = os.path.join(PROJECT_ROOT, "gui", "index.html")
         with open(gui_path, encoding="utf-8") as fh:
             gui_html = fh.read()
-        for token in ("same_version_update", "modalLatestLabel", "hydrateBuildBadge", "Same-Version Update Available"):
+        for token in ("same_version_update", "modalLatestLabel", "hydrateBuildBadge", "Same-Version Update Available", "modalWhatsNewTitle", "renderReleaseHighlights", "extractHighlights"):
             self.assertIn(token, gui_html)
+
+    @patch("requests.get")
+    def test_release_highlights_extraction_and_ci_changelog_generator(self, mock_get):
+        from updater import extract_release_highlights, build_release_summary
+        import importlib.util
+
+        sample_body = (
+            "<!-- bv-changelog-start -->\n"
+            "### What's New in v1.8.0\n"
+            "- New (Theme): Add **Midnight Neon** studio accent theme (`Settings > Appearance`)\n"
+            "- Fix (Player): Smooth cover glow transition\n"
+            "<!-- bv-changelog-end -->\n\n"
+            "**Full Changelog**: https://github.com/aadityashekhar321/BeatVault/compare/v1.7.5...v1.8.0\n"
+            "**Latest CI Build:** `v1.8.0` • Build `#12` (`abc1234`) • Setup SHA-256: `" + ("a" * 64) + "`\n"
+            "<!-- bv-build:version=1.8.0;run=12;commit=abc1234;sha256=" + ("a" * 64) + " -->\n"
+        )
+        highlights = extract_release_highlights(sample_body)
+        self.assertEqual(
+            highlights,
+            [
+                "New (Theme): Add Midnight Neon studio accent theme (Settings > Appearance)",
+                "Fix (Player): Smooth cover glow transition",
+            ],
+        )
+        self.assertIn("Midnight Neon", build_release_summary(highlights))
+
+        empty_boilerplate = (
+            "**Full Changelog**: https://github.com/aadityashekhar321/BeatVault/compare/v1.7.4...v1.7.5\n"
+            "**Latest CI Build:** `v1.7.5` • Build `#9` (`5add62d`) • Setup SHA-256: `" + ("b" * 64) + "`\n"
+        )
+        self.assertEqual(extract_release_highlights(empty_boilerplate), [])
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = [
+            {
+                "tag_name": "v1.8.0",
+                "name": "BeatVault v1.8.0",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.0",
+                "body": sample_body,
+                "assets": [{"name": "BeatVault-Setup.exe", "browser_download_url": "https://example.com/setup.exe", "size": 37000000}],
+            }
+        ]
+        mock_get.return_value = mock_resp
+        res = UpdateChecker(current_version="1.7.5").check_for_updates(manual=True)
+        self.assertEqual(res["release_highlights"], highlights)
+        self.assertIn("(+1 more)", res["release_summary"])
+
+        gen_path = os.path.join(PROJECT_ROOT, ".github", "scripts", "generate_release_notes.py")
+        spec = importlib.util.spec_from_file_location("generate_release_notes", gen_path)
+        gen_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen_mod)
+
+        self.assertEqual(
+            gen_mod.format_commit_highlight("feat(theme): add Midnight Neon accent theme", "windows"),
+            "New (Theme): Add Midnight Neon accent theme",
+        )
+        self.assertIsNone(gen_mod.format_commit_highlight("docs: update README badges", "windows"))
+        md = gen_mod.build_release_markdown(
+            platform="windows",
+            target_tag="v1.8.0",
+            app_ver="1.8.0",
+            run_num="14",
+            short_sha="def9876",
+            asset_sha="c" * 64,
+            existing_body="- Custom spotlight: Holiday Studio Theme included\n**Latest CI Build:** `v1.8.0` • Build `#13` (`abc1234`)",
+            commits_override=[
+                "feat(theme): add Midnight Neon accent theme",
+                "fix(player): reduce CPU spike on spectrum bars",
+                "docs: refresh docs",
+            ],
+            build_commits_override=["feat(theme): add Midnight Neon accent theme"],
+        )
+        self.assertIn("Custom spotlight: Holiday Studio Theme included", md)
+        self.assertIn("### Latest Build Changes (#14)", md)
+        self.assertIn("### What's New in v1.8.0", md)
+        self.assertIn("New (Theme): Add Midnight Neon accent theme", md)
+        self.assertIn("Fix (Player): Reduce CPU spike on spectrum bars", md)
+        self.assertNotIn("refresh docs", md)
+        self.assertIn("<!-- bv-build:version=1.8.0;run=14;commit=def9876", md)
 
 
 @unittest.skipUnless(HAS_UPDATER, "updater module not available")

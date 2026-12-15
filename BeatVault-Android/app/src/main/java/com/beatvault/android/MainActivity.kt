@@ -788,16 +788,54 @@ class MainActivity : AppCompatActivity() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val cleanVer = version.trim().removePrefix("android-").removePrefix("v")
-                val bodyText = if (releaseNotes.isNotBlank()) {
-                    "BeatVault Android v$cleanVer is ready — Tap to download update."
+                val highlightLines = releaseNotes
+                    .replace(Regex("<!--([\\s\\S]*?)-->"), "\n")
+                    .lineSequence()
+                    .map { raw ->
+                        raw.trim()
+                            .removePrefix("- ")
+                            .removePrefix("* ")
+                            .removePrefix("• ")
+                            .replace(Regex("^#{1,6}\\s+"), "")
+                            .replace("**", "")
+                            .replace("`", "")
+                            .trim()
+                    }
+                    .filter { line ->
+                        line.isNotBlank() &&
+                            !line.startsWith("http://", ignoreCase = true) &&
+                            !line.startsWith("https://", ignoreCase = true) &&
+                            !line.startsWith("Full Changelog:", ignoreCase = true) &&
+                            !line.startsWith("Latest CI Build:", ignoreCase = true) &&
+                            !line.startsWith("SHA-256:", ignoreCase = true) &&
+                            !line.startsWith("What's New", ignoreCase = true) &&
+                            !line.startsWith("Latest Build Changes", ignoreCase = true)
+                    }
+                    .distinct()
+                    .take(5)
+                    .toList()
+
+                val shortText = if (highlightLines.isNotEmpty()) {
+                    val first = highlightLines.first()
+                    if (highlightLines.size > 1) {
+                        "What's New: $first (+${highlightLines.size - 1} more)"
+                    } else {
+                        "What's New: $first"
+                    }
                 } else {
                     "New BeatVault Android v$cleanVer APK released. Tap to view & download."
+                }
+                val expandedText = if (highlightLines.isNotEmpty()) {
+                    val bullets = highlightLines.joinToString("\n") { "• $it" }
+                    "What's New in v$cleanVer:\n$bullets\n\nTap to view & download APK."
+                } else {
+                    shortText
                 }
                 val notif = NotificationCompat.Builder(this@MainActivity, BeatVaultApplication.CHANNEL_ID_UPDATES)
                     .setSmallIcon(R.mipmap.ic_launcher)
                     .setContentTitle("BeatVault v$cleanVer Available")
-                    .setContentText(bodyText)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+                    .setContentText(shortText)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(expandedText))
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setAutoCancel(true)
                     .setContentIntent(pendingTap)

@@ -1935,9 +1935,12 @@
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
           <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.5</span>
         </div>
-        <div class="pt-2 border-t border-white/5 flex flex-col gap-1">
-          <span class="text-on-surface-variant font-medium">Release Highlights:</span>
-          <p id="modalReleaseNotes" class="text-on-surface text-[12px] leading-relaxed">Enhanced 24-bit/96kHz FLAC demuxing, synchronized lyrics line jumping, and performance optimizations.</p>
+        <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span id="modalWhatsNewTitle" class="text-on-surface-variant font-semibold uppercase tracking-wider text-[10px]">What's New in This Update</span>
+            <span id="modalReleaseSizeBadge" class="hidden font-mono text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded-full"></span>
+          </div>
+          <div id="modalReleaseNotes" class="text-on-surface text-[12px] leading-relaxed max-h-44 overflow-y-auto pr-1 flex flex-col gap-1.5">Enhanced 24-bit/96kHz FLAC demuxing, synchronized lyrics line jumping, and performance optimizations.</div>
         </div>
       </div>
 
@@ -7445,6 +7448,70 @@
         this.showUpdateModal(info);
       },
 
+      extractHighlights(rel) {
+        if (rel && Array.isArray(rel.release_highlights) && rel.release_highlights.length) {
+          return rel.release_highlights.map((x) => String(x || '').trim()).filter(Boolean);
+        }
+        const raw = String((rel && (rel.release_notes || rel.body)) || '')
+          .replace(/<!--[\s\S]*?-->/g, '\n');
+        const out = [];
+        const seen = new Set();
+        raw.split(/\r?\n/).forEach((ln) => {
+          let s = ln.trim();
+          if (!s || /^[-*_]{3,}$/.test(s)) return;
+          s = s.replace(/^#{1,6}\s+/, '').replace(/^(?:[-*+•]|\d+[.)])\s+/, '');
+          s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').trim();
+          if (!s) return;
+          if (/^(?:full changelog|latest ci build|sha-?256|checksum)\s*:/i.test(s)) return;
+          if (/^https?:\/\//i.test(s)) return;
+          if (/^(?:what'?s new.*|release (?:notes|highlights)|changelog|highlights|latest build changes.*)$/i.test(s.replace(/:$/, ''))) return;
+          const k = s.toLowerCase();
+          if (!seen.has(k)) {
+            seen.add(k);
+            out.push(s);
+          }
+        });
+        return out.slice(0, 8);
+      },
+
+      renderReleaseHighlights(container, highlights) {
+        if (!container) return;
+        container.textContent = '';
+        if (!highlights || !highlights.length) {
+          const emptyP = document.createElement('p');
+          emptyP.className = 'text-on-surface-variant text-[12px] leading-relaxed';
+          emptyP.textContent = 'Includes performance optimizations, stability improvements, and latest platform patches.';
+          container.appendChild(emptyP);
+          return;
+        }
+        const list = document.createElement('ul');
+        list.className = 'flex flex-col gap-1.5 list-none m-0 p-0';
+        highlights.forEach((item) => {
+          const li = document.createElement('li');
+          li.className = 'flex items-start gap-2 text-[12px] leading-relaxed text-on-surface';
+
+          const dot = document.createElement('span');
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0';
+          li.appendChild(dot);
+
+          const body = document.createElement('div');
+          body.className = 'flex-1 min-w-0';
+          const tagMatch = /^([A-Za-z]+(?:\s*\([^)]+\))?):\s*(.+)$/.exec(item);
+          if (tagMatch) {
+            const badge = document.createElement('span');
+            badge.className = 'inline-block mr-1.5 px-1.5 py-0.2 rounded bg-primary/15 text-primary font-semibold text-[10px] align-baseline';
+            badge.textContent = tagMatch[1].trim();
+            body.appendChild(badge);
+            body.appendChild(document.createTextNode(tagMatch[2].trim()));
+          } else {
+            body.textContent = item;
+          }
+          li.appendChild(body);
+          list.appendChild(li);
+        });
+        container.appendChild(list);
+      },
+
       showUpdateModal(info) {
         if (info) {
           this.latestRelease = info;
@@ -7500,10 +7567,28 @@
         if (latestEl && rel.latest_version) {
           latestEl.textContent = `v${rel.latest_version}` + (latBuild > 0 ? ` (Build #${latBuild})` : '');
         }
+        const whatsNewTitleEl = document.getElementById('modalWhatsNewTitle');
+        if (whatsNewTitleEl) {
+          whatsNewTitleEl.textContent = rel.latest_version
+            ? `What's New in v${rel.latest_version}`
+            : "What's New in This Update";
+        }
+        const sizeBadgeEl = document.getElementById('modalReleaseSizeBadge');
+        if (sizeBadgeEl) {
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const primaryAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe')) || assets[0];
+          const bytes = Number((primaryAsset && primaryAsset.size) || 0);
+          if (bytes > 0) {
+            sizeBadgeEl.textContent = `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+            sizeBadgeEl.classList.remove('hidden');
+          } else {
+            sizeBadgeEl.classList.add('hidden');
+          }
+        }
         const notesEl = document.getElementById('modalReleaseNotes');
         if (notesEl) {
-          const notes = (rel.release_notes || rel.body || '').replace(/<!--[\s\S]*?-->/g, '').trim();
-          notesEl.textContent = notes || 'Performance optimizations, stability improvements, and latest platform patches.';
+          const highlights = this.extractHighlights(rel);
+          this.renderReleaseHighlights(notesEl, highlights);
         }
 
         modal.classList.add('active');

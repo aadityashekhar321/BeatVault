@@ -15,6 +15,10 @@ on:
         description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.6)'
         required: false
         default: ''
+      release_notes:
+        description: "Optional custom What's New highlights (one per line starting with -)"
+        required: false
+        default: ''
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -31,6 +35,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -176,6 +182,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TARGET_TAG="${GITHUB_REF_NAME}"
@@ -188,23 +195,18 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
           APK_SHA256="$(sha256sum "$APK_OUT" | awk '{print $1}')"
           update_release_build_marker() {
+            local existing_file="${RUNNER_TEMP}/existing-android-notes.md"
             local notes_file="${RUNNER_TEMP}/release-notes.md"
-            local existing_body
-            existing_body="$(gh release view "$TARGET_TAG" --json body -q .body 2>/dev/null || true)"
-            EXISTING_BODY="$existing_body" APP_VER="$APP_VER" RUN_NUM="$GITHUB_RUN_NUMBER" SHORT_SHA="$SHORT_SHA" APK_SHA="$APK_SHA256" "$CHAQUOPY_BUILD_PYTHON" - <<'EOF' > "$notes_file"
-          import os, re
-          body = os.environ.get("EXISTING_BODY", "") or ""
-          lines = [
-              line for line in body.splitlines()
-              if not re.match(r'^\s*(?:\*\*Latest CI Build:\*\*|Latest CI Build:|<!--\s*bv-build:)', line.strip())
-          ]
-          cleaned = "\n".join(lines).strip()
-          footer = (
-              f"**Latest CI Build:** `v{os.environ['APP_VER']}` • Build `#{os.environ['RUN_NUM']}` (`{os.environ['SHORT_SHA']}`) • SHA-256: `{os.environ['APK_SHA']}`\n"
-              f"<!-- bv-build:version={os.environ['APP_VER']};run={os.environ['RUN_NUM']};commit={os.environ['SHORT_SHA']};sha256={os.environ['APK_SHA']} -->"
-          )
-          print(f"{cleaned}\n\n{footer}".strip() if cleaned else footer)
-          EOF
+            gh release view "$TARGET_TAG" --json body -q .body > "$existing_file" 2>/dev/null || true
+            "$CHAQUOPY_BUILD_PYTHON" .github/scripts/generate_release_notes.py \
+              --platform android \
+              --target-tag "$TARGET_TAG" \
+              --app-ver "$APP_VER" \
+              --run-num "$GITHUB_RUN_NUMBER" \
+              --short-sha "$SHORT_SHA" \
+              --asset-sha "$APK_SHA256" \
+              --existing-body-file "$existing_file" \
+              --output "$notes_file"
             gh release edit "$TARGET_TAG" --notes-file "$notes_file" || true
           }
           for attempt in 1 2 3; do
@@ -217,7 +219,7 @@ jobs:
                 exit 0
               fi
             else
-              if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault Android ${TARGET_TAG}" --latest=false --generate-notes; then
+              if gh release create "$TARGET_TAG" "$APK_OUT" --target "${GITHUB_SHA}" --title "BeatVault Android ${TARGET_TAG}" --latest=false --notes "Release preparing..."; then
                 update_release_build_marker
                 exit 0
               fi

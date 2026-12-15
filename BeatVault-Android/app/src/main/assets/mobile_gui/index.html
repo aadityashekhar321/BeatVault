@@ -1887,6 +1887,7 @@
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
         <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;"></div>
+        <button type="button" id="updatePreviewNotes" class="subtitle hidden" style="margin:6px 0 0;padding:0;border:0;background:transparent;text-align:left;width:100%;font-size:12px;color:var(--text-primary);line-height:1.45;cursor:pointer;"></button>
         <button type="button" id="apkDownloadBtn" class="btn-primary btn-block hidden" style="margin-top:10px;">Download Latest APK</button>
       </div>
 
@@ -2164,7 +2165,11 @@
         </div>
       </div>
 
-      <div id="updNotesBox" class="card" style="padding:10px 12px;margin-bottom:12px;max-height:110px;overflow-y:auto;font-size:12px;color:var(--text-secondary);white-space:pre-line;line-height:1.4;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <div id="updNotesHeading" class="section-kicker" style="margin:0;font-size:10px;color:var(--text-secondary);">What's New in This Update</div>
+        <span id="updSizePill" class="mono hidden" style="font-size:10px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-border);padding:2px 7px;border-radius:999px;"></span>
+      </div>
+      <div id="updNotesBox" class="card" style="padding:11px 12px;margin-bottom:12px;max-height:180px;overflow-y:auto;font-size:12px;color:var(--text-primary);line-height:1.45;">
         Includes stability improvements, bug fixes, and new features.
       </div>
 
@@ -4660,6 +4665,90 @@
           }
         }
 
+        function extractReleaseHighlightsClient(res) {
+          if (res && Array.isArray(res.release_highlights) && res.release_highlights.length) {
+            return res.release_highlights.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+          }
+          var raw = String((res && res.release_notes) || '').replace(/<!--[\s\S]*?-->/g, '\n');
+          var out = [];
+          var seen = {};
+          raw.split(/\r?\n/).forEach(function (ln) {
+            var s = ln.trim();
+            if (!s || /^[-*_]{3,}$/.test(s)) return;
+            s = s.replace(/^#{1,6}\s+/, '').replace(/^(?:[-*+•]|\d+[.)])\s+/, '');
+            s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').trim();
+            if (!s) return;
+            if (/^(?:full changelog|latest ci build|sha-?256|checksum)\s*:/i.test(s)) return;
+            if (/^https?:\/\//i.test(s)) return;
+            if (/^(?:what'?s new.*|release (?:notes|highlights)|changelog|highlights|latest build changes.*)$/i.test(s.replace(/:$/, ''))) return;
+            var k = s.toLowerCase();
+            if (!seen[k]) {
+              seen[k] = true;
+              out.push(s);
+            }
+          });
+          return out.slice(0, 8);
+        }
+
+        function renderUpdateHighlightsBox(box, highlights) {
+          if (!box) return;
+          box.textContent = '';
+          if (!highlights || !highlights.length) {
+            var fallback = document.createElement('div');
+            fallback.style.color = 'var(--text-secondary)';
+            fallback.textContent = 'Includes bug fixes, background playback upgrades, and stability improvements.';
+            box.appendChild(fallback);
+            return;
+          }
+          var list = document.createElement('ul');
+          list.style.listStyle = 'none';
+          list.style.margin = '0';
+          list.style.padding = '0';
+          list.style.display = 'flex';
+          list.style.flexDirection = 'column';
+          list.style.gap = '7px';
+          highlights.forEach(function (item) {
+            var li = document.createElement('li');
+            li.style.display = 'flex';
+            li.style.alignItems = 'flex-start';
+            li.style.gap = '8px';
+
+            var dot = document.createElement('span');
+            dot.style.width = '6px';
+            dot.style.height = '6px';
+            dot.style.borderRadius = '999px';
+            dot.style.background = 'var(--accent)';
+            dot.style.marginTop = '6px';
+            dot.style.flexShrink = '0';
+            li.appendChild(dot);
+
+            var content = document.createElement('div');
+            content.style.flex = '1';
+            content.style.minWidth = '0';
+            var m = /^([A-Za-z]+(?:\s*\([^)]+\))?):\s*(.+)$/.exec(item);
+            if (m) {
+              var badge = document.createElement('span');
+              badge.style.display = 'inline-block';
+              badge.style.marginRight = '6px';
+              badge.style.padding = '1px 6px';
+              badge.style.borderRadius = '5px';
+              badge.style.background = 'var(--accent-soft)';
+              badge.style.border = '1px solid var(--accent-border)';
+              badge.style.color = 'var(--accent)';
+              badge.style.fontSize = '10px';
+              badge.style.fontWeight = '700';
+              badge.textContent = m[1].trim();
+              content.appendChild(badge);
+              content.appendChild(document.createTextNode(m[2].trim()));
+            } else {
+              content.textContent = item;
+            }
+            li.appendChild(content);
+            list.appendChild(li);
+          });
+          box.appendChild(list);
+        }
+
         function renderUpdateDialog(res) {
           if (!res) return;
           var curVer = res.current_version || '1.7.7';
@@ -4681,9 +4770,21 @@
               ? ('A newer APK build inside v' + latVer + ' was published on GitHub Releases. Tap below to download & update over your current build.')
               : 'A newer Android APK is available on GitHub Releases. Tap below to start downloading via your browser.';
           }
+          if (el('updNotesHeading')) {
+            el('updNotesHeading').textContent = "What's New in v" + latVer;
+          }
+          if (el('updSizePill')) {
+            var apkBytes = Number(res.apk_size || 0);
+            if (apkBytes > 0) {
+              el('updSizePill').textContent = (apkBytes / (1024 * 1024)).toFixed(1) + ' MB APK';
+              el('updSizePill').classList.remove('hidden');
+            } else {
+              el('updSizePill').classList.add('hidden');
+            }
+          }
 
-          var rawNotes = String(res.release_notes || '').replace(/<!--[\s\S]*?-->/g, '').replace(/[#*`]/g, '').trim();
-          el('updNotesBox').textContent = rawNotes ? rawNotes.slice(0, 600) : 'Includes bug fixes, background playback upgrades, and stability improvements.';
+          var highlights = extractReleaseHighlightsClient(res);
+          renderUpdateHighlightsBox(el('updNotesBox'), highlights);
           el('updBrowserBtn').classList.toggle('hidden', !res.html_url);
           var dlLabel = isSameVer
             ? ('Update BeatVault v' + latVer + (latBuild > 0 ? ' (#' + latBuild + ')' : '') + ' APK')
@@ -4704,7 +4805,14 @@
         async function checkForUpdatesUnified(isManual) {
           if (isManual) el('updateStatusLine').textContent = 'Checking GitHub releases...';
           var dlBtn = el('apkDownloadBtn');
-          if (isManual) dlBtn.classList.add('hidden');
+          var previewBox = el('updatePreviewNotes');
+          if (isManual) {
+            dlBtn.classList.add('hidden');
+            if (previewBox) {
+              previewBox.textContent = '';
+              previewBox.classList.add('hidden');
+            }
+          }
           try {
             var res = await apiPost('/api/check_for_updates', { manual: Boolean(isManual) });
             var apkUrl = (res && (res.apk_download_url || res.download_url || res.html_url)) || '';
@@ -4717,6 +4825,18 @@
               el('updateStatusLine').textContent = isSameVer
                 ? ('New update available in v' + res.latest_version + (latBuild > 0 ? ' (Build #' + latBuild + ')' : ''))
                 : ('New release available: v' + res.latest_version);
+              var highlights = extractReleaseHighlightsClient(res);
+              if (previewBox) {
+                if (highlights.length) {
+                  var firstPreview = highlights[0];
+                  var extraCount = highlights.length - 1;
+                  previewBox.textContent = "What's New: " + firstPreview + (extraCount > 0 ? (' (+' + extraCount + ' more — tap for full list)') : ' (tap to view)');
+                  previewBox.classList.remove('hidden');
+                } else {
+                  previewBox.textContent = '';
+                  previewBox.classList.add('hidden');
+                }
+              }
               dlBtn.textContent = isSameVer
                 ? ('Update v' + res.latest_version + (latBuild > 0 ? ' (#' + latBuild + ')' : '') + ' APK')
                 : ('Download v' + res.latest_version + ' APK');
@@ -4730,7 +4850,8 @@
                 App.notifiedUpdateVer = updKey;
                 if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.notifyAppUpdateAvailable === 'function') {
                   var notifyLabel = isSameVer && latBuild > 0 ? (res.latest_version + ' Build #' + latBuild) : res.latest_version;
-                  window.BeatVaultAndroid.notifyAppUpdateAvailable(notifyLabel, res.release_notes || '');
+                  var notifyNotes = highlights.length ? highlights.join('\n') : (res.release_summary || res.release_notes || '');
+                  window.BeatVaultAndroid.notifyAppUpdateAvailable(notifyLabel, notifyNotes);
                 }
               }
               if (isManual || sessionStorage.getItem('bv_update_dismissed') !== updKey) {
@@ -4764,6 +4885,11 @@
         el('headerUpdateBtn').addEventListener('click', function () {
           openUpdateModal();
         });
+        if (el('updatePreviewNotes')) {
+          el('updatePreviewNotes').addEventListener('click', function () {
+            openUpdateModal();
+          });
+        }
         el('apkDownloadBtn').addEventListener('click', function () {
           startBrowserApkUpdate();
         });

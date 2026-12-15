@@ -10,6 +10,10 @@ on:
         description: 'Release Tag (e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+      release_notes:
+        description: "Optional custom What's New highlights (one per line starting with -)"
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -22,6 +26,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -118,30 +124,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.release_tag }}
+          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
-          $env:SETUP_SHA256 = (Get-FileHash "dist\BeatVault-Setup.exe" -Algorithm SHA256).Hash.ToLower()
-          $markerScript = @'
-          import os, re, subprocess
-          tag = (os.environ.get("TARGET_TAG") or "").strip()
-          if not tag:
-              raise SystemExit(0)
-          app_ver = tag.lstrip("vV")
-          run_num = os.environ.get("GITHUB_RUN_NUMBER", "0")
-          short_sha = (os.environ.get("GITHUB_SHA", "") or "")[:7]
-          setup_sha = os.environ.get("SETUP_SHA256", "")
-          raw = subprocess.check_output(["gh", "release", "view", tag, "--json", "body", "-q", ".body"], text=True)
-          lines = [
-              line for line in raw.splitlines()
-              if not re.match(r"^\s*(?:\*\*Latest CI Build:\*\*|Latest CI Build:|<!--\s*bv-build:)", line.strip())
-          ]
-          cleaned = "\n".join(lines).strip()
-          footer = (
-              f"**Latest CI Build:** `v{app_ver}` • Build `#{run_num}` (`{short_sha}`) • Setup SHA-256: `{setup_sha}`\n"
-              f"<!-- bv-build:version={app_ver};run={run_num};commit={short_sha};sha256={setup_sha} -->"
-          )
-          notes_path = os.path.join(os.environ.get("RUNNER_TEMP", "."), "win-release-notes.md")
-          with open(notes_path, "w", encoding="utf-8") as fh:
-              fh.write((f"{cleaned}\n\n{footer}".strip() if cleaned else footer) + "\n")
-          subprocess.run(["gh", "release", "edit", tag, "--notes-file", notes_path], check=False)
-          '@
-          $markerScript | python -
+          $tag = ($env:TARGET_TAG).Trim()
+          if (-not $tag) { exit 0 }
+          $appVer = $tag.TrimStart('v', 'V')
+          $shortSha = ($env:GITHUB_SHA).Substring(0, [Math]::Min(7, $env:GITHUB_SHA.Length))
+          $setupSha = (Get-FileHash "dist\BeatVault-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+          $existingPath = Join-Path $env:RUNNER_TEMP "win-existing-notes.md"
+          $notesPath = Join-Path $env:RUNNER_TEMP "win-release-notes.md"
+          $existingRaw = gh release view $tag --json body -q .body 2>$null
+          if ($null -eq $existingRaw) { $existingRaw = "" }
+          [System.IO.File]::WriteAllText($existingPath, ($existingRaw -join "`n"), [System.Text.UTF8Encoding]::new($false))
+          python .github/scripts/generate_release_notes.py `
+            --platform windows `
+            --target-tag $tag `
+            --app-ver $appVer `
+            --run-num $env:GITHUB_RUN_NUMBER `
+            --short-sha $shortSha `
+            --asset-sha $setupSha `
+            --existing-body-file $existingPath `
+            --output $notesPath
+          gh release edit $tag --notes-file $notesPath

@@ -83,6 +83,82 @@ def parse_build_marker(body: Optional[str]) -> Dict[str, Any]:
     return info
 
 
+_BOILERPLATE_LINE_RE = re.compile(
+    r"^(?:\*\*)?(?:full changelog|latest ci build|sha-?256|checksum)(?:\*\*)?\s*:",
+    re.IGNORECASE,
+)
+_GENERIC_HEADING_RE = re.compile(
+    r"^(?:what'?s new(?:\s+in\s+.*)?|release\s*(?:notes|highlights)|changelog|"
+    r"highlights|features|bug\s*fixes|fixes|improvements|latest\s*build\s*changes(?:\s*\([^)]*\))?|"
+    r"new\s*features|security|updates|changes(?:\s+since\s+.*)?)$",
+    re.IGNORECASE,
+)
+
+
+def _strip_markdown_inline(text: str) -> str:
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    cleaned = cleaned.replace("`", "")
+    cleaned = re.sub(r"\*\*([^*]+)\*\*|__([^_]+)__", r"\1\2", cleaned)
+    cleaned = re.sub(r"(?<!\w)[*_]([^*_]+)[*_](?!\w)", r"\1", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def extract_release_highlights(body: Optional[str], max_items: int = 8) -> List[str]:
+    """
+    Extracts clean, user-facing 'What's New' bullet highlights from GitHub Release markdown,
+    stripping CI build markers, raw SHA-256 footers, and compare URLs.
+    """
+    if not body or not isinstance(body, str):
+        return []
+
+    no_comments = re.sub(r"<!--[\s\S]*?-->", "\n", body)
+    highlights: List[str] = []
+    seen = set()
+
+    for raw_line in no_comments.splitlines():
+        line = raw_line.strip()
+        if not line or re.match(r"^[-*_]{3,}$", line):
+            continue
+
+        heading_match = re.match(r"^#{1,6}\s+(.*)$", line)
+        if heading_match:
+            heading_txt = _strip_markdown_inline(heading_match.group(1)).rstrip(":")
+            if not heading_txt or _GENERIC_HEADING_RE.match(heading_txt) or _BOILERPLATE_LINE_RE.match(heading_txt):
+                continue
+            cleaned_line = heading_txt
+        else:
+            list_match = re.match(r"^(?:[-*+•]|\d+[.)])\s+(.*)$", line)
+            cleaned_line = _strip_markdown_inline(list_match.group(1) if list_match else line)
+
+        if not cleaned_line or _BOILERPLATE_LINE_RE.match(cleaned_line):
+            continue
+        if cleaned_line.startswith("http://") or cleaned_line.startswith("https://"):
+            continue
+        if _GENERIC_HEADING_RE.match(cleaned_line.rstrip(":")):
+            continue
+
+        key = cleaned_line.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        highlights.append(cleaned_line)
+        if len(highlights) >= max_items:
+            break
+
+    return highlights
+
+
+def build_release_summary(highlights: List[str], release_name: str = "") -> str:
+    """Returns a concise 1-line preview of what's new for badges/notifications."""
+    if not highlights:
+        return _strip_markdown_inline(str(release_name or ""))
+    first = highlights[0]
+    if len(first) > 110:
+        first = first[:107].rstrip() + "..."
+    extra = len(highlights) - 1
+    return f"{first} (+{extra} more)" if extra > 0 else first
+
+
 def parse_version(v_str: str) -> Tuple[int, ...]:
     """
     Parses a semver string (e.g. 'v1.2.3', '1.0.0', 'v2.1.0-beta') into a tuple of integers.
@@ -175,6 +251,8 @@ class UpdateChecker:
             "release_tag": f"v{self.current_version}",
             "release_name": "",
             "release_notes": "",
+            "release_highlights": [],
+            "release_summary": "",
             "html_url": GITHUB_RELEASES_URL,
             "download_url": "",
             "published_at": "",
@@ -308,6 +386,9 @@ class UpdateChecker:
                 else:
                     status_msg = f"You're running the latest version of BeatVault (v{self.current_version})."
 
+                highlights = extract_release_highlights(body)
+                release_summary = build_release_summary(highlights, release_name=release_name)
+
                 result.update({
                     "success": True,
                     "update_available": has_update,
@@ -320,6 +401,8 @@ class UpdateChecker:
                     "release_tag": tag_name,
                     "release_name": release_name,
                     "release_notes": body,
+                    "release_highlights": highlights,
+                    "release_summary": release_summary,
                     "html_url": html_url,
                     "download_url": installer_download_url,
                     "apk_download_url": apk_download_url,
