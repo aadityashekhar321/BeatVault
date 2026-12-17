@@ -592,9 +592,25 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("retryCompletedTask", self.gui_html)
         self.assertIn("queueBandwidthLinePath", self.gui_html)
         self.assertNotIn("App.state.activeTasks.shift()", self.gui_html)
-        # Ingest, Search, Updater & Player safety
+        # Ingest, Search, Sidebar, Updater & Player safety
         self.assertIn("search_single_song", self.gui_html)
         self.assertIn('id="btnClearMediaUrl"', self.gui_html)
+        self.assertIn('id="sidebarBrandRow"', self.gui_html)
+        self.assertIn('id="navBadgeDownloadsDot"', self.gui_html)
+        self.assertIn('id="ingestModeBadgeText"', self.gui_html)
+        self.assertIn('id="btnClearRecentIngests"', self.gui_html)
+        self.assertIn("syncInputMode()", self.gui_html)
+        self.assertIn("aria-expanded", self.gui_html)
+        self.assertIn("isComposing", self.gui_html)
+        for removed_ingest in (
+            "Private &amp; Geo-Restricted Pipeline",
+            "Auto-Tagger Engine",
+            "ISRC Handshake",
+            "Resolve Stream",
+            "Spotify Lossless &amp; Ogg/FLAC",
+            "Apple Music ALAC Hi-Res Masters",
+        ):
+            self.assertNotIn(removed_ingest, self.gui_html, f"Redundant ingest fluff {removed_ingest} must be removed")
         self.assertIn("this.latestRelease = res;", self.gui_html)
         self.assertIn("playHistory", self.gui_html)
         lap_match = re.search(r"async loadAndPlay\(track\) \{([\s\S]*?)\n\s{6}\},", self.gui_html)

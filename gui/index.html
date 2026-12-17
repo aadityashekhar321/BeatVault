@@ -293,6 +293,34 @@
     .header-collapsed {
       left: 4.5rem;
     }
+    .sidebar-collapsed .sidebar-section-pad {
+      padding-left: 0.625rem;
+      padding-right: 0.625rem;
+    }
+    .sidebar-collapsed #sidebarBrandRow {
+      flex-direction: column;
+      align-items: center;
+      gap: 0.625rem;
+    }
+    .sidebar-collapsed #sidebarNav {
+      align-items: center;
+    }
+    .sidebar-collapsed #sidebarNav .nav-item {
+      width: 2.75rem;
+      height: 2.75rem;
+      padding-left: 0;
+      padding-right: 0;
+      justify-content: center;
+    }
+    .sidebar-collapsed #sidebarNav .nav-item-inner {
+      justify-content: center;
+    }
+    #appSidebar :is(a, button):focus-visible,
+    #appHeader button:focus-visible,
+    #view-ingest button:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
 
     /* Animated Equalizer Bars */
     @keyframes eq-pulse {
@@ -324,134 +352,145 @@
   <!-- ============================================================ -->
   <!-- COLLAPSIBLE WORKSTATION SIDEBAR (Dynamic Rail)               -->
   <!-- ============================================================ -->
-  <aside id="appSidebar" class="sidebar-expanded fixed left-0 top-0 bottom-20 bg-surface-container-low z-40 flex flex-col justify-between pt-5 pb-5 border-r border-white/5 transition-all duration-300 ease-in-out shadow-2xl select-none overflow-hidden">
-    <!-- Top Brand & Toggle -->
-    <div class="flex flex-col gap-6 px-4">
+  <aside id="appSidebar" class="sidebar-expanded fixed left-0 top-0 bottom-20 bg-surface-container-low z-40 flex flex-col justify-between pt-5 pb-4 border-r border-white/5 transition-all duration-300 ease-in-out shadow-2xl select-none overflow-hidden">
+    <!-- Top Brand, Toggle & Navigation -->
+    <div class="sidebar-section-pad flex flex-col gap-5 px-4">
       <!-- App Brand Row -->
-      <div class="flex items-center justify-between min-w-0">
-        <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="App.nav.goTo('ingest')">
+      <div id="sidebarBrandRow" class="flex items-center justify-between gap-2 min-w-0">
+        <button type="button" onclick="App.nav.goTo('ingest')" class="flex items-center gap-3 min-w-0 rounded-xl text-left cursor-pointer shrink-0" title="Go to Audio Ingest" aria-label="BeatVault Home">
           <div class="w-10 h-10 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
             <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]"/>
           </div>
           <div class="sidebar-text flex flex-col min-w-0 transition-opacity duration-200">
             <span class="font-bold text-base tracking-tight text-on-surface truncate">BeatVault</span>
-            <span class="text-[11px] font-medium tracking-wider uppercase text-primary">Studio Archival</span>
+            <span class="text-[10px] font-semibold tracking-wider uppercase text-primary">Studio Archival</span>
           </div>
-        </div>
+        </button>
         <!-- Sidebar Collapse / Expand Toggle Button -->
-        <button id="sidebarToggleBtn" type="button" class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors shrink-0" title="Toggle Sidebar">
-          <span class="material-symbols-outlined text-[20px]" id="sidebarToggleIcon">menu_open</span>
+        <button id="sidebarToggleBtn" type="button" class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface-variant hover:text-primary border border-white/5 flex items-center justify-center transition-colors shrink-0" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
+          <span class="material-symbols-outlined text-[19px]" id="sidebarToggleIcon">menu_open</span>
         </button>
       </div>
 
+      <div class="h-px bg-white/5 mx-1"></div>
+
       <!-- Navigation Links -->
-      <nav class="flex flex-col gap-1.5" id="sidebarNav">
-        <!-- Ingest -->
-        <a href="#ingest" data-nav="ingest" class="nav-item flex items-center gap-3.5 px-3.5 py-3 rounded-xl font-semibold text-sm transition-all bg-primary-container text-on-primary-container shadow-md" title="Audio Ingest Gateway">
-          <span class="material-symbols-outlined text-[22px] shrink-0" style="font-variation-settings: 'FILL' 1;">input</span>
-          <span class="sidebar-text truncate">Ingest</span>
-        </a>
+      <div class="flex flex-col gap-1.5">
+        <span class="sidebar-text px-3 text-[10px] font-bold tracking-widest uppercase text-on-surface-variant/60">Workspace</span>
+        <nav class="flex flex-col gap-1.5" id="sidebarNav" aria-label="Workspace navigation">
+          <!-- Ingest -->
+          <a href="#ingest" data-nav="ingest" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-bold text-sm transition-all bg-primary-container text-on-primary-container shadow-md" title="Ingest Audio &amp; Links" aria-current="page">
+            <span class="material-symbols-outlined text-[21px] shrink-0" style="font-variation-settings: 'FILL' 1;">input</span>
+            <span class="sidebar-text truncate">Ingest</span>
+          </a>
 
-        <!-- Inspector -->
-        <a href="#inspector" data-nav="inspector" class="nav-item flex items-center gap-3.5 px-3.5 py-3 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Track & Playlist Inspector">
-          <span class="material-symbols-outlined text-[22px] shrink-0">manage_search</span>
-          <span class="sidebar-text truncate">Inspector</span>
-        </a>
+          <!-- Inspector -->
+          <a href="#inspector" data-nav="inspector" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Track &amp; Playlist Inspector">
+            <span class="material-symbols-outlined text-[21px] shrink-0">manage_search</span>
+            <span class="sidebar-text truncate">Inspector</span>
+          </a>
 
-        <!-- Queue / Downloads -->
-        <a href="#queue" data-nav="queue" class="nav-item flex items-center justify-between px-3.5 py-3 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Download Task Manager">
-          <div class="flex items-center gap-3.5 min-w-0">
-            <span class="material-symbols-outlined text-[22px] shrink-0">download</span>
-            <span class="sidebar-text truncate">Downloads</span>
-          </div>
-          <span id="navBadgeDownloads" class="sidebar-text px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold tabular-nums">0</span>
-        </a>
+          <!-- Queue / Downloads -->
+          <a href="#queue" data-nav="queue" class="nav-item h-11 flex items-center justify-between px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Downloads Queue">
+            <div class="nav-item-inner flex items-center gap-3.5 min-w-0">
+              <span class="relative inline-flex shrink-0">
+                <span class="material-symbols-outlined text-[21px]">download</span>
+                <span id="navBadgeDownloadsDot" class="hidden absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-secondary ring-2 ring-surface-container-low"></span>
+              </span>
+              <span class="sidebar-text truncate">Downloads</span>
+            </div>
+            <span id="navBadgeDownloads" class="sidebar-text px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold leading-none tabular-nums">0</span>
+          </a>
 
-        <!-- Library -->
-        <a href="#library" data-nav="library" class="nav-item flex items-center gap-3.5 px-3.5 py-3 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Offline Music Library">
-          <span class="material-symbols-outlined text-[22px] shrink-0">library_music</span>
-          <span class="sidebar-text truncate">Library</span>
-        </a>
+          <!-- Library -->
+          <a href="#library" data-nav="library" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Offline Music Library">
+            <span class="material-symbols-outlined text-[21px] shrink-0">library_music</span>
+            <span class="sidebar-text truncate">Library</span>
+          </a>
 
-        <!-- Settings -->
-        <a href="#settings" data-nav="settings" class="nav-item flex items-center gap-3.5 px-3.5 py-3 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="App Settings & Storage">
-          <span class="material-symbols-outlined text-[22px] shrink-0">settings</span>
-          <span class="sidebar-text truncate">Settings</span>
-        </a>
-      </nav>
+          <!-- Settings -->
+          <a href="#settings" data-nav="settings" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="App Settings">
+            <span class="material-symbols-outlined text-[21px] shrink-0">settings</span>
+            <span class="sidebar-text truncate">Settings</span>
+          </a>
+        </nav>
+      </div>
     </div>
 
-    <!-- Bottom Status / Engine Telemetry Rail -->
-    <div class="px-4 flex flex-col gap-3">
-      <!-- Mini System Status Card -->
-      <div class="sidebar-text p-3 rounded-xl bg-surface-container border border-white/5 flex flex-col gap-1.5 text-xs text-on-surface-variant">
-        <div class="flex items-center justify-between">
-          <span class="font-medium text-on-surface">Audio Core</span>
-          <span class="text-secondary font-mono text-[10px]">FFMPEG 6.1</span>
+    <!-- Bottom Status / Engine Quick Settings Link -->
+    <div class="sidebar-section-pad px-4 flex flex-col">
+      <!-- Expanded Engine Card (interactive quick link to Settings) -->
+      <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-on-surface">Audio Engine</span>
+          <span class="text-secondary font-mono text-[10px] font-bold">v1.7.5</span>
         </div>
-        <div class="flex items-center gap-1.5 text-primary">
-          <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-          <span id="sidebarEngineQualityText">192kbps MP3 Engine</span>
+        <div class="flex items-center justify-between gap-1.5 text-primary">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse shrink-0"></span>
+            <span id="sidebarEngineQualityText" class="truncate">192kbps MP3 Engine</span>
+          </div>
+          <span class="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0">tune</span>
         </div>
-      </div>
-      
-      <!-- Collapsed Compact Indicator -->
-      <div class="sidebar-collapsed-icon hidden flex items-center justify-center py-2">
+      </button>
+
+      <!-- Collapsed Compact Engine Button -->
+      <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-collapsed-icon hidden w-11 h-11 mx-auto rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex items-center justify-center transition-colors cursor-pointer" title="Audio Engine Ready — Open Settings" aria-label="Audio Engine Settings">
         <span class="w-2.5 h-2.5 rounded-full bg-primary shadow-glow-primary"></span>
-      </div>
+      </button>
     </div>
   </aside>
 
   <!-- ============================================================ -->
   <!-- TOP STATUS HEADER (Adaptive width)                          -->
   <!-- ============================================================ -->
-  <header id="appHeader" class="header-expanded fixed top-0 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-white/5 z-30 px-6 flex items-center justify-between transition-all duration-300 ease-in-out shadow-sm">
-    <!-- Left: Global Search & Mobile Toggle -->
-    <div class="flex items-center gap-4">
-      <div class="flex items-center gap-2.5 bg-surface-container-lowest px-3.5 py-2 rounded-xl w-72 md:w-80 border border-white/5 focus-within:border-primary/50 transition-colors">
-        <span class="material-symbols-outlined text-on-surface-variant text-[18px]">search</span>
-        <input id="globalSearchInput" type="text" class="bg-transparent w-full text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none" placeholder="Search tracks, albums, URLs (Ctrl+K)..."/>
-        <button id="globalSearchClear" type="button" class="hidden text-on-surface-variant hover:text-on-surface text-xs">✕</button>
+  <header id="appHeader" class="header-expanded fixed top-0 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-white/5 z-30 px-5 lg:px-6 flex items-center justify-between gap-3 transition-all duration-300 ease-in-out shadow-sm">
+    <!-- Left: Global Search -->
+    <div class="flex items-center gap-3 min-w-0 flex-1 max-w-sm">
+      <div class="flex items-center gap-2.5 bg-surface-container-lowest px-3.5 py-2 rounded-xl w-full border border-white/5 focus-within:border-primary/50 transition-colors">
+        <span class="material-symbols-outlined text-on-surface-variant text-[18px] shrink-0">search</span>
+        <input id="globalSearchInput" type="text" class="bg-transparent w-full text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none min-w-0" placeholder="Filter library or paste URL (Ctrl+K)..."/>
+        <button id="globalSearchClear" type="button" class="hidden text-on-surface-variant hover:text-on-surface text-xs shrink-0" aria-label="Clear search">✕</button>
       </div>
     </div>
 
     <!-- Right: Telemetry Badges & Quick Action Pills -->
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-2 lg:gap-2.5 shrink-0">
       <!-- Active Downloads Pill -->
-      <div id="headerActivePill" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs font-semibold cursor-pointer" onclick="App.nav.goTo('queue')" title="View Active Downloads">
-        <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+      <button id="headerActivePill" type="button" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors" onclick="App.nav.goTo('queue')" title="View Active Downloads">
+        <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0"></span>
         <span id="headerActiveCountText" class="tabular-nums text-on-surface">0 Active</span>
-      </div>
+      </button>
 
       <!-- Output Format Readiness Badge -->
-      <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-secondary font-medium">
-        <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">high_quality</span>
+      <button type="button" onclick="App.nav.goTo('settings')" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-xs text-secondary font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer" title="Output format settings">
+        <span class="material-symbols-outlined text-[16px] shrink-0" style="font-variation-settings: 'FILL' 1;">high_quality</span>
         <span id="headerQualityBadgeText">192kbps MP3 Ready</span>
-      </div>
+      </button>
 
-      <!-- SAF Storage Target Badge -->
-      <div class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-on-surface-variant">
-        <span class="material-symbols-outlined text-primary text-[16px]">folder</span>
+      <!-- Download Target Badge (wide screens only; always reachable via folder button) -->
+      <div class="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-on-surface-variant whitespace-nowrap shrink-0">
+        <span class="material-symbols-outlined text-primary text-[16px] shrink-0">folder</span>
         <span id="headerFolderLabel" class="truncate max-w-[140px]">Music/BeatVault</span>
       </div>
 
       <!-- Open Folder Button -->
-      <button id="btnHeaderFolder" type="button" class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-highest text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors" title="Open Download Folder">
+      <button id="btnHeaderFolder" type="button" class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-highest text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors shrink-0" title="Open Download Folder" aria-label="Open Download Folder">
         <span class="material-symbols-outlined text-[18px]">drive_folder_upload</span>
       </button>
 
       <!-- Now Playing Artwork Showcase Quick Launch Button -->
-      <button id="btnHeaderArtwork" type="button" onclick="App.lyrics.open('cover')" class="w-8 h-8 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all" title="Open Artwork Showcase (A)" aria-label="Open Artwork Showcase">
+      <button id="btnHeaderArtwork" type="button" onclick="App.lyrics.open('cover')" class="w-8 h-8 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all shrink-0" title="Open Artwork Showcase (A)" aria-label="Open Artwork Showcase">
         <span class="material-symbols-outlined text-[18px]">album</span>
       </button>
 
       <!-- Now Playing / Lyrics Quick Launch Button -->
-      <button id="btnHeaderLyrics" type="button" class="w-8 h-8 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all" title="Toggle Karaoke Lyrics Stream (L)" aria-label="Toggle Karaoke Lyrics">
+      <button id="btnHeaderLyrics" type="button" class="w-8 h-8 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all shrink-0" title="Toggle Karaoke Lyrics Stream (L)" aria-label="Toggle Karaoke Lyrics">
         <span class="material-symbols-outlined text-[18px]">lyrics</span>
       </button>
 
       <!-- Update Indicator Pill (Dynamically visible when update exists) -->
-      <div id="headerUpdateBadge" class="hidden flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container text-xs font-bold shadow-glow-primary cursor-pointer animate-bounce" onclick="App.updates.openModal()">
+      <div id="headerUpdateBadge" class="hidden flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container text-xs font-bold shadow-glow-primary cursor-pointer animate-bounce whitespace-nowrap shrink-0" onclick="App.updates.openModal()">
         <span class="material-symbols-outlined text-[15px]">upgrade</span>
         <span id="headerUpdateText">Update Ready</span>
       </div>
@@ -468,156 +507,112 @@
       <!-- VIEW 1: INGESTION & AUDIO GATEWAY                        -->
       <!-- ======================================================== -->
       <section id="view-ingest" class="view-panel flex flex-col gap-6">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
           <!-- Left Column: Audio Gateway Form -->
-          <div class="lg:col-span-7 xl:col-span-8 flex flex-col gap-6 min-w-0">
+          <div class="lg:col-span-7 xl:col-span-8 flex flex-col min-w-0">
             <!-- Ingest Hero Card -->
-            <div class="relative overflow-hidden rounded-2xl bg-surface-container p-7 lg:p-8 shadow-elevation-2 border border-white/5">
+            <div class="relative overflow-hidden rounded-2xl bg-surface-container p-6 lg:p-8 shadow-elevation-2 border border-white/5">
               <div class="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-primary/10 blur-3xl pointer-events-none"></div>
               <div class="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-secondary/10 blur-3xl pointer-events-none"></div>
 
               <div class="relative flex flex-col gap-6">
                 <!-- Header Row -->
-                <div class="flex flex-wrap items-center justify-between gap-4">
-                  <div class="flex flex-col gap-1 min-w-0">
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="flex items-center gap-2">
-                      <span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-                      <span class="text-[11px] font-bold tracking-widest uppercase text-primary">Audio Gateway // Direct Studio Pipeline</span>
+                      <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0"></span>
+                      <span class="text-[11px] font-bold tracking-widest uppercase text-primary">Studio Audio Gateway</span>
                     </div>
-                    <h1 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">Ingest Music &amp; Audio</h1>
+                    <button type="button" onclick="App.nav.goTo('settings')" class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 hover:border-primary/40 text-xs text-secondary font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer" title="Change audio format or bitrate in Settings">
+                      <span class="material-symbols-outlined text-[15px] shrink-0" style="font-variation-settings: 'FILL' 1;">high_quality</span>
+                      <span id="ingestQualityBadgeText">192kbps MP3 Ready</span>
+                    </button>
                   </div>
-                  <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-high border border-white/5 text-xs text-secondary font-medium">
-                    <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">high_quality</span>
-                    <span id="ingestQualityBadgeText">192kbps MP3 Ready</span>
-                  </div>
+                  <h1 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">Ingest Music &amp; Audio</h1>
+                  <p class="text-xs text-on-surface-variant leading-relaxed">Paste any Spotify, YouTube, Apple Music, or SoundCloud link — or type a song name to search directly.</p>
                 </div>
 
                 <!-- Source Engine Selector Grid -->
-                <div class="flex flex-col gap-3">
-                  <div class="flex items-center justify-between text-xs">
-                    <span class="font-semibold text-on-surface-variant">Source Ingestion Engine</span>
-                    <span class="text-primary font-medium" id="engineStatusText">Spotify Lossless &amp; Ogg/FLAC</span>
+                <div class="flex flex-col gap-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-on-surface-variant">Supported Platforms</span>
+                    <span class="text-primary font-medium truncate" id="engineStatusText">Spotify playlists, albums &amp; tracks</span>
                   </div>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="sourceEngineGrid">
-                    <button type="button" class="engine-btn flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-primary-container text-on-primary-container font-semibold text-xs shadow-md transition-all" data-engine="Spotify" data-desc="Spotify Lossless &amp; Ogg/FLAC">
-                      <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">graphic_eq</span>
+                  <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5" id="sourceEngineGrid" role="group" aria-label="Supported source platforms">
+                    <button type="button" class="engine-btn flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-primary-container text-on-primary-container font-semibold text-xs shadow-md transition-all whitespace-nowrap cursor-pointer" data-engine="Spotify" data-desc="Spotify playlists, albums &amp; tracks" aria-pressed="true">
+                      <span class="material-symbols-outlined text-[19px] shrink-0" style="font-variation-settings: 'FILL' 1;">graphic_eq</span>
                       <span>Spotify</span>
                     </button>
-                    <button type="button" class="engine-btn flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all" data-engine="YouTube" data-desc="YouTube Music Opus 256kbps &amp; Videos">
-                      <span class="material-symbols-outlined text-[20px]">smart_display</span>
+                    <button type="button" class="engine-btn flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all whitespace-nowrap cursor-pointer" data-engine="YouTube" data-desc="YouTube music, videos &amp; playlists" aria-pressed="false">
+                      <span class="material-symbols-outlined text-[19px] shrink-0">smart_display</span>
                       <span>YouTube</span>
                     </button>
-                    <button type="button" class="engine-btn flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all" data-engine="Apple" data-desc="Apple Music ALAC Hi-Res Masters">
-                      <span class="material-symbols-outlined text-[20px]">music_note</span>
+                    <button type="button" class="engine-btn flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all whitespace-nowrap cursor-pointer" data-engine="Apple" data-desc="Apple Music playlists &amp; albums" aria-pressed="false">
+                      <span class="material-symbols-outlined text-[19px] shrink-0">music_note</span>
                       <span>Apple</span>
                     </button>
-                    <button type="button" class="engine-btn flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all" data-engine="SoundCloud" data-desc="SoundCloud Go+ &amp; HQ WAV">
-                      <span class="material-symbols-outlined text-[20px]">cloud_queue</span>
+                    <button type="button" class="engine-btn flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-bright hover:text-on-surface font-semibold text-xs transition-all whitespace-nowrap cursor-pointer" data-engine="SoundCloud" data-desc="SoundCloud sets &amp; tracks" aria-pressed="false">
+                      <span class="material-symbols-outlined text-[19px] shrink-0">cloud_queue</span>
                       <span>SoundCloud</span>
                     </button>
                   </div>
                 </div>
 
-                <!-- Target Media URL Input Box -->
+                <!-- Target Media URL or Search Input Box -->
                 <div class="flex flex-col gap-2.5">
-                  <div class="flex items-center justify-between text-xs">
-                    <label for="mediaUrlInput" class="font-semibold text-on-surface-variant">Target Media URL or Search Query</label>
-                    <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-medium border border-white/5">
-                      <span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">verified</span>
-                      <span>ISRC Handshake</span>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <label for="mediaUrlInput" class="font-semibold text-on-surface-variant">Playlist URL or Song Search Query</label>
+                    <div id="ingestModeBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-medium border border-white/5 whitespace-nowrap">
+                      <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                      <span id="ingestModeBadgeText">Auto-Detect URL or Search</span>
                     </div>
                   </div>
-                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 p-2 rounded-xl bg-surface-container-lowest border border-white/5 shadow-inner focus-within:border-primary/50 transition-colors">
-                    <div class="flex items-center gap-3 flex-1 px-3 py-1.5 min-w-0">
-                      <span class="material-symbols-outlined text-on-surface-variant text-[20px] shrink-0">link</span>
-                      <input id="mediaUrlInput" type="text" class="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none min-w-0" placeholder="Paste track, album, or playlist URL (Spotify, YouTube, Apple, SoundCloud)..."/>
+                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-xl bg-surface-container-lowest border border-white/10 shadow-inner focus-within:border-primary/70 focus-within:ring-2 focus-within:ring-primary/25 transition-all">
+                    <div class="flex items-center gap-2.5 flex-1 px-2.5 py-1.5 min-w-0">
+                      <span id="ingestInputIcon" class="material-symbols-outlined text-on-surface-variant text-[20px] shrink-0">link</span>
+                      <input id="mediaUrlInput" type="text" class="w-full bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none min-w-0" placeholder="Paste track, album, playlist URL or enter song name..."/>
                       <button id="btnClearMediaUrl" type="button" class="hidden text-on-surface-variant hover:text-on-surface p-1 rounded-lg transition-colors shrink-0" title="Clear input" aria-label="Clear URL input">
                         <span class="material-symbols-outlined text-[16px]">close</span>
                       </button>
                     </div>
-                    <button id="btnPasteClip" type="button" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 border border-white/5">
+                    <button id="btnPasteClip" type="button" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 border border-white/5 whitespace-nowrap cursor-pointer">
                       <span class="material-symbols-outlined text-[17px]">content_paste</span>
                       <span>Paste Clip</span>
                     </button>
                   </div>
-                </div>
-
-                <!-- Region Bypass & Local SAF Info Row -->
-                <div class="flex items-start gap-3.5 p-4 rounded-xl bg-surface-container-low border border-white/5">
-                  <div class="w-9 h-9 rounded-lg bg-surface-container-high flex items-center justify-center shrink-0 text-secondary">
-                    <span class="material-symbols-outlined text-[20px]">vpn_lock</span>
-                  </div>
-                  <div class="flex flex-col gap-0.5 min-w-0">
-                    <span class="text-xs font-bold text-on-surface">Private &amp; Geo-Restricted Pipeline</span>
-                    <p class="text-[12px] text-on-surface-variant leading-relaxed">Local Direct Handshake. Geo-restricted catalogs and private playlists are resolved automatically with zero external proxy overhead.</p>
-                  </div>
+                  <p class="text-[11px] text-on-surface-variant/75">Press <span class="font-mono text-on-surface-variant">Enter</span> to inspect links or search songs, or <span class="font-mono text-on-surface-variant">Ctrl+F</span> anytime to focus here.</p>
                 </div>
 
                 <!-- Bottom Action Controls -->
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-1">
-                  <div class="flex items-center gap-4 text-xs text-on-surface-variant">
-                    <div class="flex items-center gap-1.5">
-                      <span class="material-symbols-outlined text-primary text-[17px]">memory</span>
-                      <span>FFmpeg 6.1 Core</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <span class="material-symbols-outlined text-secondary text-[17px]">folder_zip</span>
-                      <span id="ingestFolderBadge">/Music/BeatVault</span>
-                    </div>
-                  </div>
-                  <button id="btnProcessUrl" type="button" class="flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-sm shadow-glow-primary transition-all">
-                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">bolt</span>
-                    <span id="processBtnText">Process Link &amp; Fetch Metadata</span>
+                <div class="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/5">
+                  <button type="button" onclick="App.settings.selectFolder()" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 text-xs text-on-surface-variant hover:text-on-surface transition-all min-w-0 max-w-full cursor-pointer" title="Choose destination folder for downloads">
+                    <span class="material-symbols-outlined text-secondary text-[17px] shrink-0">folder_open</span>
+                    <span class="text-on-surface-variant/80 shrink-0">Save to:</span>
+                    <span id="ingestFolderBadge" class="font-semibold text-on-surface truncate max-w-[180px]">Music/BeatVault</span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-primary shrink-0">Change</span>
                   </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Pipeline 3-Step Badges -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div class="flex items-center gap-3.5 p-4 rounded-xl bg-surface-container-low border border-white/5">
-                <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                  01
-                </div>
-                <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-bold text-on-surface truncate">Resolve Stream</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">ISRC &amp; Metadata Match</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-3.5 p-4 rounded-xl bg-surface-container-low border border-white/5">
-                <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-secondary font-bold text-xs shrink-0">
-                  02
-                </div>
-                <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-bold text-on-surface truncate">Audio Transcode</span>
-                  <span id="ingestPipelineFormatText" class="text-[11px] text-on-surface-variant truncate">192kbps MP3 Audio</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-3.5 p-4 rounded-xl bg-surface-container-low border border-white/5">
-                <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-tertiary font-bold text-xs shrink-0">
-                  03
-                </div>
-                <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-bold text-on-surface truncate">ID3v2 &amp; Synced Lyrics</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">Album Artwork &amp; .LRC Support</span>
+                  <button id="btnProcessUrl" type="button" class="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-sm shadow-glow-primary transition-all whitespace-nowrap shrink-0 cursor-pointer">
+                    <span class="material-symbols-outlined text-[19px] shrink-0" style="font-variation-settings: 'FILL' 1;">bolt</span>
+                    <span id="processBtnText">Fetch Playlist or Search</span>
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Right Column: Queue Telemetry & Recent Ingests -->
+          <!-- Right Column: Live Queue Monitor & Recent Ingests -->
           <div class="lg:col-span-5 xl:col-span-4 flex flex-col gap-6 min-w-0">
             <!-- Queue Telemetry Box -->
-            <div class="relative overflow-hidden rounded-2xl bg-surface-container p-6 shadow-md border border-white/5">
-              <div class="flex items-center justify-between gap-4">
+            <div class="relative overflow-hidden rounded-2xl bg-surface-container p-5 lg:p-6 shadow-md border border-white/5">
+              <div class="flex items-center justify-between gap-3">
                 <div class="flex flex-col gap-1 min-w-0">
-                  <span class="text-[11px] font-bold uppercase tracking-wider text-secondary">Queue Telemetry</span>
-                  <h2 id="ingestQueueStatusHeading" class="text-lg font-bold text-on-surface truncate">Telemetry Monitor</h2>
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-secondary">Queue Status</span>
+                  <h2 id="ingestQueueStatusHeading" class="text-base xl:text-lg font-bold text-on-surface truncate">Telemetry Monitor</h2>
                   <span id="ingestQueueSpeedText" class="text-xs text-on-surface-variant tabular-nums">0.0 MB/s • Idle</span>
                 </div>
                 <!-- Circular Radial Gauge -->
-                <div class="relative w-16 h-16 flex items-center justify-center shrink-0">
-                  <svg class="w-16 h-16 -rotate-90 text-secondary" viewBox="0 0 64 64">
+                <div class="relative w-14 h-14 flex items-center justify-center shrink-0">
+                  <svg class="w-14 h-14 -rotate-90 text-secondary" viewBox="0 0 64 64">
                     <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-opacity="0.15" stroke-width="6"></circle>
                     <circle id="ingestRadialCircle" cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-dasharray="163.36" stroke-dashoffset="163.36" stroke-linecap="round" stroke-width="6" class="transition-all duration-500"></circle>
                   </svg>
@@ -626,46 +621,29 @@
               </div>
 
               <!-- Mini Progress Bar in Card -->
-              <div class="mt-5 flex flex-col gap-2">
+              <div class="mt-4 flex flex-col gap-2">
                 <div class="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
                   <div id="ingestActiveProgressBar" class="w-0 h-full bg-secondary-container rounded-full transition-all duration-300"></div>
                 </div>
-                <div class="flex items-center justify-between text-xs text-on-surface-variant">
-                  <span id="ingestActiveTrackLabel" class="truncate max-w-[200px]">No active transfer</span>
-                  <span id="ingestActivePercentLabel" class="text-secondary font-medium tabular-nums">Ready</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Auto-Tagger Status -->
-            <div class="rounded-2xl bg-surface-container-high p-5 shadow-sm border border-white/5 flex items-center gap-4">
-              <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-surface-container-lowest border border-white/10">
-                <img id="autoTaggerPreviewImg" class="w-full h-full object-contain p-2 opacity-80" src="../assets/icon_transparent.png" alt="Cover Art" onerror="App.ui.fallbackImage(this)"/>
-              </div>
-              <div class="flex flex-col gap-1 flex-1 min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-[18px]" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
-                  <span class="text-xs font-bold text-on-surface truncate">Auto-Tagger Engine</span>
-                </div>
-                <span class="text-[11px] text-on-surface-variant truncate">ID3 Metadata &amp; Synced Lyrics</span>
-                <div class="flex items-center gap-2 mt-0.5">
-                  <span class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary text-[10px] font-bold">HD Cover Art</span>
-                  <span class="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary text-[10px] font-bold">Karaoke LRC</span>
+                <div class="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                  <span id="ingestActiveTrackLabel" class="truncate">No active transfer</span>
+                  <button type="button" id="btnIngestOpenQueue" onclick="App.nav.goTo('queue')" class="text-secondary font-semibold tabular-nums hover:underline whitespace-nowrap shrink-0 cursor-pointer" title="Open Downloads Queue">
+                    <span id="ingestActivePercentLabel">Ready</span>
+                  </button>
                 </div>
               </div>
             </div>
 
             <!-- Recent Ingests List -->
             <div class="rounded-2xl bg-surface-container-low p-5 shadow-sm border border-white/5 flex flex-col gap-3">
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-bold text-on-surface">Recent Media Ingests</h3>
-                <div class="flex items-center gap-2">
-                  <button type="button" onclick="App.ingest.clearRecentIngests()" class="text-[11px] font-bold text-on-surface-variant hover:text-error transition-colors uppercase cursor-pointer" title="Clear Recent Ingests">Clear</button>
-                  <span class="text-[11px] font-bold text-on-surface-variant/40">•</span>
-                  <span class="text-[11px] font-bold text-on-surface-variant uppercase">Quick Load</span>
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-on-surface truncate">Recent Media Ingests</h3>
+                <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                  <button id="btnClearRecentIngests" type="button" onclick="App.ingest.clearRecentIngests()" class="hidden text-[11px] font-bold text-on-surface-variant hover:text-error transition-colors uppercase cursor-pointer" title="Clear Recent Ingests">Clear</button>
+                  <span class="text-[11px] font-bold text-on-surface-variant/80 uppercase">Quick Load</span>
                 </div>
               </div>
-              <div class="flex flex-col gap-2" id="recentIngestsContainer">
+              <div class="flex flex-col gap-2 max-h-[340px] overflow-y-auto pr-0.5" id="recentIngestsContainer">
                 <!-- Injected via JavaScript -->
               </div>
             </div>
@@ -2236,6 +2214,7 @@
         const sidebar = document.getElementById('appSidebar');
         const header = document.getElementById('appHeader');
         const wrapper = document.getElementById('mainWrapper');
+        const toggleBtn = document.getElementById('sidebarToggleBtn');
         const toggleIcon = document.getElementById('sidebarToggleIcon');
         const textElements = document.querySelectorAll('.sidebar-text');
         const collapsedIcons = document.querySelectorAll('.sidebar-collapsed-icon');
@@ -2253,7 +2232,12 @@
             wrapper.classList.remove('content-expanded');
             wrapper.classList.add('content-collapsed');
           }
-          if (toggleIcon) toggleIcon.textContent = 'menu';
+          if (toggleIcon) toggleIcon.textContent = 'chevron_right';
+          if (toggleBtn) {
+            toggleBtn.setAttribute('aria-expanded', 'false');
+            toggleBtn.setAttribute('aria-label', 'Expand sidebar');
+            toggleBtn.title = 'Expand sidebar';
+          }
           textElements.forEach(el => el.classList.add('hidden'));
           collapsedIcons.forEach(el => el.classList.remove('hidden'));
         } else {
@@ -2270,8 +2254,19 @@
             wrapper.classList.add('content-expanded');
           }
           if (toggleIcon) toggleIcon.textContent = 'menu_open';
+          if (toggleBtn) {
+            toggleBtn.setAttribute('aria-expanded', 'true');
+            toggleBtn.setAttribute('aria-label', 'Collapse sidebar');
+            toggleBtn.title = 'Collapse sidebar';
+          }
           textElements.forEach(el => el.classList.remove('hidden'));
           collapsedIcons.forEach(el => el.classList.add('hidden'));
+        }
+
+        const dotBadge = document.getElementById('navBadgeDownloadsDot');
+        if (dotBadge) {
+          const activeCount = (App.state.activeTasks || []).length;
+          dotBadge.classList.toggle('hidden', !collapsed || activeCount === 0);
         }
 
         if (persist) {
@@ -2285,7 +2280,7 @@
         }
         App.state.activeView = viewId;
 
-        // Update active nav class and filled icon variation
+        // Update active nav class, ARIA state, and filled icon variation
         const navLinks = document.querySelectorAll('#sidebarNav a');
         navLinks.forEach(link => {
           const path = link.getAttribute('data-nav');
@@ -2293,10 +2288,12 @@
           if (path === viewId) {
             link.classList.remove('text-on-surface-variant', 'hover:bg-surface-container-high', 'font-medium');
             link.classList.add('bg-primary-container', 'text-on-primary-container', 'font-bold', 'shadow-md');
+            link.setAttribute('aria-current', 'page');
             if (icon) icon.style.fontVariationSettings = "'FILL' 1";
           } else {
             link.classList.remove('bg-primary-container', 'text-on-primary-container', 'font-bold', 'font-semibold', 'shadow-md');
             link.classList.add('text-on-surface-variant', 'hover:bg-surface-container-high', 'font-medium');
+            link.removeAttribute('aria-current');
             if (icon) icon.style.fontVariationSettings = "'FILL' 0";
           }
         });
@@ -2354,6 +2351,40 @@
         const clearBtn = document.getElementById('btnClearMediaUrl');
         if (input && clearBtn) {
           clearBtn.classList.toggle('hidden', !input.value.trim());
+        }
+        this.syncInputMode();
+      },
+
+      syncInputMode() {
+        const input = document.getElementById('mediaUrlInput');
+        const iconEl = document.getElementById('ingestInputIcon');
+        const badgeTextEl = document.getElementById('ingestModeBadgeText');
+        const btnTextEl = document.getElementById('processBtnText');
+        const raw = input ? input.value.trim() : '';
+
+        if (!raw) {
+          if (iconEl) iconEl.textContent = 'link';
+          if (badgeTextEl) badgeTextEl.textContent = 'Auto-Detect URL or Search';
+          if (btnTextEl) btnTextEl.textContent = 'Fetch Playlist or Search';
+          return;
+        }
+
+        const isUrl = this.isMediaUrl(raw);
+        if (isUrl) {
+          const eng = this.detectEngine(raw);
+          const labels = {
+            spotify: 'Spotify Link',
+            youtube: 'YouTube Link',
+            apple: 'Apple Music Link',
+            soundcloud: 'SoundCloud Link'
+          };
+          if (iconEl) iconEl.textContent = 'link';
+          if (badgeTextEl) badgeTextEl.textContent = labels[eng] || 'Direct Link Detected';
+          if (btnTextEl) btnTextEl.textContent = 'Inspect Link & Load Tracks';
+        } else {
+          if (iconEl) iconEl.textContent = 'search';
+          if (badgeTextEl) badgeTextEl.textContent = 'Song Search Mode';
+          if (btnTextEl) btnTextEl.textContent = 'Search Songs & Load Matches';
         }
       },
 
@@ -2420,9 +2451,11 @@
             targetBtn = btn;
             btn.classList.remove('bg-surface-container-high', 'text-on-surface-variant');
             btn.classList.add('bg-primary-container', 'text-on-primary-container', 'shadow-md');
+            btn.setAttribute('aria-pressed', 'true');
           } else {
             btn.classList.remove('bg-primary-container', 'text-on-primary-container', 'shadow-md');
             btn.classList.add('bg-surface-container-high', 'text-on-surface-variant');
+            btn.setAttribute('aria-pressed', 'false');
           }
         });
 
@@ -2549,7 +2582,7 @@
           });
 
           urlInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.isComposing) {
               e.preventDefault();
               this.processUrl();
             }
@@ -2593,7 +2626,7 @@
         const btn = document.getElementById('btnProcessUrl');
         const text = document.getElementById('processBtnText');
         if (btn) btn.classList.add('opacity-75', 'pointer-events-none');
-        if (text) text.textContent = isUrl ? 'Resolving Stream & Fetching ISRC Tags...' : 'Searching Catalog & Metadata...';
+        if (text) text.textContent = isUrl ? 'Resolving Playlist & Metadata...' : 'Searching Catalog & Metadata...';
 
         try {
           await this.waitForBridgeReady(3500);
@@ -2659,10 +2692,6 @@
             }
 
             const resolvedCover = res.data.cover_url || (res.data.tracks && res.data.tracks[0] ? res.data.tracks[0].cover_url : '');
-            const autoTaggerImg = document.getElementById('autoTaggerPreviewImg');
-            if (autoTaggerImg && resolvedCover && App.player && typeof App.player.applyCoverImage === 'function') {
-              App.player.applyCoverImage(autoTaggerImg, resolvedCover, 'p-2');
-            }
 
             const trackCountStr = res.data.tracks ? `${res.data.tracks.length} Tracks` : '1 Track';
             const recentItem = {
@@ -2703,7 +2732,7 @@
           App.ui.showToast(err.message || 'Error processing link', 'error');
         } finally {
           if (btn) btn.classList.remove('opacity-75', 'pointer-events-none');
-          if (text) text.textContent = 'Process Link & Fetch Metadata';
+          this.syncInputMode();
         }
       },
 
@@ -2739,6 +2768,10 @@
         if (!container) return;
 
         const items = this.getRecentIngests();
+        const clearBtn = document.getElementById('btnClearRecentIngests');
+        if (clearBtn) {
+          clearBtn.classList.toggle('hidden', items.length === 0);
+        }
 
         if (items.length === 0) {
           container.innerHTML = `
@@ -2760,7 +2793,7 @@
           const safeColor = /^[a-z0-9\-\[\]#]+$/i.test(item.engineColor || '') ? item.engineColor : 'text-primary';
           return `
           <div class="group flex items-center gap-3 p-2 rounded-xl hover:bg-surface-container-high transition-all border border-transparent hover:border-white/5 cursor-pointer" onclick="App.ingest.loadRecentByIndex(${idx})">
-            <img src="${safeCover}" alt="Cover" class="w-11 h-11 rounded-lg object-cover shrink-0 shadow-sm bg-surface-container-highest" onerror="App.ui.fallbackImage(this)"/>
+            <img src="${safeCover}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0 shadow-sm bg-surface-container-highest" onerror="App.ui.fallbackImage(this)"/>
             <div class="flex flex-col flex-1 min-w-0">
               <span class="text-xs font-bold text-on-surface truncate">${safeTitle}</span>
               <div class="flex items-center gap-2 text-[11px] text-on-surface-variant">
@@ -2770,10 +2803,10 @@
               </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <button type="button" class="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-full text-on-surface-variant hover:text-error hover:bg-surface-container-highest flex items-center justify-center transition-all" title="Remove from Recent" onclick="event.stopPropagation(); App.ingest.removeRecent(${idx})">
+              <button type="button" class="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full text-on-surface-variant hover:text-error hover:bg-surface-container-highest flex items-center justify-center transition-all" title="Remove from Recent" aria-label="Remove ${safeTitle} from Recent" onclick="event.stopPropagation(); App.ingest.removeRecent(${idx})">
                 <span class="material-symbols-outlined text-[15px]">close</span>
               </button>
-              <button type="button" class="w-8 h-8 rounded-full bg-surface-container-highest text-on-surface-variant group-hover:text-primary group-hover:bg-primary-container flex items-center justify-center transition-all" title="Load in Inspector">
+              <button type="button" class="w-8 h-8 rounded-full bg-surface-container-highest text-on-surface-variant group-hover:text-on-primary-container group-hover:bg-primary-container flex items-center justify-center transition-all" title="Load in Inspector" aria-label="Load ${safeTitle}">
                 <span class="material-symbols-outlined text-[17px]">play_arrow</span>
               </button>
             </div>
@@ -3140,8 +3173,6 @@
         if (headerBadge) headerBadge.textContent = `${dynamicLabel} Ready`;
         const ingestBadge = document.getElementById('ingestQualityBadgeText');
         if (ingestBadge) ingestBadge.textContent = `${dynamicLabel} Ready`;
-        const pipelineBadge = document.getElementById('ingestPipelineFormatText');
-        if (pipelineBadge) pipelineBadge.textContent = `${dynamicLabel} Audio`;
         const sidebarEngineText = document.getElementById('sidebarEngineQualityText');
         if (sidebarEngineText) sidebarEngineText.textContent = `${dynamicLabel} Engine`;
         const coverBadge = document.getElementById('inspectorCoverBadge');
@@ -3996,6 +4027,8 @@
         // Header and sidebar badges
         const navBadge = document.getElementById('navBadgeDownloads');
         if (navBadge) navBadge.textContent = activeCount;
+        const navDot = document.getElementById('navBadgeDownloadsDot');
+        if (navDot) navDot.classList.toggle('hidden', !App.state.sidebarCollapsed || activeCount === 0);
 
         const headerCount = document.getElementById('headerActiveCountText');
         if (headerCount) headerCount.textContent = `${activeCount} Active`;
@@ -7748,16 +7781,18 @@
               App.inspector.filterTracks(undefined, raw.trim());
               return;
             }
-            App.nav.goTo('library');
-            const libSearch = document.getElementById('librarySearchInput');
-            if (libSearch) {
-              libSearch.value = raw.trim();
+            if (App.state.activeView === 'library' || App.state.libraryTracks.length > 0) {
+              App.nav.goTo('library');
+              const libSearch = document.getElementById('librarySearchInput');
+              if (libSearch) {
+                libSearch.value = raw.trim();
+              }
+              App.state.filterQuery = q;
+              App.library.render();
             }
-            App.state.filterQuery = q;
-            App.library.render();
           });
           search.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.isComposing) {
               const val = search.value.trim();
               if (!val) return;
               if (App.ingest && App.ingest.isMediaUrl && App.ingest.isMediaUrl(val)) {
