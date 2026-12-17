@@ -90,6 +90,18 @@
       overscroll-behavior-y: contain;
     }
 
+    html {
+      scroll-padding-bottom: calc(var(--nav-height) + var(--mini-height) + var(--safe-bottom) + 20px);
+    }
+
+    h1, h2, h3 {
+      text-wrap: balance;
+    }
+
+    p, li {
+      text-wrap: pretty;
+    }
+
     body {
       display: flex;
       flex-direction: column;
@@ -303,7 +315,39 @@
       font-size: 13px;
     }
 
-    /* Platform Tabs & Filter Chips */
+    /* Ingest Studio Gateway Hero & Platform Grid */
+    .ingest-hero {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 105% -15%, var(--accent-soft), transparent 52%),
+        linear-gradient(160deg, var(--bg-elevated), var(--bg-surface));
+    }
+
+    .ingest-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ingest-kicker-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .ingest-kicker-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      flex-shrink: 0;
+    }
+
     .platform-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -314,33 +358,149 @@
         grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
-    .platform-grid .chip-btn {
+    .platform-tab {
       width: 100%;
-      padding: 8px 10px;
+      padding: 10px 12px;
+      min-block-size: 44px;
+      border-radius: var(--radius-md);
+      justify-content: flex-start;
+      background: rgba(8, 10, 15, 0.56);
+      border: 1px solid var(--border);
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
     }
-    .ingest-meta-row {
+    .platform-tab:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .platform-tab:active {
+      transform: scale(0.97);
+    }
+    .platform-tab[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--text-primary);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+    .platform-icon-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--p-color, var(--text-secondary));
+      transition: background 0.16s ease, color 0.16s ease;
+    }
+    .platform-tab[data-platform="spotify"] { --p-color: #22c55e; }
+    .platform-tab[data-platform="youtube"] { --p-color: #f43f5e; }
+    .platform-tab[data-platform="apple"] { --p-color: #ec4899; }
+    .platform-tab[data-platform="soundcloud"] { --p-color: #f97316; }
+    .platform-tab[aria-pressed="true"] .platform-icon-badge {
+      background: rgba(255, 255, 255, 0.09);
+    }
+    .platform-tip-text {
+      margin: 8px 0 0;
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-block-size: 18px;
+    }
+
+    .ingest-field-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
+      margin-bottom: 2px;
     }
-    .ingest-pill-btn {
+    .ingest-field-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+    .ingest-input-hint {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+    .ingest-inline-error {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--danger-soft);
+      border: 1px solid rgba(239, 68, 68, 0.40);
+      color: #fecaca;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .live-banner-card {
+      border-color: var(--accent-border);
+      background: linear-gradient(135deg, var(--accent-soft), var(--bg-surface) 65%);
+      cursor: pointer;
+    }
+    .btn-spinner {
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      border: 2px solid rgba(3, 20, 13, 0.25);
+      border-top-color: #03140d;
+      flex-shrink: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .btn-spinner {
+        animation: bvSpin 0.75s linear infinite;
+      }
+    }
+    @keyframes bvSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .starter-chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+    .starter-chip {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 5px 10px;
-      min-block-size: 32px;
+      gap: 6px;
+      padding: 7px 12px;
+      min-block-size: 38px;
       border-radius: 999px;
-      background: var(--bg-void);
+      background: var(--bg-elevated);
       border: 1px solid var(--border);
       color: var(--text-secondary);
-      font-size: 11px;
-      font-family: var(--font-mono);
-      max-width: 100%;
-      min-width: 0;
+      font-size: 12px;
+      font-weight: 600;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
-    .ingest-pill-btn:active { transform: scale(0.98); }
+    .starter-chip:hover {
+      border-color: var(--accent-border);
+      color: var(--text-primary);
+    }
+    .platform-mini-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
 
     .chip-row {
       display: flex;
@@ -398,13 +558,33 @@
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
+    .input-box[data-invalid="true"] {
+      border-color: rgba(239, 68, 68, 0.72);
+      box-shadow: 0 0 0 3px var(--danger-soft);
+    }
+
+    .input-leading-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      margin-right: 8px;
+      transition: color 0.15s;
+    }
+
+    .input-box:focus-within .input-leading-icon {
+      color: var(--accent);
+    }
+
     .text-input {
       width: 100%;
       background: transparent;
       border: 0;
       outline: none;
-      font-size: 14px;
-      min-block-size: 42px;
+      font-size: max(1rem, 15px);
+      min-block-size: 44px;
+      min-width: 0;
       color: var(--text-primary);
     }
 
@@ -1435,7 +1615,7 @@
 
     @media (pointer: coarse) {
       .icon-btn { min-inline-size: 44px; min-block-size: 44px; }
-      .chip-btn { min-block-size: 44px; }
+      .chip-btn, .platform-tab, .starter-chip, .btn-ghost { min-block-size: 44px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1475,75 +1655,133 @@
   <main class="workspace" id="main-content">
     <!-- SCREEN 1: INGEST -->
     <section id="view-ingest" class="view-panel active" aria-labelledby="main-heading">
-      <div class="card-elevated">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <div class="section-kicker" style="margin-bottom:0;">Audio Acquisition</div>
-          <span class="detected-badge" id="detectModeBadge">Ready for URL or Search</span>
+      <div class="card-elevated ingest-hero">
+        <div class="ingest-hero-top">
+          <div class="ingest-kicker-row">
+            <span class="ingest-kicker-dot" aria-hidden="true"></span>
+            <div class="section-kicker" style="margin-bottom:0;">Audio Gateway</div>
+          </div>
+          <span class="detected-badge" id="detectModeBadge">Ready · URL or Search</span>
         </div>
         <h1 id="main-heading" tabindex="-1">Download Music Direct to Android</h1>
-        <p class="subtitle">Paste a Spotify, YouTube, Apple Music, or SoundCloud link — or search any song by name.</p>
+        <p class="subtitle" style="margin-bottom:12px;">Paste a playlist or song URL, or type any track name to search &amp; save offline.</p>
 
         <div class="platform-grid" role="group" aria-label="Source platform">
-          <button type="button" class="chip-btn platform-tab" data-platform="spotify" aria-pressed="true">Spotify</button>
-          <button type="button" class="chip-btn platform-tab" data-platform="youtube" aria-pressed="false">YouTube</button>
-          <button type="button" class="chip-btn platform-tab" data-platform="apple" aria-pressed="false">Apple Music</button>
-          <button type="button" class="chip-btn platform-tab" data-platform="soundcloud" aria-pressed="false">SoundCloud</button>
+          <button type="button" class="chip-btn platform-tab" data-platform="spotify" aria-pressed="true">
+            <span class="platform-icon-badge" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.4a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.15a.75.75 0 1 1-.33-1.46c4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.25 1.03zm1.23-2.73a.94.94 0 0 1-1.29.31c-3.23-1.99-8.15-2.56-11.97-1.4a.94.94 0 0 1-.55-1.8c4.36-1.32 9.78-.68 13.5 1.6.44.27.58.85.31 1.29zm.11-2.84C14.07 8.53 7.67 8.32 3.97 9.44a1.12 1.12 0 1 1-.65-2.15c4.25-1.29 11.31-1.04 15.77 1.61a1.12 1.12 0 0 1-1.15 1.93z"/></svg>
+            </span>
+            <span>Spotify</span>
+          </button>
+          <button type="button" class="chip-btn platform-tab" data-platform="youtube" aria-pressed="false">
+            <span class="platform-icon-badge" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C1.9 8.9 1.9 12 1.9 12s0 3.1.5 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.5-1.7.5-4.8.5-4.8s0-3.1-.5-4.8zM10 15.3V8.7L15.7 12 10 15.3z"/></svg>
+            </span>
+            <span>YouTube</span>
+          </button>
+          <button type="button" class="chip-btn platform-tab" data-platform="apple" aria-pressed="false">
+            <span class="platform-icon-badge" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>
+            </span>
+            <span>Apple Music</span>
+          </button>
+          <button type="button" class="chip-btn platform-tab" data-platform="soundcloud" aria-pressed="false">
+            <span class="platform-icon-badge" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3M7 17V9M10 17V7M13 17h4.5a3.5 3.5 0 0 0 .4-6.98A4.5 4.5 0 0 0 10 7.5"/></svg>
+            </span>
+            <span>SoundCloud</span>
+          </button>
         </div>
+        <p id="ingestPlatformHint" class="platform-tip-text">Supports playlists (100+ tracks), albums &amp; track links</p>
 
-        <div class="input-group">
-          <label for="ingestInput" class="visually-hidden">Playlist URL or Song Search Query</label>
-          <div class="input-box">
+        <form id="ingestForm" class="input-group" novalidate>
+          <div class="ingest-field-head">
+            <label for="ingestInput" class="ingest-field-label">Music Link or Song Name</label>
+            <span class="mono" style="font-size:10px;color:var(--text-muted);">Auto-detects pasted URLs</span>
+          </div>
+
+          <div class="input-box" id="ingestInputBox">
+            <span class="input-leading-icon" id="ingestInputLeadingIcon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </span>
             <input
               id="ingestInput"
+              name="ingest_query"
               type="text"
               class="text-input"
               placeholder="Paste Spotify link or type song name..."
               autocomplete="off"
+              autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
               enterkeyhint="go"
+              aria-describedby="ingestInputHint ingestInlineError"
             >
-            <button type="button" id="pasteBtn" class="btn-ghost" aria-label="Paste from clipboard">Paste</button>
+            <button type="button" id="pasteBtn" class="btn-ghost" style="margin-right:4px;padding:0 10px;font-size:11px;" aria-label="Paste link or song from clipboard">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg>
+              <span>Paste</span>
+            </button>
             <button type="button" id="clearInputBtn" class="icon-btn hidden" aria-label="Clear input">
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
 
-          <div class="ingest-meta-row">
-            <button type="button" id="ingestFolderChip" class="ingest-pill-btn" aria-label="Choose save folder on phone">
-              <span style="color:var(--accent);font-weight:700;flex-shrink:0;">SAVE:</span>
-              <span id="ingestLocationDisplay" class="truncate">Music/BeatVault</span>
-            </button>
-            <button type="button" id="ingestQualityBtn" class="ingest-pill-btn" style="flex-shrink:0;" aria-label="Change output audio quality">
-              <span id="ingestQualitySummary" style="color:var(--text-primary);font-weight:700;">MP3 192 kbps</span>
-            </button>
+          <div id="ingestInlineError" class="ingest-inline-error hidden" role="alert">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px;"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+            <span id="ingestInlineErrorText">Paste a valid link or enter a song name.</span>
           </div>
+          <p id="ingestInputHint" class="ingest-input-hint">Share links straight from Spotify or YouTube apps, or type a song &amp; artist name.</p>
 
-          <button type="button" id="ingestSubmitBtn" class="btn-primary btn-block">Load Playlist / Search Song</button>
-        </div>
+          <button type="submit" id="ingestSubmitBtn" class="btn-primary btn-block" style="min-block-size:50px;">
+            <span id="ingestSubmitSpinner" class="btn-spinner hidden" aria-hidden="true"></span>
+            <svg id="ingestSubmitIcon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span id="ingestSubmitLabel">Load Playlist / Search Song</span>
+          </button>
+        </form>
       </div>
 
-      <div id="liveBannerCard" class="card hidden" style="border-color:var(--accent-border);">
+      <div id="liveBannerCard" class="card live-banner-card hidden">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div style="min-width:0;flex:1;">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
-              <span class="section-kicker" style="margin-bottom:0;">Active Mobile Download</span>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap;">
+              <span class="status-dot busy" aria-hidden="true"></span>
+              <span class="section-kicker" style="margin-bottom:0;">Active Download</span>
               <span id="liveBannerMeta" class="badge-mini">0%</span>
             </div>
-            <div class="truncate" style="font-weight:700;" id="liveBannerTitle">Processing...</div>
+            <div class="truncate" style="font-weight:700;font-size:14px;" id="liveBannerTitle">Processing...</div>
+            <div class="truncate mono" style="font-size:11px;color:var(--text-secondary);margin-top:2px;" id="liveBannerSub">Preparing transfer...</div>
           </div>
-          <button type="button" id="openQueueFromBannerBtn" class="btn-ghost">Open Queue</button>
+          <button type="button" id="openQueueFromBannerBtn" class="btn-ghost" style="min-block-size:40px;border-color:var(--accent-border);color:var(--text-primary);">Queue</button>
         </div>
         <div class="progress-track"><div id="liveBannerBar" class="progress-fill"></div></div>
       </div>
 
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;">
-          <h2 style="margin:0;">Recent Ingests</h2>
-          <button type="button" id="clearHistoryBtn" class="btn-ghost hidden" style="min-block-size:32px;font-size:11px;">Clear</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <h2 style="margin:0;">Recent Ingests</h2>
+            <span id="recentCountBadge" class="badge-mini hidden">0</span>
+          </div>
+          <button type="button" id="clearHistoryBtn" class="btn-ghost hidden" style="min-block-size:36px;font-size:11px;">Clear All</button>
         </div>
         <ul id="recentIngestsList" class="track-list"></ul>
-        <p id="recentEmptyMsg" class="subtitle" style="margin:4px 0 0;">No recent playlists yet. Paste any playlist link or share directly from Spotify/YouTube.</p>
+        <div id="recentEmptyMsg">
+          <p class="subtitle" style="margin:2px 0 0;">No recent activity yet. Paste any shared URL above or try a quick song lookup:</p>
+          <div class="starter-chips-row" role="group" aria-label="Quick sample searches">
+            <button type="button" class="starter-chip" data-sample="Blinding Lights The Weeknd">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>Blinding Lights</span>
+            </button>
+            <button type="button" class="starter-chip" data-sample="Kesariya Arijit Singh">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>Kesariya</span>
+            </button>
+            <button type="button" class="starter-chip" data-sample="Starboy Daft Punk">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>Starboy</span>
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1560,28 +1798,6 @@
             <h1 id="inspector-heading" style="font-size:18px;margin-bottom:2px;" class="truncate">Inspector</h1>
             <div class="truncate" style="font-size:12px;color:var(--text-secondary);" id="inspectorAuthor">—</div>
           </div>
-        </div>
-
-        <div style="margin-top:14px;">
-          <h3>Target Output Quality</h3>
-          <div class="segment-group" role="group" aria-label="Target Audio Format">
-            <button type="button" id="insMp3Btn" class="segment-card" aria-pressed="true">
-              <div class="segment-title">MP3 <span class="badge-mini">Recommended</span></div>
-              <div class="segment-sub" id="insMp3BitrateHint">192 kbps Studio MP3</div>
-            </button>
-            <button type="button" id="insFlacBtn" class="segment-card" aria-pressed="false">
-              <div class="segment-title">FLAC 24-Bit</div>
-              <div class="segment-sub">Lossless archival audio</div>
-            </button>
-          </div>
-        </div>
-
-        <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:12px;background:var(--bg-void);border:1px solid var(--border);">
-          <div class="truncate" style="min-width:0;flex:1;">
-            <div class="mono" style="font-size:10px;color:var(--accent);text-transform:uppercase;">Save To Phone Folder</div>
-            <div class="truncate mono" style="font-size:12px;color:var(--text-primary);margin-top:2px;" id="insLocationDisplay">Music/BeatVault</div>
-          </div>
-          <button type="button" id="insChooseFolderBtn" class="btn-ghost">Choose Folder</button>
         </div>
       </div>
 
@@ -1671,7 +1887,6 @@
             <div class="truncate mono" style="font-size:11px;color:var(--text-secondary);margin-top:4px;" id="libraryPathHint">Music/BeatVault</div>
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0;">
-            <button type="button" id="libChooseFolderBtn" class="btn-ghost">Folder</button>
             <button type="button" id="refreshLibBtn" class="btn-ghost">Scan</button>
           </div>
         </div>
@@ -2247,10 +2462,17 @@
       };
 
       var PLATFORM_HINTS = {
-        spotify: 'Paste Spotify playlist, album or track URL (or song name)...',
-        youtube: 'Paste YouTube playlist or watch URL (or song name)...',
-        apple: 'Paste Apple Music playlist/album URL (or song name)...',
-        soundcloud: 'Paste SoundCloud set/track URL (or song name)...'
+        spotify: 'Paste Spotify link or type song name...',
+        youtube: 'Paste YouTube link or type song name...',
+        apple: 'Paste Apple Music link or song name...',
+        soundcloud: 'Paste SoundCloud link or song name...'
+      };
+
+      var PLATFORM_TIPS = {
+        spotify: 'Supports playlists (100+ tracks), albums & track links',
+        youtube: 'Supports YouTube videos, mixes, playlists & instant search',
+        apple: 'Supports Apple Music playlists, albums & single tracks',
+        soundcloud: 'Supports SoundCloud sets, playlists & indie tracks'
       };
 
       var App = {
@@ -2483,8 +2705,6 @@
           : (isPublic
               ? (App.settings.destinationDisplay || ('Music/' + (App.settings.publicSubfolder || 'BeatVault')))
               : 'Private App Vault Only');
-        if (el('ingestLocationDisplay')) el('ingestLocationDisplay').textContent = display;
-        if (el('insLocationDisplay')) el('insLocationDisplay').textContent = display;
         if (el('setLocationDisplay')) el('setLocationDisplay').textContent = display;
         if (el('setLocationModeBadge')) el('setLocationModeBadge').textContent = isSaf ? 'CUSTOM FOLDER' : (isPublic ? 'MEDIASTORE' : 'PRIVATE');
         if (el('libraryPathHint')) el('libraryPathHint').textContent = display;
@@ -2526,13 +2746,6 @@
 
       function renderQualitySummary() {
         var isFlac = App.settings.targetQuality === 'flac';
-        var qLabel = isFlac
-          ? 'FLAC Lossless'
-          : ('MP3 ' + (App.settings.audioQuality || '192') + ' kbps');
-        el('ingestQualitySummary').textContent = qLabel;
-        el('insMp3BitrateHint').textContent = (App.settings.audioQuality || '192') + ' kbps Studio MP3';
-        el('insMp3Btn').setAttribute('aria-pressed', String(!isFlac));
-        el('insFlacBtn').setAttribute('aria-pressed', String(isFlac));
         el('setTargetMp3').setAttribute('aria-pressed', String(!isFlac));
         el('setTargetFlac').setAttribute('aria-pressed', String(isFlac));
         if (el('mp3BitrateSection')) {
@@ -2639,12 +2852,33 @@
       }
 
       /* Platform & Ingest */
+      function setIngestError(msg) {
+        var box = el('ingestInlineError');
+        var text = el('ingestInlineErrorText');
+        var input = el('ingestInput');
+        var shell = el('ingestInputBox');
+        if (!box || !text || !input) return;
+        if (msg) {
+          text.textContent = String(msg);
+          box.classList.remove('hidden');
+          input.setAttribute('aria-invalid', 'true');
+          if (shell) shell.setAttribute('data-invalid', 'true');
+        } else {
+          box.classList.add('hidden');
+          input.removeAttribute('aria-invalid');
+          if (shell) shell.removeAttribute('data-invalid');
+        }
+      }
+
       function selectPlatform(platform) {
         App.platform = platform;
         document.querySelectorAll('.platform-tab').forEach(function (btn) {
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-platform') === platform));
         });
         el('ingestInput').placeholder = PLATFORM_HINTS[platform] || PLATFORM_HINTS.spotify;
+        if (el('ingestPlatformHint')) {
+          el('ingestPlatformHint').textContent = PLATFORM_TIPS[platform] || PLATFORM_TIPS.spotify;
+        }
       }
 
       function extractMusicUrl(raw) {
@@ -2657,16 +2891,33 @@
         return val;
       }
 
+      function setSubmitButtonLabel(text) {
+        var lbl = el('ingestSubmitLabel');
+        if (lbl) lbl.textContent = text;
+        else if (el('ingestSubmitBtn')) el('ingestSubmitBtn').textContent = text;
+      }
+
+      function setLeadingInputIcon(mode) {
+        var iconEl = el('ingestInputLeadingIcon');
+        if (!iconEl) return;
+        if (mode === 'url') {
+          iconEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+        } else {
+          iconEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+        }
+      }
+
       function detectInputType(raw) {
         var val = String(raw || '').trim();
         var clearBtn = el('clearInputBtn');
         clearBtn.classList.toggle('hidden', val.length === 0);
+        setIngestError('');
         var badge = el('detectModeBadge');
-        var btn = el('ingestSubmitBtn');
 
         if (!val) {
-          badge.textContent = 'Ready for URL or Search';
-          btn.textContent = 'Load Playlist / Search Song';
+          badge.textContent = 'Ready · URL or Search';
+          setSubmitButtonLabel('Load Playlist / Search Song');
+          setLeadingInputIcon('search');
           return 'empty';
         }
         var clean = extractMusicUrl(val);
@@ -2689,11 +2940,13 @@
           else if (lower.includes('apple.com')) { pLabel = 'Apple Music Link'; selectPlatform('apple'); }
           else if (lower.includes('soundcloud.com') || lower.includes('snd.sc')) { pLabel = 'SoundCloud Link'; selectPlatform('soundcloud'); }
           badge.textContent = pLabel;
-          btn.textContent = 'Inspect Playlist / Track';
+          setSubmitButtonLabel('Inspect Playlist / Track');
+          setLeadingInputIcon('url');
           return 'url';
         }
-        badge.textContent = 'Direct Song Search Mode';
-        btn.textContent = 'Search Songs on Cloud';
+        badge.textContent = 'Direct Song Search';
+        setSubmitButtonLabel('Search Songs on Cloud');
+        setLeadingInputIcon('search');
         return 'search';
       }
 
@@ -2716,9 +2969,14 @@
         var list = el('recentIngestsList');
         var empty = el('recentEmptyMsg');
         var clearHistBtn = el('clearHistoryBtn');
+        var countBadge = el('recentCountBadge');
         list.replaceChildren();
         if (clearHistBtn) {
           clearHistBtn.classList.toggle('hidden', !App.recentIngests.length);
+        }
+        if (countBadge) {
+          countBadge.classList.toggle('hidden', !App.recentIngests.length);
+          countBadge.textContent = String(App.recentIngests.length);
         }
         if (!App.recentIngests.length) {
           empty.classList.remove('hidden');
@@ -2728,16 +2986,18 @@
         App.recentIngests.forEach(function (item, idx) {
           var li = document.createElement('li');
           li.className = 'track-row';
-          li.style.gap = '6px';
+          li.style.gap = '8px';
 
           var row = document.createElement('button');
           row.type = 'button';
-          row.style.cssText = 'display:flex;align-items:center;gap:11px;flex:1;min-width:0;text-align:left;';
+          row.style.cssText = 'display:flex;align-items:center;gap:11px;flex:1;min-width:0;text-align:left;min-block-size:44px;';
 
           var img = document.createElement('img');
           img.src = item.cover || 'assets/icon-192.png';
           img.alt = '';
           img.className = 'track-cover';
+          img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
 
           var meta = document.createElement('div');
@@ -2747,7 +3007,14 @@
           t.textContent = item.title;
           var s = document.createElement('div');
           s.className = 'track-sub';
-          s.textContent = (item.platform || 'Search') + ' · ' + (item.count || 1) + ' track(s)';
+
+          var pTag = document.createElement('span');
+          pTag.className = 'platform-mini-tag';
+          pTag.textContent = String(item.platform || 'Search');
+          var cntNum = Number(item.count || 1);
+          var cntSpan = document.createElement('span');
+          cntSpan.textContent = cntNum + (cntNum === 1 ? ' track' : ' tracks');
+          s.append(pTag, cntSpan);
           meta.append(t, s);
 
           row.append(img, meta);
@@ -2772,17 +3039,26 @@
         });
       }
 
-      async function handleIngestSubmit() {
+      async function handleIngestSubmit(ev) {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         var raw = el('ingestInput').value.trim();
         if (!raw) {
-          showToast('Paste a music URL or enter a song name', true);
+          setIngestError('Paste a Spotify, YouTube, Apple Music, or SoundCloud link — or enter a song name.');
+          el('ingestInput').focus();
           return;
         }
+        setIngestError('');
         var seq = ++App.inspectSeq;
         var btn = el('ingestSubmitBtn');
+        var lbl = el('ingestSubmitLabel');
+        var spinner = el('ingestSubmitSpinner');
+        var icon = el('ingestSubmitIcon');
         btn.disabled = true;
-        var prevText = btn.textContent;
-        btn.textContent = 'Fetching tracks...';
+        btn.setAttribute('aria-busy', 'true');
+        var prevText = lbl ? lbl.textContent : btn.textContent;
+        if (spinner) spinner.classList.remove('hidden');
+        if (icon) icon.classList.add('hidden');
+        setSubmitButtonLabel('Fetching tracks...');
 
         try {
           var mode = detectInputType(raw);
@@ -2791,7 +3067,9 @@
             var res = await apiPost('/api/load_playlist', { url: submitTarget });
             if (seq !== App.inspectSeq) return;
             if (!res || !res.success || !res.data) {
-              showToast((res && res.error) || 'Failed to load playlist', true);
+              var failMsg = (res && res.error) || 'Failed to load playlist or track URL.';
+              setIngestError(failMsg);
+              showToast(failMsg, true);
               return;
             }
             App.playlist = res.data;
@@ -2802,7 +3080,9 @@
             var sRes = await apiPost('/api/search_single_song', { query: raw });
             if (seq !== App.inspectSeq) return;
             if (!sRes || !sRes.success || !Array.isArray(sRes.tracks) || !sRes.tracks.length) {
-              showToast((sRes && sRes.error) || 'No matching tracks found', true);
+              var searchErr = (sRes && sRes.error) || 'No matching tracks found for "' + raw + '".';
+              setIngestError(searchErr);
+              showToast(searchErr, true);
               return;
             }
             App.playlist = {
@@ -2839,10 +3119,15 @@
             });
           }
         } catch (err) {
+          setIngestError('Connection error: ' + err.message);
           showToast('Connection error: ' + err.message, true);
         } finally {
           btn.disabled = false;
-          btn.textContent = prevText;
+          btn.removeAttribute('aria-busy');
+          if (spinner) spinner.classList.add('hidden');
+          if (icon) icon.classList.remove('hidden');
+          detectInputType(el('ingestInput').value);
+          if (!el('ingestInput').value.trim()) setSubmitButtonLabel(prevText);
         }
       }
 
@@ -3199,7 +3484,10 @@
           el('engineStatusText').textContent = App.queuePaused ? 'Paused' : (activeWorking.length + ' Active');
           el('overallStatusText').textContent = App.queuePaused ? 'Paused by user' : (activeWorking[0].status_message || 'Processing...');
           el('liveBannerCard').classList.remove('hidden');
-          el('liveBannerTitle').textContent = (App.queuePaused ? '[Paused] ' : '') + activeWorking[0].title + ' — ' + (activeWorking[0].status_message || 'Downloading');
+          el('liveBannerTitle').textContent = (App.queuePaused ? '[Paused] ' : '') + activeWorking[0].title;
+          if (el('liveBannerSub')) {
+            el('liveBannerSub').textContent = doneSum + ' of ' + total + ' processed · ' + (activeWorking[0].status_message || 'Downloading');
+          }
           if (el('liveBannerMeta')) {
             var speedLabel = speedTotalKbps > 0 ? (' · ' + el('globalSpeedBadge').textContent) : '';
             el('liveBannerMeta').textContent = (App.queuePaused ? 'Paused ' : '') + pct + '%' + speedLabel;
@@ -4408,7 +4696,13 @@
         });
 
         el('headerStatusBtn').addEventListener('click', function () { switchView('queue'); });
-        el('openQueueFromBannerBtn').addEventListener('click', function () { switchView('queue'); });
+        el('openQueueFromBannerBtn').addEventListener('click', function (e) {
+          e.stopPropagation();
+          switchView('queue');
+        });
+        if (el('liveBannerCard')) {
+          el('liveBannerCard').addEventListener('click', function () { switchView('queue'); });
+        }
 
         document.querySelectorAll('.platform-tab').forEach(function (btn) {
           btn.addEventListener('click', function () { selectPlatform(btn.getAttribute('data-platform')); });
@@ -4416,17 +4710,28 @@
 
         el('ingestInput').addEventListener('input', function (e) { detectInputType(e.target.value); });
         el('ingestInput').addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' && !e.isComposing) handleIngestSubmit();
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            handleIngestSubmit();
+          }
         });
-        if (el('ingestFolderChip')) {
-          el('ingestFolderChip').addEventListener('click', pickDestinationFolderOnPhone);
+        if (el('ingestForm')) {
+          el('ingestForm').addEventListener('submit', handleIngestSubmit);
         }
-        if (el('ingestQualityBtn')) {
-          el('ingestQualityBtn').addEventListener('click', function () { switchView('settings'); });
-        }
+        document.querySelectorAll('.starter-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            var sample = chip.getAttribute('data-sample') || '';
+            if (!sample) return;
+            el('ingestInput').value = sample;
+            detectInputType(sample);
+            el('ingestInput').focus();
+            showToast('Ready — tap Search Songs on Cloud');
+          });
+        });
         el('clearInputBtn').addEventListener('click', function () {
           el('ingestInput').value = '';
           detectInputType('');
+          el('ingestInput').focus();
         });
         el('pasteBtn').addEventListener('click', async function () {
           try {
@@ -4443,7 +4748,6 @@
           showToast('Tap the box and use Android Paste', false);
           el('ingestInput').focus();
         });
-        el('ingestSubmitBtn').addEventListener('click', handleIngestSubmit);
         el('clearHistoryBtn').addEventListener('click', function () {
           App.recentIngests = [];
           saveRecentLocal();
@@ -4451,8 +4755,6 @@
         });
 
         /* Inspector */
-        el('insMp3Btn').addEventListener('click', function () { persistSettings({ targetQuality: 'mp3' }); });
-        el('insFlacBtn').addEventListener('click', function () { persistSettings({ targetQuality: 'flac' }); });
         el('inspectorSearch').addEventListener('input', function (e) {
           App.inspectorSearch = e.target.value;
           renderInspector();
@@ -4649,8 +4951,6 @@
         });
 
         /* Settings & Folder Picker */
-        el('insChooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
-        el('libChooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
         el('chooseFolderBtn').addEventListener('click', pickDestinationFolderOnPhone);
         el('resetFolderBtn').addEventListener('click', function () { setPublicSubfolderLocation('BeatVault', true); });
         document.querySelectorAll('.folder-preset').forEach(function (btn) {

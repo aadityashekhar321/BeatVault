@@ -1519,15 +1519,28 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             ui_html = fh.read()
         for token in (
             "platform-grid",
-            "ingestFolderChip",
-            "ingestLocationDisplay",
-            "ingestQualityBtn",
+            "ingestForm",
+            "ingestPlatformHint",
+            "ingestInlineError",
+            "starter-chip",
             "liveBannerMeta",
+            "liveBannerSub",
             "removeRecentIngest",
+            "scroll-padding-bottom",
             'enterkeyhint="go"',
             "!e.isComposing",
         ):
             self.assertIn(token, ui_html, f"Mobile Ingest improvement token {token} missing")
+        for dup_token in (
+            "ingestFolderChip",
+            "ingestQualityBtn",
+            "ingestQualityDrawer",
+            "insMp3Btn",
+            "insFlacBtn",
+            "insChooseFolderBtn",
+            "libChooseFolderBtn",
+        ):
+            self.assertNotIn(dup_token, ui_html, f"Duplicate quality/folder control {dup_token} should live only in Settings")
 
 
 if __name__ == "__main__":
