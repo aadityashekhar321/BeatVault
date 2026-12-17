@@ -1514,6 +1514,21 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             lib_after = api.get_library_tracks()
             self.assertEqual(lib_after["stats"]["cache_bytes"], 0)
 
+    def test_mobile_ingest_responsive_grid_folder_chip_and_banner_ui(self):
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            ui_html = fh.read()
+        for token in (
+            "platform-grid",
+            "ingestFolderChip",
+            "ingestLocationDisplay",
+            "ingestQualityBtn",
+            "liveBannerMeta",
+            "removeRecentIngest",
+            'enterkeyhint="go"',
+            "!e.isComposing",
+        ):
+            self.assertIn(token, ui_html, f"Mobile Ingest improvement token {token} missing")
+
 
 if __name__ == "__main__":
     unittest.main()
