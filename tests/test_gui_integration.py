@@ -580,9 +580,13 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("syncFromDisk", self.gui_html)
         self.assertIn('id="libraryDonutPrimary"', self.gui_html)
         self.assertIn("t.has_lrc", self.gui_html)
-        # Settings & Queue accuracy: embedArtwork forwarding, real clear_cache, honest bitrate labels, cancel race fix, retry button
+        # Settings & Queue accuracy: embedArtwork forwarding, honest bitrate labels, cancel race fix, retry button, no dead desktop cache card
         self.assertIn("embedArtwork", self.gui_html)
-        self.assertIn("clear_cache", self.gui_html)
+        self.assertNotIn("btnClearCache", self.gui_html)
+        self.assertNotIn("Clear Temporary Waveform &amp; Lyrics Cache", self.gui_html)
+        self.assertNotIn("Storage Footprint &amp; Cache", self.gui_html)
+        self.assertIn("libraryStorageText", self.gui_html)
+        self.assertIn("libraryDonutPrimary", self.gui_html)
         self.assertNotIn("120MB freed", self.gui_html)
         self.assertNotIn("128 kbps Opus", self.gui_html)
         self.assertIn("retryCompletedTask", self.gui_html)

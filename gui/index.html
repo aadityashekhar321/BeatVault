@@ -1354,42 +1354,6 @@
               </div>
             </div>
 
-            <!-- Storage Footprint & Cache Cleanup -->
-            <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-secondary">
-                    <span class="material-symbols-outlined text-[22px]">pie_chart</span>
-                  </div>
-                  <div>
-                    <h3 class="text-sm font-bold text-on-surface">Storage Footprint &amp; Cache</h3>
-                    <p class="text-[11px] text-on-surface-variant">Volume metrics &amp; disk buffer cleanup</p>
-                  </div>
-                </div>
-                <span id="settingStorageTotalBadge" class="text-sm font-bold text-on-surface">0 MB Used</span>
-              </div>
-
-              <div class="flex flex-col gap-2.5">
-                <div class="w-full h-3 rounded-full bg-surface-container-highest overflow-hidden flex">
-                  <div id="settingFlacBar" class="h-full bg-primary-container transition-all duration-300" style="width: 0%;" title="Lossless FLAC Library"></div>
-                  <div id="settingMp3Bar" class="h-full bg-secondary-container transition-all duration-300" style="width: 0%;" title="MP3 / Compressed Audio"></div>
-                  <div id="settingCacheBar" class="h-full bg-tertiary-container transition-all duration-300" style="width: 0%;" title="Waveform & Lyrics Cache"></div>
-                </div>
-                <div class="flex flex-wrap items-center justify-between text-[11px] text-on-surface-variant font-medium">
-                  <div class="flex items-center gap-3">
-                    <span id="settingLegendFlac" class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-primary-container"></span>FLAC (0MB)</span>
-                    <span id="settingLegendMp3" class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-secondary-container"></span>MP3 (0MB)</span>
-                    <span id="settingCacheLegend" class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-tertiary-container"></span>Cache (0MB)</span>
-                  </div>
-                </div>
-              </div>
-
-              <button id="btnClearCache" type="button" class="w-full py-2.5 px-4 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all flex items-center justify-center gap-2 border border-white/5">
-                <span class="material-symbols-outlined text-[17px] text-error">cleaning_services</span>
-                <span>Clear Temporary Waveform &amp; Lyrics Cache</span>
-              </button>
-            </div>
-
             <!-- App Information Card & Update Sync -->
             <div class="bg-surface-container-low rounded-2xl p-5 shadow-sm border border-white/5 flex items-center justify-between gap-4">
               <div class="flex items-center gap-3.5">
@@ -2160,7 +2124,6 @@
         completedTasks: [],
         libraryTracks: [],
         filteredLibraryTracks: [],
-        diskStats: null,
         filterQuery: '',
         libraryCategory: 'tracks',
         librarySort: 'newest',
@@ -4315,7 +4278,6 @@
           App.state.libraryTracks = [];
         }
         this.render();
-        if (App.settings && App.settings.updateStorageMetrics) App.settings.updateStorageMetrics();
         this.syncFromDisk();
       },
 
@@ -4349,16 +4311,12 @@
             };
           });
 
-          App.state.diskStats = res.stats || null;
           App.state.libraryTracks = merged;
           try {
             localStorage.setItem('beatvault_offline_library', JSON.stringify(merged));
           } catch (e) {}
 
           this.render();
-          if (App.settings && App.settings.updateStorageMetrics) {
-            App.settings.updateStorageMetrics();
-          }
         } catch (e) {
           console.warn('syncFromDisk error:', e);
         }
@@ -4389,7 +4347,6 @@
           console.warn('Error saving offline library to localStorage:', e);
         }
         this.render();
-        if (App.settings && App.settings.updateStorageMetrics) App.settings.updateStorageMetrics();
         App.ui.showToast('Track removed from offline library', 'info');
       },
 
@@ -4486,7 +4443,6 @@
           }
         ];
         this.render();
-        if (App.settings && App.settings.updateStorageMetrics) App.settings.updateStorageMetrics();
       },
 
       addTrackFromDownload(task) {
@@ -4529,14 +4485,12 @@
           console.warn('Error saving offline library to localStorage:', e);
         }
         this.render();
-        if (App.settings && App.settings.updateStorageMetrics) App.settings.updateStorageMetrics();
       },
 
       clearSearch() {
         this.filterTracks('');
         const search = document.getElementById('librarySearchInput');
         if (search) search.value = '';
-        if (App.settings && App.settings.updateStorageMetrics) App.settings.updateStorageMetrics();
       },
 
       render() {
@@ -4901,11 +4855,6 @@
           });
         }
 
-        // Clear Cache Button
-        const clearCacheBtn = document.getElementById('btnClearCache');
-        if (clearCacheBtn) {
-          clearCacheBtn.addEventListener('click', () => this.clearCache());
-        }
 
         const resetBtn = document.getElementById('btnResetSettings');
         if (resetBtn) {
@@ -4923,34 +4872,6 @@
         });
 
         await this.load();
-      },
-
-      async clearCache() {
-        let freedBytes = 0;
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.clear_cache && !window.__beatvaultMockPywebview) {
-          try {
-            const res = await window.pywebview.api.clear_cache();
-            if (res && res.success === false) {
-              App.ui.showToast(res.error || 'Could not clear temporary cache', 'error');
-              return;
-            }
-            if (res && typeof res.freed_bytes === 'number') {
-              freedBytes = res.freed_bytes;
-            }
-          } catch (e) {
-            console.warn('clear_cache error:', e);
-          }
-        }
-        if (App.state.diskStats) {
-          App.state.diskStats.cache_bytes = 0;
-        }
-        this.syncQualityModeUI();
-        this.updateStorageMetrics();
-        const freedLabel = App.ui && App.ui.formatBytes ? App.ui.formatBytes(freedBytes) : `${Math.round(freedBytes / (1024 * 1024))} MB`;
-        App.ui.showToast(
-          freedBytes > 0 ? `Temporary cache cleared (${freedLabel} freed)` : 'Temporary cache is already clean (0 B)',
-          freedBytes > 0 ? 'success' : 'info'
-        );
       },
 
       applyFolderToUI(folder) {
@@ -5227,78 +5148,12 @@
         });
 
         this.syncQualityModeUI();
-        this.updateStorageMetrics();
 
         if (App.inspector && typeof App.inspector.updateQualityDisplay === 'function') {
           App.inspector.updateQualityDisplay();
           if (App.state.loadedTracks && App.state.loadedTracks.length > 0) {
             App.inspector.renderTrackRows();
           }
-        }
-      },
-
-      updateStorageMetrics() {
-        const stats = App.state.diskStats;
-        let flacBytes = 0;
-        let mp3Bytes = 0;
-        let cacheBytes = 0;
-
-        if (stats && typeof stats.flac_bytes === 'number' && typeof stats.mp3_bytes === 'number') {
-          flacBytes = stats.flac_bytes;
-          mp3Bytes = stats.mp3_bytes;
-          cacheBytes = stats.cache_bytes || 0;
-        } else {
-          const tracks = App.state.libraryTracks || [];
-          tracks.forEach(t => {
-            const bytes = (typeof t.size_bytes === 'number' && t.size_bytes > 0)
-              ? t.size_bytes
-              : (parseFloat(t.size || (t.isFlac ? (t.size_flac || 25) : (t.size_mp3 || 4.5))) * 1024 * 1024);
-            const isFlac = !!(t.isFlac || (t.quality && t.quality.includes('FLAC')) || (t.file_path && t.file_path.toLowerCase().endsWith('.flac')));
-            if (isFlac) flacBytes += bytes;
-            else mp3Bytes += bytes;
-          });
-        }
-
-        const totalBytes = flacBytes + mp3Bytes + cacheBytes;
-        const audioMb = (flacBytes + mp3Bytes) / (1024 * 1024);
-        const flacMb = Math.round(flacBytes / (1024 * 1024));
-        const mp3Mb = Math.round(mp3Bytes / (1024 * 1024));
-        const cacheMb = Math.round(cacheBytes / (1024 * 1024));
-
-        const badge = document.getElementById('settingStorageTotalBadge');
-        if (badge) {
-          badge.textContent = audioMb >= 1024 ? `${(audioMb / 1024).toFixed(1)} GB Used` : `${Math.round(audioMb)} MB Used`;
-        }
-
-        const legendFlac = document.getElementById('settingLegendFlac');
-        if (legendFlac) {
-          legendFlac.innerHTML = `<span class="w-2 h-2 rounded-full bg-primary-container"></span>FLAC (${flacMb}MB)`;
-        }
-
-        const legendMp3 = document.getElementById('settingLegendMp3');
-        if (legendMp3) {
-          legendMp3.innerHTML = `<span class="w-2 h-2 rounded-full bg-secondary-container"></span>MP3 (${mp3Mb}MB)`;
-        }
-
-        const legendCache = document.getElementById('settingCacheLegend');
-        if (legendCache) {
-          legendCache.innerHTML = `<span class="w-2 h-2 rounded-full bg-tertiary-container"></span>Cache (${cacheMb}MB)`;
-        }
-
-        const barFlac = document.getElementById('settingFlacBar');
-        const barMp3 = document.getElementById('settingMp3Bar');
-        const barCache = document.getElementById('settingCacheBar');
-        if (totalBytes > 0) {
-          const flacPct = Math.round((flacBytes / totalBytes) * 100);
-          const cachePct = Math.round((cacheBytes / totalBytes) * 100);
-          const mp3Pct = Math.max(0, 100 - flacPct - cachePct);
-          if (barFlac) barFlac.style.width = `${flacPct}%`;
-          if (barMp3) barMp3.style.width = `${mp3Pct}%`;
-          if (barCache) barCache.style.width = `${cachePct}%`;
-        } else {
-          if (barFlac) barFlac.style.width = '0%';
-          if (barMp3) barMp3.style.width = '0%';
-          if (barCache) barCache.style.width = '0%';
         }
       },
 
@@ -8214,7 +8069,6 @@
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };
           },
-          async clear_cache() { return { success: true, freed_bytes: 0, freed_mb: 0 }; },
           async search_single_song(query) { return { success: true, tracks: SAMPLE_PLAYLIST.tracks }; },
           // Aliases for comprehensive API bridge compatibility
           async get_playlist(url) { return this.load_playlist(url); },
