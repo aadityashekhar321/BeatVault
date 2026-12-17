@@ -179,7 +179,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.8")
+        self.assertEqual(initial["app_version"], "1.7.7")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -348,7 +348,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.8")
+                self.assertEqual(health["version"], "1.7.7")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1226,7 +1226,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "mp3BitrateModeHint",
             "locOptionACard",
             "locOptionBCard",
-            "ANDROID v1.7.8",
+            "ANDROID v1.7.7",
         ):
             self.assertIn(v177_setting, ui_html)
 
@@ -1528,84 +1528,6 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "!e.isComposing",
         ):
             self.assertIn(token, ui_html, f"Mobile Ingest improvement token {token} missing")
-
-    def test_android_full_song_live_streaming_resolver_bridge_kotlin_and_ui(self):
-        import mobile_server_bridge
-        from version import __version__
-
-        self.assertEqual(__version__, "1.7.8")
-
-        class FakeAndroidYDL:
-            def __init__(self, opts):
-                self.opts = opts
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-            def extract_info(self, query, download=False):
-                if self.opts.get("extract_flat"):
-                    return {
-                        "entries": [
-                            {"id": "vid_and", "title": "Full Android Song (Audio)", "duration": 215, "url": "https://www.youtube.com/watch?v=vid_and"}
-                        ]
-                    }
-                return {
-                    "title": "Full Android Song (Audio)",
-                    "duration": 215,
-                    "formats": [
-                        {"url": "http://insecure.example/stream.m4a", "protocol": "http", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 256},
-                        {"url": "https://hls.example/playlist.m3u8", "protocol": "m3u8_native", "ext": "mp4", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 192},
-                        {"url": "https://cdn.example/stream.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "http_headers": {"User-Agent": "TestAndroidUA"}},
-                    ],
-                }
-
-        mobile_server_bridge._api_instance = None
-        mobile_server_bridge._router_instance = None
-        mobile_server_bridge.init_backend(self.files_dir, self.music_dir, MOBILE_GUI_DIR)
-
-        with patch("stream_service.yt_dlp.YoutubeDL", FakeAndroidYDL):
-            raw_json = mobile_server_bridge.dispatch_api_json(
-                "POST",
-                "/api/resolve_stream",
-                json.dumps({"track": {"id": "sp_a1", "title": "Full Android Song", "artist": "Artist", "duration_ms": 215000}}),
-            )
-            res = json.loads(raw_json)
-
-        self.assertTrue(res["success"])
-        self.assertTrue(res["stream_url"].startswith("/api/remote_stream?token="))
-        self.assertEqual(res["quality"], "Full Stream")
-        self.assertEqual(res["duration_sec"], 215)
-        token = res["token"]
-
-        target_info = json.loads(mobile_server_bridge.get_remote_stream_info_json(token))
-        self.assertTrue(target_info["found"])
-        self.assertEqual(target_info["url"], "https://cdn.example/stream.m4a")
-        self.assertEqual(target_info["mime_type"], "audio/mp4")
-        self.assertEqual(target_info["headers"]["User-Agent"], "TestAndroidUA")
-        self.assertEqual(target_info["headers"]["Accept-Encoding"], "identity")
-
-        # SSRF guard on invalid tokens
-        self.assertFalse(json.loads(mobile_server_bridge.get_remote_stream_info_json("bad_token"))["found"])
-        self.assertFalse(json.loads(mobile_server_bridge.get_remote_stream_info_json(""))["found"])
-
-        with open(os.path.join(PYTHON_SRC_DIR, "stream_service.py"), encoding="utf-8") as fh:
-            stream_py = fh.read()
-        for forbidden_py in ("ThreadingHTTPServer", "BaseHTTPRequestHandler", "http.server", "subprocess"):
-            self.assertNotIn(forbidden_py, stream_py)
-
-        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as fh:
-            main_kt = fh.read()
-        for kt_tok in ("/api/remote_stream", "serveRemoteStreamResponse", "openRemoteHttpConnection", "DisconnectOnCloseInputStream"):
-            self.assertIn(kt_tok, main_kt)
-
-        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
-            ui_html = fh.read()
-        self.assertNotIn("if (t.audio_preview)", ui_html)
-        for ui_tok in ("/api/resolve_stream", "streamResolveSeq", "Play Full Song", "/api/remote_stream"):
-            self.assertIn(ui_tok, ui_html)
 
 
 if __name__ == "__main__":

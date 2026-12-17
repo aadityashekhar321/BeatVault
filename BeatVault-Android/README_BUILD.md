@@ -1,10 +1,10 @@
 # BeatVault Android (`.apk`) Build & Verification Guide
 
-Isolated Native Android Studio / Gradle project for **BeatVault v1.7.8** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
+Isolated Native Android Studio / Gradle project for **BeatVault v1.7.7** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
 
 ## Architecture Summary
 - **UI Layer:** Offline-capable HTTPS `WebView` (`WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/mobile_gui/index.html`, zero cleartext HTTP or open loopback sockets) with Desktop feature parity (Ingest with full `>100` track playlists + direct search, Inspector, Queue, Mobile Library, Artwork Vinyl Showcase + Audio Spectrum Visualizer + Synced Karaoke Lyrics, native device hardware volume playback, Settings & 4 Studio Accent Themes).
-- **Embedded Python Engine:** `Chaquopy 17.2.0` running `Python 3.11` (`yt-dlp>=2026.12.12`, `mutagen`, `requests`) + in-process `BeatVaultLocalRouter` (`mobile_server_bridge.py` + `android_api.py` + `stream_service.py` + `updater.py`) with `shouldInterceptRequest` HTTP `206 Partial Content` range audio streaming (`/api/stream` local vault & `/api/remote_stream` full-song live streaming without downloading), `/api/cover` artwork extraction, multi-client HTTP `403` download recovery, and automatic `android-v*` release update notifications.
+- **Embedded Python Engine:** `Chaquopy 17.2.0` running `Python 3.11` (`yt-dlp>=2026.12.12`, `mutagen`, `requests`) + in-process `BeatVaultLocalRouter` (`mobile_server_bridge.py` + `android_api.py` + `updater.py`) with `shouldInterceptRequest` HTTP `206 Partial Content` range audio streaming, `/api/cover` artwork extraction, multi-client HTTP `403` download recovery, and automatic `android-v*` release update notifications.
 - **Native JNI Audio Transcoding:** `dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9` invoked via JNI (`AndroidHostBridge.kt`), avoiding Android 10–15 `W^X` SELinux subprocess blocks.
 - **Storage & OS Integration:** Scoped `MediaStore` export + custom Android SAF folder picker (`ACTION_OPEN_DOCUMENT_TREE`) & quick `Music/` presets (`StorageHelper.kt`), MediaSession lockscreen playback controls (`MediaPlaybackService.kt`), background Foreground Service notifications with Cancel (`DownloadForegroundService.kt`), native Android `ACTION_SEND` share-link ingest, hardware Back handling, and `FileProvider` track sharing.
 
@@ -34,7 +34,7 @@ gradle wrapper --gradle-version 8.9
 ```
 
 ## Offline Backend & UI Integrity Tests
-Run all `17` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
+Run all `14` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
 ```powershell
 cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
 python -B -m unittest discover -s tests -v
