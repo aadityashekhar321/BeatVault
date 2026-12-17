@@ -49,11 +49,18 @@ class AndroidAppAPI:
 
         self._event_lock = threading.Lock()
         self._meta_lock = threading.Lock()
+        self._settings_lock = threading.Lock()
         self._detector_cache_lock = threading.Lock()
+        self._saf_index_lock = threading.Lock()
+        self._update_check_lock = threading.Lock()
         self._cached_detector: Optional[DuplicateDetector] = None
         self._cached_saf_sig: Optional[Tuple[Tuple[str, int, int], ...]] = None
+        self._saf_index_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+        self._saf_index_ttl_sec = 10.0
         self._playlist_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
         self._playlist_cache_ttl_sec = 180.0
+        self._last_update_check_ts = 0.0
+        self._last_update_result: Optional[Dict[str, Any]] = None
         self._event_seq = 0
         self._events: deque = deque(maxlen=500)
         self._purge_legacy_apk_cache()
@@ -170,7 +177,7 @@ class AndroidAppAPI:
         src["public_subfolder"] = clean_sub
         src["publicSubfolder"] = clean_sub
 
-        default_display = f"Music/{clean_sub}"
+        default_display = f"Music/{clean_sub}" if export_pub else "Private App Vault"
         disp = str(pick("destination_display", "destinationDisplay", default_display) or default_display).strip()
         if not custom_tree:
             disp = default_display
@@ -179,9 +186,37 @@ class AndroidAppAPI:
 
         return src
 
-    def get_settings(self) -> Dict[str, Any]:
+    @staticmethod
+    def _sanitize_subfolder(subfolder: str = "BeatVault") -> str:
+        raw = str(subfolder or "BeatVault").replace("\\", "/").replace("..", "").strip().strip("/")
+        clean_sub = re.sub(r'[:*?"<>|]', "", raw)
+        return re.sub(r"/+", "/", clean_sub) or "BeatVault"
+
+    @staticmethod
+    def _atomic_write_json(target_path: str, data: Any, indent: Optional[int] = None) -> None:
+        parent = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".bv_tmp_", suffix=".json", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=indent, ensure_ascii=False)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+            os.replace(tmp_path, target_path)
+        except Exception:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
+
+    def _default_settings_dict(self) -> Dict[str, Any]:
         default_folder = self.get_default_folder()
-        defaults = {
+        return {
             "concurrency": 2,
             "audio_quality": "192",
             "target_quality": "mp3",
@@ -199,6 +234,9 @@ class AndroidAppAPI:
             "destination_folder": default_folder,
             "destinationFolder": default_folder,
         }
+
+    def _read_settings_unlocked(self) -> Dict[str, Any]:
+        defaults = self._default_settings_dict()
         saved: Dict[str, Any] = {}
         config_file = self._get_config_path()
         if os.path.exists(config_file):
@@ -214,6 +252,22 @@ class AndroidAppAPI:
         folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
         merged["destination_folder"] = folder
         merged["destinationFolder"] = folder
+        return merged
+
+    def _save_settings_patch_unlocked(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+        current = self._read_settings_unlocked()
+        merged = self._sync_setting_keys(patch, current)
+        raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
+        folder = self._resolve_safe_folder(raw_folder)
+        merged["destination_folder"] = folder
+        merged["destinationFolder"] = folder
+        os.makedirs(folder, exist_ok=True)
+        self._atomic_write_json(self._get_config_path(), merged, indent=2)
+        return merged
+
+    def get_settings(self) -> Dict[str, Any]:
+        with self._settings_lock:
+            merged = self._read_settings_unlocked()
         build_meta = get_build_meta()
         return {
             "success": True,
@@ -226,19 +280,9 @@ class AndroidAppAPI:
     def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(settings, dict):
             return {"success": False, "error": "Settings must be a dictionary"}
-        config_file = self._get_config_path()
         try:
-            current = self.get_settings().get("settings", {})
-            merged = self._sync_setting_keys(settings, current)
-            raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
-            folder = self._resolve_safe_folder(raw_folder)
-            merged["destination_folder"] = folder
-            merged["destinationFolder"] = folder
-
-            os.makedirs(folder, exist_ok=True)
-            os.makedirs(os.path.dirname(config_file), exist_ok=True)
-            with open(config_file, "w", encoding="utf-8") as f:
-                json.dump(merged, f, indent=2, ensure_ascii=False)
+            with self._settings_lock:
+                merged = self._save_settings_patch_unlocked(settings)
             return {"success": True, "settings": merged}
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
@@ -246,26 +290,11 @@ class AndroidAppAPI:
 
     def reset_settings(self) -> Dict[str, Any]:
         """Restores factory default Android settings without deleting downloaded music."""
-        default_folder = self.get_default_folder()
-        defaults = {
-            "concurrency": 2,
-            "audio_quality": "192",
-            "target_quality": "mp3",
-            "filename_template": "title_artist",
-            "embed_lyrics": True,
-            "save_lrc_file": True,
-            "embed_artwork": True,
-            "auto_skip_duplicates": True,
-            "theme_accent": "green",
-            "wifi_only": False,
-            "export_public_music": True,
-            "custom_tree_uri": "",
-            "public_subfolder": "BeatVault",
-            "destination_display": "Music/BeatVault",
-            "destination_folder": default_folder,
-            "destinationFolder": default_folder,
-        }
-        with self._meta_lock:
+        defaults = self._default_settings_dict()
+        with self._saf_index_lock:
+            self._saf_index_cache.clear()
+        with self._detector_cache_lock:
+            self._cached_detector = None
             self._cached_saf_sig = None
         return self.save_settings(defaults)
 
@@ -363,25 +392,131 @@ class AndroidAppAPI:
             pass
         return None
 
+    def _invalidate_storage_caches(self) -> None:
+        with self._saf_index_lock:
+            self._saf_index_cache.clear()
+        with self._detector_cache_lock:
+            self._cached_detector = None
+            self._cached_saf_sig = None
+
     def apply_android_folder_selection(self, tree_uri: str, display_path: str = "") -> Dict[str, Any]:
         clean_uri = str(tree_uri or "").strip()
         clean_disp = str(display_path or "").strip() or "Custom Phone Folder"
+        self._invalidate_storage_caches()
         return self.save_settings({
             "custom_tree_uri": clean_uri,
             "destination_display": clean_disp,
             "export_public_music": True,
         })
 
-    def set_public_subfolder(self, subfolder: str = "BeatVault") -> Dict[str, Any]:
-        raw = str(subfolder or "BeatVault").replace("\\", "/").replace("..", "").strip().strip("/")
-        clean_sub = re.sub(r'[:*?"<>|]', "", raw)
-        clean_sub = re.sub(r"/+", "/", clean_sub) or "BeatVault"
-        return self.save_settings({
-            "custom_tree_uri": "",
-            "public_subfolder": clean_sub,
-            "destination_display": f"Music/{clean_sub}",
-            "export_public_music": True,
-        })
+    def set_public_subfolder(
+        self,
+        subfolder: str = "BeatVault",
+        export_public: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        clean_sub = self._sanitize_subfolder(subfolder)
+        try:
+            with self._settings_lock:
+                current = self._read_settings_unlocked()
+                if export_public is not None:
+                    resolved_export = bool(export_public)
+                else:
+                    was_saf = bool(str(current.get("custom_tree_uri") or "").strip())
+                    resolved_export = True if was_saf else bool(current.get("export_public_music", True))
+                display = f"Music/{clean_sub}" if resolved_export else "Private App Vault"
+                merged = self._save_settings_patch_unlocked({
+                    "custom_tree_uri": "",
+                    "public_subfolder": clean_sub,
+                    "destination_display": display,
+                    "export_public_music": resolved_export,
+                })
+            self._invalidate_storage_caches()
+            return {"success": True, "settings": merged}
+        except Exception as e:
+            logger.error(f"Error setting public subfolder: {e}")
+            return {"success": False, "error": str(e)}
+
+    def sync_android_storage_config(
+        self,
+        tree_uri: str = "",
+        display_path: str = "",
+        public_subfolder: str = "BeatVault",
+    ) -> Dict[str, Any]:
+        """Synchronizes Android native storage config without overwriting Private Vault mode."""
+        clean_uri = str(tree_uri or "").strip()
+        clean_sub = self._sanitize_subfolder(public_subfolder)
+        try:
+            with self._settings_lock:
+                current = self._read_settings_unlocked()
+                if clean_uri:
+                    clean_disp = str(display_path or "").strip() or "Custom Phone Folder"
+                    patch = {
+                        "custom_tree_uri": clean_uri,
+                        "destination_display": clean_disp,
+                        "public_subfolder": clean_sub,
+                        "export_public_music": True,
+                    }
+                else:
+                    preserved_export = bool(current.get("export_public_music", True))
+                    patch = {
+                        "custom_tree_uri": "",
+                        "public_subfolder": clean_sub,
+                        "export_public_music": preserved_export,
+                        "destination_display": f"Music/{clean_sub}" if preserved_export else "Private App Vault",
+                    }
+                merged = self._save_settings_patch_unlocked(patch)
+            self._invalidate_storage_caches()
+            return {"success": True, "settings": merged}
+        except Exception as e:
+            logger.error(f"Error syncing storage config: {e}")
+            return {"success": False, "error": str(e)}
+
+    def set_storage_mode(
+        self,
+        mode: str = "public",
+        subfolder: str = "",
+        tree_uri: str = "",
+        display_path: str = "",
+    ) -> Dict[str, Any]:
+        """Unified storage mode switcher supporting 'public', 'private', and 'saf'."""
+        norm_mode = str(mode or "").strip().lower()
+        try:
+            with self._settings_lock:
+                current = self._read_settings_unlocked()
+                clean_sub = self._sanitize_subfolder(subfolder or current.get("public_subfolder") or "BeatVault")
+                if norm_mode == "saf":
+                    clean_uri = str(tree_uri or "").strip()
+                    if not clean_uri:
+                        return {"success": False, "error": "tree_uri is required for SAF storage mode"}
+                    clean_disp = str(display_path or "").strip() or "Custom Phone Folder"
+                    patch = {
+                        "custom_tree_uri": clean_uri,
+                        "destination_display": clean_disp,
+                        "public_subfolder": clean_sub,
+                        "export_public_music": True,
+                    }
+                elif norm_mode == "private":
+                    patch = {
+                        "custom_tree_uri": "",
+                        "public_subfolder": clean_sub,
+                        "export_public_music": False,
+                        "destination_display": "Private App Vault",
+                    }
+                elif norm_mode in ("public", "mediastore"):
+                    patch = {
+                        "custom_tree_uri": "",
+                        "public_subfolder": clean_sub,
+                        "export_public_music": True,
+                        "destination_display": f"Music/{clean_sub}",
+                    }
+                else:
+                    return {"success": False, "error": f"Unsupported storage mode: {mode}"}
+                merged = self._save_settings_patch_unlocked(patch)
+            self._invalidate_storage_caches()
+            return {"success": True, "settings": merged}
+        except Exception as e:
+            logger.error(f"Error setting storage mode: {e}")
+            return {"success": False, "error": str(e)}
 
     def _load_json_cache(self, filename: str) -> Dict[str, Any]:
         path = os.path.join(self._app_files_dir, "cache", filename)
@@ -399,10 +534,115 @@ class AndroidAppAPI:
         os.makedirs(cache_dir, exist_ok=True)
         path = os.path.join(cache_dir, filename)
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
+            self._atomic_write_json(path, data)
         except Exception:
             pass
+
+    def _cover_cache_dir(self) -> str:
+        path = os.path.join(self._app_files_dir, "cache", "cover_cache")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    @staticmethod
+    def _cover_cache_digest(key_path: str) -> str:
+        raw = str(key_path or "")
+        norm = raw if raw.startswith("content://") else os.path.abspath(raw)
+        return hashlib.sha1(norm.encode("utf-8", errors="replace")).hexdigest()[:20]
+
+    def get_cached_cover(self, key_path: str) -> Optional[Tuple[bytes, str]]:
+        if not key_path:
+            return None
+        cover_dir = os.path.join(self._app_files_dir, "cache", "cover_cache")
+        if not os.path.isdir(cover_dir):
+            return None
+        digest = self._cover_cache_digest(key_path)
+        for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp")):
+            cand = os.path.join(cover_dir, f"{digest}{ext}")
+            if os.path.isfile(cand) and os.path.getsize(cand) > 0:
+                try:
+                    with open(cand, "rb") as f:
+                        data = f.read()
+                    if data:
+                        return data, mime
+                except OSError:
+                    pass
+        return None
+
+    def save_cached_cover(self, key_path: str, img_bytes: bytes, mime: str = "image/jpeg") -> None:
+        if not key_path or not img_bytes:
+            return
+        cover_dir = self._cover_cache_dir()
+        digest = self._cover_cache_digest(key_path)
+        lower_mime = str(mime or "").lower()
+        target_ext = ".png" if "png" in lower_mime else (".webp" if "webp" in lower_mime else ".jpg")
+        for ext in (".jpg", ".png", ".webp"):
+            if ext != target_ext:
+                stale = os.path.join(cover_dir, f"{digest}{ext}")
+                if os.path.isfile(stale):
+                    try:
+                        os.remove(stale)
+                    except OSError:
+                        pass
+        target = os.path.join(cover_dir, f"{digest}{target_ext}")
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix=".cov_", suffix=target_ext, dir=cover_dir)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(img_bytes)
+                os.replace(tmp_path, target)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+        except Exception:
+            pass
+
+    def _delete_cached_cover(self, key_path: str) -> None:
+        if not key_path:
+            return
+        cover_dir = os.path.join(self._app_files_dir, "cache", "cover_cache")
+        if not os.path.isdir(cover_dir):
+            return
+        digest = self._cover_cache_digest(key_path)
+        for ext in (".jpg", ".png", ".webp"):
+            cand = os.path.join(cover_dir, f"{digest}{ext}")
+            if os.path.isfile(cand):
+                try:
+                    os.remove(cand)
+                except OSError:
+                    pass
+
+    def _list_saf_files_cached(self, tree_uri: str, force_refresh: bool = False) -> List[Dict[str, Any]]:
+        if not tree_uri:
+            return []
+        now = time.monotonic()
+        if not force_refresh:
+            with self._saf_index_lock:
+                cached = self._saf_index_cache.get(tree_uri)
+                if cached and (now - cached[0]) <= self._saf_index_ttl_sec:
+                    return list(cached[1])
+        entries = ffmpeg_bridge.list_saf_files(tree_uri)
+        with self._saf_index_lock:
+            self._saf_index_cache[tree_uri] = (time.monotonic(), list(entries))
+        return entries
+
+    def _query_owned_mediastore_audio(self, subfolder: str) -> List[Dict[str, Any]]:
+        host = getattr(ffmpeg_bridge, "_android_host", None)
+        if host is not None and hasattr(host, "queryOwnedMediaStoreAudioJson"):
+            try:
+                raw = str(host.queryOwnedMediaStoreAudioJson(subfolder or "BeatVault") or "[]")
+                parsed = json.loads(raw)
+                return parsed if isinstance(parsed, list) else []
+            except Exception as e:
+                logger.warning(f"queryOwnedMediaStoreAudioJson warning: {e}")
+                return []
+        custom_fn = getattr(ffmpeg_bridge, "_mediastore_querier", None)
+        if callable(custom_fn):
+            try:
+                items = custom_fn(subfolder or "BeatVault")
+                return list(items) if items else []
+            except Exception:
+                return []
+        return []
 
     def _find_saf_cache_path(self, entry: Dict[str, Any]) -> str:
         uri = str(entry.get("uri") or "")
@@ -420,10 +660,18 @@ class AndroidAppAPI:
             return None
         settings = self.get_settings().get("settings", {})
         tree_uri = str(settings.get("custom_tree_uri") or "").strip()
-        if not tree_uri:
-            return None
-        saf_entries = ffmpeg_bridge.list_saf_files(tree_uri)
-        match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
+        match = None
+        if tree_uri:
+            saf_entries = self._list_saf_files_cached(tree_uri, force_refresh=False)
+            match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
+            if not match:
+                saf_entries = self._list_saf_files_cached(tree_uri, force_refresh=True)
+                match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
+        elif settings.get("export_public_music") and doc_uri.startswith("content://media/"):
+            public_sub = str(settings.get("public_subfolder") or "BeatVault")
+            ms_entries = self._query_owned_mediastore_audio(public_sub)
+            match = next((e for e in ms_entries if e.get("uri") == doc_uri), None)
+
         if not match:
             return None
 
@@ -449,6 +697,9 @@ class AndroidAppAPI:
                 cache_map = self._load_json_cache("saf_meta_cache.json")
                 cache_map[doc_uri] = meta
                 self._save_json_cache("saf_meta_cache.json", cache_map)
+            cover = self.extract_embedded_cover_bytes(cache_path)
+            if cover:
+                self.save_cached_cover(doc_uri, cover[0], cover[1])
 
         return cache_path
 
@@ -456,16 +707,39 @@ class AndroidAppAPI:
         self,
         title: str = "",
         artist: str = "",
-        duration_sec: Optional[int] = None,
+        duration_sec: Optional[Any] = None,
         file_path: Optional[str] = None,
+        force_online: bool = False,
     ) -> Dict[str, Any]:
         if not title and not file_path:
             return {"success": False, "error": "Title is required"}
         try:
-            resolved_path = file_path
-            if resolved_path and str(resolved_path).startswith("content://"):
-                resolved_path = self.materialize_saf_uri(resolved_path) or resolved_path
-            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=resolved_path)
+            if force_online:
+                lyrics = LyricsService.fetch_lyrics(
+                    title or "",
+                    artist or "",
+                    duration_sec,
+                    file_path=None,
+                    force_online=True,
+                )
+                if not lyrics and file_path:
+                    resolved_path = (
+                        self.materialize_saf_uri(file_path) or file_path
+                        if str(file_path).startswith("content://")
+                        else file_path
+                    )
+                    lyrics = LyricsService.load_local_lyrics(resolved_path)
+            else:
+                resolved_path = file_path
+                if resolved_path and str(resolved_path).startswith("content://"):
+                    resolved_path = self.materialize_saf_uri(resolved_path) or resolved_path
+                lyrics = LyricsService.fetch_lyrics(
+                    title or "",
+                    artist or "",
+                    duration_sec,
+                    file_path=resolved_path,
+                    force_online=False,
+                )
             if lyrics:
                 return {"success": True, "lyrics": lyrics}
             return {"success": False, "error": "No lyrics found"}
@@ -476,12 +750,13 @@ class AndroidAppAPI:
     def _get_temp_cache_paths(self) -> List[str]:
         paths: List[str] = []
         tmp_root = tempfile.gettempdir()
-        for pattern in ("beatvault_dl_*", "spot_dl_*", "beatvault_cache_*", "share_tmp", "saf_cache"):
+        for pattern in ("beatvault_dl_*", "spot_dl_*", "beatvault_cache_*", "share_tmp", "saf_cache", "updates"):
             paths.extend(glob.glob(os.path.join(tmp_root, pattern)))
         app_cache = os.path.join(self._app_files_dir, "cache")
         if os.path.isdir(app_cache):
-            # Preserve persistent indexes like mediastore_uri_map.json when clearing temporary cache
-            for name in ("saf_cache", "saf_meta_cache.json", "id3_meta_cache.json", "updates"):
+            # Preserve persistent metadata & thumbnail caches (saf_meta_cache.json, id3_meta_cache.json,
+            # mediastore_uri_map.json, cover_cache) when clearing temporary engine cache.
+            for name in ("saf_cache", "share_tmp", "updates"):
                 candidate = os.path.join(app_cache, name)
                 if os.path.exists(candidate):
                     paths.append(candidate)
@@ -576,12 +851,80 @@ class AndroidAppAPI:
             "has_lrc": has_lrc,
         }
 
+    def _scan_saf_tracks(self, custom_tree_uri: str) -> Tuple[List[Dict[str, Any]], int, int, int]:
+        tracks: List[Dict[str, Any]] = []
+        flac_bytes = 0
+        mp3_bytes = 0
+        flac_count = 0
+
+        with self._meta_lock:
+            saf_meta_map = self._load_json_cache("saf_meta_cache.json")
+        saf_entries = sorted(
+            self._list_saf_files_cached(custom_tree_uri, force_refresh=True),
+            key=lambda e: int(e.get("last_modified_ms") or 0),
+            reverse=True,
+        )
+        for entry in saf_entries:
+            uri = str(entry.get("uri") or "")
+            name = str(entry.get("name") or "")
+            if not uri or not name:
+                continue
+            size_bytes = int(entry.get("size_bytes") or 0)
+            size_mb = round(size_bytes / (1024 * 1024), 2)
+            cache_candidate = self._find_saf_cache_path(entry)
+            cached_meta = saf_meta_map.get(uri) if isinstance(saf_meta_map.get(uri), dict) else None
+            if os.path.isfile(cache_candidate):
+                meta = self._inspect_local_audio_metadata(
+                    cache_candidate, name, has_lrc_default=bool(entry.get("has_lrc"))
+                )
+            elif cached_meta:
+                meta = dict(cached_meta)
+                meta["has_lrc"] = bool(entry.get("has_lrc") or meta.get("has_lrc"))
+            else:
+                meta = self._inspect_local_audio_metadata(
+                    "", name, has_lrc_default=bool(entry.get("has_lrc"))
+                )
+            if meta["isFlac"]:
+                flac_bytes += size_bytes
+                flac_count += 1
+            else:
+                mp3_bytes += size_bytes
+
+            encoded_uri = quote(uri, safe="")
+            tracks.append({
+                "id": f"saf-{hashlib.md5(uri.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                "title": meta["title"],
+                "artist": meta["artist"],
+                "album": meta["album"],
+                "duration": meta["duration"],
+                "duration_sec": meta["duration_sec"],
+                "quality": meta["quality"],
+                "bitrate": meta["bitrate"],
+                "size_bytes": size_bytes,
+                "size": size_mb,
+                "file_path": uri,
+                "destination_file": uri,
+                "saf_uri": uri,
+                "lrc_uri": str(entry.get("lrc_uri") or ""),
+                "is_saf": True,
+                "stream_url": f"/api/stream?path={encoded_uri}",
+                "cover_url": f"/api/cover?path={encoded_uri}",
+                "isFlac": meta["isFlac"],
+                "has_lrc": meta["has_lrc"],
+                "addedAt": int(entry.get("last_modified_ms") or 0),
+            })
+        return tracks, flac_bytes, mp3_bytes, flac_count
+
     def get_library_tracks(self, folder_path: str = "") -> Dict[str, Any]:
         settings = self.get_settings().get("settings", {})
         folder = self._resolve_safe_folder(folder_path or settings.get("destination_folder"))
         custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
-        destination_display = str(settings.get("destination_display") or "Music/BeatVault")
+        export_public_music = bool(settings.get("export_public_music", True))
         public_subfolder = str(settings.get("public_subfolder") or "BeatVault")
+        destination_display = str(
+            settings.get("destination_display")
+            or (f"Music/{public_subfolder}" if export_public_music else "Private App Vault")
+        )
         cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
 
         # Free disk space on target partition
@@ -597,113 +940,142 @@ class AndroidAppAPI:
         flac_bytes = 0
         mp3_bytes = 0
         flac_count = 0
-        seen_names = set()
 
         try:
-            # 1. Scan user-selected Android SAF folder when configured
             if custom_tree_uri:
-                with self._meta_lock:
-                    saf_meta_map = self._load_json_cache("saf_meta_cache.json")
-                saf_entries = sorted(
-                    ffmpeg_bridge.list_saf_files(custom_tree_uri),
-                    key=lambda e: int(e.get("last_modified_ms") or 0),
-                    reverse=True,
-                )
-                for entry in saf_entries:
-                    uri = str(entry.get("uri") or "")
-                    name = str(entry.get("name") or "")
-                    if not uri or not name:
-                        continue
-                    size_bytes = int(entry.get("size_bytes") or 0)
-                    size_mb = round(size_bytes / (1024 * 1024), 2)
-                    cache_candidate = self._find_saf_cache_path(entry)
-                    cached_meta = saf_meta_map.get(uri) if isinstance(saf_meta_map.get(uri), dict) else None
-                    if os.path.isfile(cache_candidate):
-                        meta = self._inspect_local_audio_metadata(
-                            cache_candidate, name, has_lrc_default=bool(entry.get("has_lrc"))
-                        )
-                    elif cached_meta:
-                        meta = dict(cached_meta)
-                        meta["has_lrc"] = bool(entry.get("has_lrc") or meta.get("has_lrc"))
-                    else:
-                        meta = self._inspect_local_audio_metadata(
-                            "", name, has_lrc_default=bool(entry.get("has_lrc"))
-                        )
-                    if meta["isFlac"]:
-                        flac_bytes += size_bytes
-                        flac_count += 1
-                    else:
-                        mp3_bytes += size_bytes
+                # SAF mode: isolate Library & storage stats to user-selected SAF folder only
+                tracks, flac_bytes, mp3_bytes, flac_count = self._scan_saf_tracks(custom_tree_uri)
+            else:
+                seen_names = set()
+                by_name_idx: Dict[str, int] = {}
 
-                    encoded_uri = quote(uri, safe="")
-                    seen_names.add(name.lower())
-                    tracks.append({
-                        "id": f"saf-{hashlib.md5(uri.encode('utf-8', errors='replace')).hexdigest()[:12]}",
-                        "title": meta["title"],
-                        "artist": meta["artist"],
-                        "album": meta["album"],
-                        "duration": meta["duration"],
-                        "duration_sec": meta["duration_sec"],
-                        "quality": meta["quality"],
-                        "bitrate": meta["bitrate"],
-                        "size_bytes": size_bytes,
-                        "size": size_mb,
-                        "file_path": uri,
-                        "destination_file": uri,
-                        "saf_uri": uri,
-                        "lrc_uri": str(entry.get("lrc_uri") or ""),
-                        "is_saf": True,
-                        "stream_url": f"/api/stream?path={encoded_uri}",
-                        "cover_url": f"/api/cover?path={encoded_uri}",
-                        "isFlac": meta["isFlac"],
-                        "has_lrc": meta["has_lrc"],
-                        "addedAt": int(entry.get("last_modified_ms") or 0),
-                    })
+                if folder and os.path.isdir(folder):
+                    entries = sorted(
+                        (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
+                        key=lambda e: e.stat().st_mtime,
+                        reverse=True,
+                    )
+                    for entry in entries:
+                        stat = entry.stat()
+                        size_bytes = stat.st_size
+                        size_mb = round(size_bytes / (1024 * 1024), 2)
+                        stem = os.path.splitext(entry.name)[0]
+                        has_lrc_disk = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
+                        meta = self._inspect_local_audio_metadata(entry.path, entry.name, has_lrc_default=has_lrc_disk)
 
-            # 2. Scan internal vault folder for locally stored tracks
-            if folder and os.path.isdir(folder):
-                entries = sorted(
-                    (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
-                    key=lambda e: e.stat().st_mtime,
-                    reverse=True,
-                )
-                for entry in entries:
-                    if custom_tree_uri and entry.name.lower() in seen_names:
-                        continue
-                    stat = entry.stat()
-                    size_bytes = stat.st_size
-                    size_mb = round(size_bytes / (1024 * 1024), 2)
-                    stem = os.path.splitext(entry.name)[0]
-                    has_lrc_disk = os.path.isfile(os.path.join(folder, f"{stem}.lrc"))
-                    meta = self._inspect_local_audio_metadata(entry.path, entry.name, has_lrc_default=has_lrc_disk)
+                        if meta["isFlac"]:
+                            flac_bytes += size_bytes
+                            flac_count += 1
+                        else:
+                            mp3_bytes += size_bytes
 
-                    if meta["isFlac"]:
-                        flac_bytes += size_bytes
-                        flac_count += 1
-                    else:
-                        mp3_bytes += size_bytes
+                        encoded_path = quote(entry.path, safe="")
+                        lower_name = entry.name.lower()
+                        seen_names.add(lower_name)
+                        by_name_idx[lower_name] = len(tracks)
+                        tracks.append({
+                            "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                            "title": meta["title"],
+                            "artist": meta["artist"],
+                            "album": meta["album"],
+                            "duration": meta["duration"],
+                            "duration_sec": meta["duration_sec"],
+                            "quality": meta["quality"],
+                            "bitrate": meta["bitrate"],
+                            "size_bytes": size_bytes,
+                            "size": size_mb,
+                            "file_path": entry.path,
+                            "destination_file": entry.path,
+                            "is_saf": False,
+                            "stream_url": f"/api/stream?path={encoded_path}",
+                            "cover_url": f"/api/cover?path={encoded_path}",
+                            "isFlac": meta["isFlac"],
+                            "has_lrc": meta["has_lrc"],
+                            "addedAt": int(stat.st_mtime * 1000),
+                        })
 
-                    encoded_path = quote(entry.path, safe="")
-                    tracks.append({
-                        "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
-                        "title": meta["title"],
-                        "artist": meta["artist"],
-                        "album": meta["album"],
-                        "duration": meta["duration"],
-                        "duration_sec": meta["duration_sec"],
-                        "quality": meta["quality"],
-                        "bitrate": meta["bitrate"],
-                        "size_bytes": size_bytes,
-                        "size": size_mb,
-                        "file_path": entry.path,
-                        "destination_file": entry.path,
-                        "is_saf": False,
-                        "stream_url": f"/api/stream?path={encoded_path}",
-                        "cover_url": f"/api/cover?path={encoded_path}",
-                        "isFlac": meta["isFlac"],
-                        "has_lrc": meta["has_lrc"],
-                        "addedAt": int(stat.st_mtime * 1000),
-                    })
+                if export_public_music:
+                    ms_entries = self._query_owned_mediastore_audio(public_subfolder)
+                    if ms_entries:
+                        with self._meta_lock:
+                            ms_map = self._load_json_cache("mediastore_uri_map.json")
+                            saf_meta_map = self._load_json_cache("saf_meta_cache.json")
+                        ms_map_dirty = False
+                        for ms_item in ms_entries:
+                            name = str(ms_item.get("name") or "").strip()
+                            ms_uri = str(ms_item.get("uri") or "").strip()
+                            if not name or not ms_uri:
+                                continue
+                            lower_name = name.lower()
+                            if name not in ms_map or ms_map.get(name, {}).get("uri") != ms_uri:
+                                ms_map[name] = {"uri": ms_uri, "subfolder": public_subfolder}
+                                ms_map_dirty = True
+
+                            if lower_name in seen_names:
+                                idx = by_name_idx[lower_name]
+                                tracks[idx]["mediastore_uri"] = ms_uri
+                                continue
+
+                            size_bytes = int(ms_item.get("size_bytes") or 0)
+                            size_mb = round(size_bytes / (1024 * 1024), 2)
+                            cache_candidate = self._find_saf_cache_path(ms_item)
+                            cached_meta = saf_meta_map.get(ms_uri) if isinstance(saf_meta_map.get(ms_uri), dict) else None
+                            local_ms_path = str(ms_item.get("path") or "").strip()
+                            if local_ms_path and os.path.isfile(local_ms_path):
+                                meta = self._inspect_local_audio_metadata(local_ms_path, name)
+                            elif os.path.isfile(cache_candidate):
+                                meta = self._inspect_local_audio_metadata(cache_candidate, name)
+                            elif cached_meta:
+                                meta = dict(cached_meta)
+                            else:
+                                meta = self._inspect_local_audio_metadata("", name)
+                                ms_title = str(ms_item.get("title") or "").strip()
+                                ms_artist = str(ms_item.get("artist") or "").strip()
+                                ms_album = str(ms_item.get("album") or "").strip()
+                                ms_dur_ms = int(ms_item.get("duration_ms") or 0)
+                                if ms_title:
+                                    meta["title"] = ms_title
+                                if ms_artist and ms_artist != "<unknown>":
+                                    meta["artist"] = ms_artist
+                                if ms_album and ms_album != "<unknown>":
+                                    meta["album"] = ms_album
+                                if ms_dur_ms > 0:
+                                    dur_sec = int(round(ms_dur_ms / 1000.0))
+                                    meta["duration_sec"] = dur_sec
+                                    meta["duration"] = f"{dur_sec // 60}:{dur_sec % 60:02d}"
+
+                            if meta["isFlac"]:
+                                flac_bytes += size_bytes
+                                flac_count += 1
+                            else:
+                                mp3_bytes += size_bytes
+
+                            encoded_uri = quote(ms_uri, safe="")
+                            seen_names.add(lower_name)
+                            tracks.append({
+                                "id": f"ms-{hashlib.md5(ms_uri.encode('utf-8', errors='replace')).hexdigest()[:12]}",
+                                "title": meta["title"],
+                                "artist": meta["artist"],
+                                "album": meta["album"],
+                                "duration": meta["duration"],
+                                "duration_sec": meta["duration_sec"],
+                                "quality": meta["quality"],
+                                "bitrate": meta["bitrate"],
+                                "size_bytes": size_bytes,
+                                "size": size_mb,
+                                "file_path": ms_uri,
+                                "destination_file": ms_uri,
+                                "mediastore_uri": ms_uri,
+                                "is_saf": False,
+                                "stream_url": f"/api/stream?path={encoded_uri}",
+                                "cover_url": f"/api/cover?path={encoded_uri}",
+                                "isFlac": meta["isFlac"],
+                                "has_lrc": meta["has_lrc"],
+                                "addedAt": int(ms_item.get("last_modified_ms") or 0),
+                            })
+                        if ms_map_dirty:
+                            with self._meta_lock:
+                                self._save_json_cache("mediastore_uri_map.json", ms_map)
 
             return {
                 "success": True,
@@ -733,9 +1105,43 @@ class AndroidAppAPI:
         if file_path.startswith("content://"):
             settings = self.get_settings().get("settings", {})
             tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+            if file_path.startswith("content://media/"):
+                subfolder = str(settings.get("public_subfolder") or "BeatVault")
+                ms_entries = self._query_owned_mediastore_audio(subfolder)
+                match = next((e for e in ms_entries if e.get("uri") == file_path), None)
+                fname = str((match or {}).get("name") or "")
+                with self._meta_lock:
+                    ms_map = self._load_json_cache("mediastore_uri_map.json")
+                    if not fname:
+                        for k, v in list(ms_map.items()):
+                            if isinstance(v, dict) and v.get("uri") == file_path:
+                                fname = k
+                                subfolder = str(v.get("subfolder") or subfolder)
+                                break
+                    if not match and not fname:
+                        return {"success": False, "error": "Track not found in MediaStore"}
+                    if fname and fname in ms_map:
+                        del ms_map[fname]
+                        self._save_json_cache("mediastore_uri_map.json", ms_map)
+                    meta_map = self._load_json_cache("saf_meta_cache.json")
+                    if file_path in meta_map:
+                        del meta_map[file_path]
+                        self._save_json_cache("saf_meta_cache.json", meta_map)
+                ffmpeg_bridge.delete_mediastore_track(fname, subfolder, file_path)
+                if match:
+                    cached = self._find_saf_cache_path(match)
+                    if os.path.isfile(cached):
+                        try:
+                            os.remove(cached)
+                        except OSError:
+                            pass
+                self._delete_cached_cover(file_path)
+                self._invalidate_storage_caches()
+                return {"success": True}
+
             if not tree_uri:
                 return {"success": False, "error": "No custom folder configured"}
-            saf_entries = ffmpeg_bridge.list_saf_files(tree_uri)
+            saf_entries = self._list_saf_files_cached(tree_uri, force_refresh=True)
             match = next((e for e in saf_entries if e.get("uri") == file_path), None)
             if not match:
                 return {"success": False, "error": "Track not found in selected folder"}
@@ -754,6 +1160,8 @@ class AndroidAppAPI:
                 if file_path in meta_map:
                     del meta_map[file_path]
                     self._save_json_cache("saf_meta_cache.json", meta_map)
+            self._delete_cached_cover(file_path)
+            self._invalidate_storage_caches()
             return {"success": True}
 
         settings = self.get_settings().get("settings", {})
@@ -768,7 +1176,7 @@ class AndroidAppAPI:
             lrc_path = f"{os.path.splitext(abs_target)[0]}.lrc"
             if os.path.exists(lrc_path):
                 os.remove(lrc_path)
-            # Also delete matching public MediaStore copy so phone Music apps stay synced
+            # Also delete matching public MediaStore copy and prune persistent metadata caches
             subfolder = str(settings.get("public_subfolder") or "BeatVault")
             stored_uri = ""
             with self._meta_lock:
@@ -778,7 +1186,20 @@ class AndroidAppAPI:
                     stored_uri = str(entry.get("uri") or "")
                     subfolder = str(entry.get("subfolder") or subfolder)
                     self._save_json_cache("mediastore_uri_map.json", ms_map)
+                id3_map = self._load_json_cache("id3_meta_cache.json")
+                if id3_map:
+                    removed_id3 = False
+                    for key_cand in (file_path, abs_target):
+                        if key_cand in id3_map:
+                            del id3_map[key_cand]
+                            removed_id3 = True
+                    if removed_id3:
+                        self._save_json_cache("id3_meta_cache.json", id3_map)
             ffmpeg_bridge.delete_mediastore_track(fname, subfolder, stored_uri)
+            self._delete_cached_cover(abs_target)
+            if stored_uri:
+                self._delete_cached_cover(stored_uri)
+            self._invalidate_storage_caches()
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -808,6 +1229,29 @@ class AndroidAppAPI:
             "freed_mb": round(freed_bytes / (1024 * 1024), 2),
         }
 
+    def _get_enriched_saf_entries(self, custom_tree_uri: str) -> List[Dict[str, Any]]:
+        if not custom_tree_uri:
+            return []
+        saf_entries = self._list_saf_files_cached(custom_tree_uri, force_refresh=True)
+        if not saf_entries:
+            return []
+        with self._meta_lock:
+            saf_meta_map = self._load_json_cache("saf_meta_cache.json")
+        enriched_saf = []
+        for entry in saf_entries:
+            uri = str(entry.get("uri") or "")
+            meta = saf_meta_map.get(uri) if uri else None
+            if isinstance(meta, dict) and (meta.get("title") or meta.get("artist")):
+                merged = dict(entry)
+                if meta.get("title"):
+                    merged["title"] = meta["title"]
+                if meta.get("artist"):
+                    merged["artist"] = meta["artist"]
+                enriched_saf.append(merged)
+            else:
+                enriched_saf.append(entry)
+        return enriched_saf
+
     def scan_duplicates(self, tracks: List[Dict[str, Any]], folder: str = "") -> Dict[str, Any]:
         if not isinstance(tracks, list):
             return {"success": False, "error": "Tracks must be a list"}
@@ -815,24 +1259,7 @@ class AndroidAppAPI:
         target_dir = self._resolve_safe_folder(folder or settings.get("destination_folder"))
         os.makedirs(target_dir, exist_ok=True)
         custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
-        saf_entries = ffmpeg_bridge.list_saf_files(custom_tree_uri) if custom_tree_uri else []
-        if saf_entries:
-            with self._meta_lock:
-                saf_meta_map = self._load_json_cache("saf_meta_cache.json")
-            enriched_saf = []
-            for entry in saf_entries:
-                uri = str(entry.get("uri") or "")
-                meta = saf_meta_map.get(uri) if uri else None
-                if isinstance(meta, dict) and (meta.get("title") or meta.get("artist")):
-                    merged = dict(entry)
-                    if meta.get("title"):
-                        merged["title"] = meta["title"]
-                    if meta.get("artist"):
-                        merged["artist"] = meta["artist"]
-                    enriched_saf.append(merged)
-                else:
-                    enriched_saf.append(entry)
-            saf_entries = enriched_saf
+        saf_entries = self._get_enriched_saf_entries(custom_tree_uri)
 
         saf_sig = tuple(
             (str(e.get("uri") or ""), int(e.get("size_bytes") or 0), int(e.get("last_modified_ms") or 0))
@@ -888,6 +1315,7 @@ class AndroidAppAPI:
         save_lrc_file: bool = True,
         concurrency: int = 2,
         embed_artwork: Optional[bool] = None,
+        auto_skip_duplicates: Optional[bool] = None,
     ) -> Dict[str, Any]:
         if self.current_worker and self.current_worker.stats.get("is_active"):
             if (self._worker_thread and not self._worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
@@ -915,10 +1343,20 @@ class AndroidAppAPI:
             conc_val = int(settings.get("concurrency", 2))
 
         resolved_artwork = bool(settings.get("embed_artwork", True)) if embed_artwork is None else bool(embed_artwork)
+        resolved_auto_skip = (
+            bool(settings.get("auto_skip_duplicates", True))
+            if auto_skip_duplicates is None
+            else bool(auto_skip_duplicates)
+        )
         export_pub = bool(settings.get("export_public_music", True))
         custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
         public_subfolder = str(settings.get("public_subfolder") or "BeatVault").strip() or "BeatVault"
-        saf_entries = ffmpeg_bridge.list_saf_files(custom_tree_uri) if custom_tree_uri else []
+        saf_entries = self._get_enriched_saf_entries(custom_tree_uri)
+
+        # Clear stale events from previous sessions while preserving monotonic sequence numbering
+        with self._event_lock:
+            self._events.clear()
+            start_seq = self._event_seq
 
         def on_progress(payload):
             self._emit_event("download_progress", payload)
@@ -926,6 +1364,28 @@ class AndroidAppAPI:
         def on_track_complete(payload):
             tr = payload.get("track") if isinstance(payload, dict) else None
             if isinstance(tr, dict):
+                replaced_saf = str(tr.pop("_replaced_saf_uri", "") or "")
+                replaced_local = str(tr.pop("_replaced_local_file", "") or "")
+                if replaced_saf:
+                    with self._meta_lock:
+                        meta_map = self._load_json_cache("saf_meta_cache.json")
+                        if replaced_saf in meta_map:
+                            del meta_map[replaced_saf]
+                            self._save_json_cache("saf_meta_cache.json", meta_map)
+                    self._delete_cached_cover(replaced_saf)
+                if replaced_local:
+                    old_fname = os.path.basename(replaced_local)
+                    with self._meta_lock:
+                        ms_map = self._load_json_cache("mediastore_uri_map.json")
+                        if old_fname in ms_map:
+                            del ms_map[old_fname]
+                            self._save_json_cache("mediastore_uri_map.json", ms_map)
+                        id3_map = self._load_json_cache("id3_meta_cache.json")
+                        for k_cand in (replaced_local, os.path.abspath(replaced_local)):
+                            id3_map.pop(k_cand, None)
+                        self._save_json_cache("id3_meta_cache.json", id3_map)
+                    self._delete_cached_cover(replaced_local)
+
                 if isinstance(tr.get("saf_meta"), dict) and tr.get("saf_uri"):
                     with self._meta_lock:
                         meta_map = self._load_json_cache("saf_meta_cache.json")
@@ -937,12 +1397,14 @@ class AndroidAppAPI:
                         ms_map = self._load_json_cache("mediastore_uri_map.json")
                         ms_map[fname] = {"uri": tr["mediastore_uri"], "subfolder": public_subfolder}
                         self._save_json_cache("mediastore_uri_map.json", ms_map)
+                self._invalidate_storage_caches()
             self._emit_event("track_complete", payload)
 
         def on_duplicate_detected(track, dup_info):
             self._emit_event("duplicate_detected", {"track": track, "duplicate_info": dup_info})
 
         def on_finished(stats):
+            self._invalidate_storage_caches()
             self._emit_event("download_finished", stats)
 
         self.current_worker = DownloadWorker(
@@ -963,11 +1425,20 @@ class AndroidAppAPI:
             custom_tree_uri=custom_tree_uri,
             public_subfolder=public_subfolder,
             extra_saf_entries=saf_entries,
+            auto_skip_duplicates=resolved_auto_skip,
+            wifi_only=bool(settings.get("wifi_only", False)),
+            connectivity_check_fn=ffmpeg_bridge.get_network_state,
+            on_cover_ready=self.save_cached_cover,
         )
 
         self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
         self._worker_thread.start()
-        return {"success": True, "message": "Download started", "destination_folder": target_folder}
+        return {
+            "success": True,
+            "message": "Download started",
+            "destination_folder": target_folder,
+            "latest_event_seq": start_seq,
+        }
 
     def respond_duplicate(self, decision: str = "skip", apply_to_all: bool = False) -> Dict[str, Any]:
         if not self.current_worker:
@@ -1001,9 +1472,17 @@ class AndroidAppAPI:
         return {"success": True}
 
     def get_status(self) -> Dict[str, Any]:
+        with self._event_lock:
+            latest_seq = self._event_seq
         if self.current_worker:
-            return {"success": True, "stats": self.current_worker.stats}
-        return {"success": False, "message": "Idle"}
+            snap = self.current_worker.get_stats_snapshot()
+            return {
+                "success": True,
+                "stats": snap,
+                "queue": snap.get("queue", []),
+                "latest_event_seq": latest_seq,
+            }
+        return {"success": False, "message": "Idle", "latest_event_seq": latest_seq}
 
     def get_version_info(self) -> Dict[str, Any]:
         return {"success": True, "info": get_version_info()}
@@ -1025,13 +1504,26 @@ class AndroidAppAPI:
         return removed
 
     def check_for_updates(self, manual: bool = False) -> Dict[str, Any]:
-        try:
-            return self._update_checker.check_for_updates(manual=manual)
-        except Exception as e:
-            return {
-                "success": False,
-                "update_available": False,
-                "current_version": self.version,
-                "latest_version": self.version,
-                "error": str(e),
-            }
+        now = time.monotonic()
+        with self._update_check_lock:
+            if (
+                not manual
+                and self._last_update_result is not None
+                and self._last_update_result.get("success")
+                and (now - self._last_update_check_ts) <= 15.0
+            ):
+                return dict(self._last_update_result)
+            try:
+                res = self._update_checker.check_for_updates(manual=manual)
+                if isinstance(res, dict) and res.get("success"):
+                    self._last_update_check_ts = time.monotonic()
+                    self._last_update_result = dict(res)
+                return res
+            except Exception as e:
+                return {
+                    "success": False,
+                    "update_available": False,
+                    "current_version": self.version,
+                    "latest_version": self.version,
+                    "error": str(e),
+                }

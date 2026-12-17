@@ -173,13 +173,14 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ffmpeg_bridge.set_android_foreground_notifier(None)
         ffmpeg_bridge.set_android_asset_reader(None)
         ffmpeg_bridge.set_android_connectivity_checker(None)
+        ffmpeg_bridge._mediastore_querier = None
         shutil.rmtree(self.temp_root, ignore_errors=True)
 
     def test_settings_persistence_and_clamping_across_restart(self):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.7")
+        self.assertEqual(initial["app_version"], "1.7.8")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -348,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.7")
+                self.assertEqual(health["version"], "1.7.8")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -909,8 +910,6 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "MIXED_CONTENT_ALWAYS_ALLOW",
             "allowFileAccess = true",
             "allowContentAccess = true",
-            "ClipboardManager",
-            "readClipboardText",
             "ACTION_DELETE",
             "getPackageInfo",
             "isLegacyDebugBuildInstalled",
@@ -935,12 +934,19 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "Range Not Satisfiable",
             "callApiAsync",
             "trustedAppOriginLoaded",
+            "readClipboardText",
+            "sync_android_storage_config",
+            "hasPersistedTreePermission",
         ):
             self.assertIn(required, main_kt)
 
         storage_kt = _read_text("app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt")
         self.assertIn("isShareableAudioFile", storage_kt)
         self.assertIn("isDescendantOrSame", storage_kt)
+        self.assertIn("queryOwnedMediaStoreAudioJson", storage_kt)
+
+        host_kt = _read_text("app", "src", "main", "java", "com", "beatvault", "android", "AndroidHostBridge.kt")
+        self.assertIn("queryOwnedMediaStoreAudioJson", host_kt)
 
         bridge_py = _read_text("app", "src", "main", "python", "mobile_server_bridge.py")
         for forbidden_py in ("ThreadingHTTPServer", "BaseHTTPRequestHandler", "http.server", "18765"):
@@ -1184,8 +1190,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as fh:
             main_kt = fh.read()
-        self.assertNotIn("readClipboardText", main_kt)
+        self.assertIn("readClipboardText", main_kt)
         self.assertIn("isPageLoaded", main_kt)
+        self.assertIn("__beatvaultPendingOpenUpdate", main_kt)
 
         with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt"), encoding="utf-8") as fh:
             storage_kt = fh.read()
@@ -1214,21 +1221,23 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "vinyl-halo-ring",
             "extractCoverColors",
             "SPECTRUM_CAPS",
+            "readClipboardText",
         ):
             self.assertIn(expected, ui_html)
-        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "readClipboardText", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES"):
+        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES"):
             self.assertNotIn(removed, ui_html)
-        for v177_setting in (
+        for v178_setting in (
             "setSaveLrcFile",
             "resetSettingsBtn",
             "privateVaultWarning",
             "mp3BitrateSection",
             "mp3BitrateModeHint",
-            "locOptionACard",
-            "locOptionBCard",
-            "ANDROID v1.7.7",
+            "storageModePublicCard",
+            "storageModeSafCard",
+            "storageModePrivateCard",
+            "ANDROID v1.7.8",
         ):
-            self.assertIn(v177_setting, ui_html)
+            self.assertIn(v178_setting, ui_html)
 
     def test_large_playlist_over_100_spotify_pagination_apple_expansion_and_cache(self):
         from unittest.mock import MagicMock
@@ -1501,8 +1510,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             self.assertGreater(res["freed_bytes"], 3500)
 
             self.assertFalse(os.path.exists(saf_files_cache))
-            self.assertFalse(os.path.exists(saf_meta))
-            self.assertFalse(os.path.exists(id3_meta))
+            # Persistent metadata & MediaStore index survive temporary cache cleanup
+            self.assertTrue(os.path.isfile(saf_meta))
+            self.assertTrue(os.path.isfile(id3_meta))
             self.assertFalse(os.path.exists(spot_dir))
             self.assertFalse(os.path.exists(share_dir))
             self.assertFalse(os.path.exists(tmp_saf_dir))
@@ -1541,6 +1551,487 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "libChooseFolderBtn",
         ):
             self.assertNotIn(dup_token, ui_html, f"Duplicate quality/folder control {dup_token} should live only in Settings")
+
+    def test_private_vault_persistence_storage_mode_and_settings_concurrency(self):
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+        # Switch to Private App Vault via /api/set_storage_mode
+        st, priv_res = router.dispatch_api(
+            "POST",
+            "/api/set_storage_mode",
+            json.dumps({"mode": "private", "subfolder": "BeatVault"}),
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(priv_res["success"])
+        self.assertFalse(priv_res["settings"]["export_public_music"])
+        self.assertEqual(priv_res["settings"]["destination_display"], "Private App Vault")
+        self.assertEqual(priv_res["settings"]["custom_tree_uri"], "")
+
+        # Simulate Android process restart: sync_android_storage_config with blank treeUri must preserve Private Vault!
+        api2 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        synced = api2.sync_android_storage_config("", "Music/BeatVault", "Workout")
+        self.assertTrue(synced["success"])
+        self.assertFalse(synced["settings"]["export_public_music"])
+        self.assertEqual(synced["settings"]["public_subfolder"], "Workout")
+        self.assertEqual(synced["settings"]["destination_display"], "Private App Vault")
+
+        # set_public_subfolder without explicit export_public preserves Private Vault when not switching from SAF
+        sub_only = api2.set_public_subfolder("LateNight")
+        self.assertFalse(sub_only["settings"]["export_public_music"])
+        self.assertEqual(sub_only["settings"]["destination_display"], "Private App Vault")
+
+        # Switching to SAF and back with explicit public mode restores Music/<subfolder>
+        st2, saf_res = router.dispatch_api(
+            "POST",
+            "/api/set_storage_mode",
+            json.dumps({"mode": "saf", "tree_uri": "content://tree/abc", "display_path": "SD Card/Music"}),
+        )
+        self.assertEqual(st2, 200)
+        self.assertTrue(saf_res["settings"]["export_public_music"])
+        self.assertEqual(saf_res["settings"]["custom_tree_uri"], "content://tree/abc")
+
+        sync_saf = api2.sync_android_storage_config("content://tree/abc", "SD Card/Music", "LateNight")
+        self.assertEqual(sync_saf["settings"]["custom_tree_uri"], "content://tree/abc")
+        self.assertEqual(sync_saf["settings"]["destination_display"], "SD Card/Music")
+
+        st3, pub_res = router.dispatch_api(
+            "POST",
+            "/api/set_storage_mode",
+            json.dumps({"mode": "public", "subfolder": "Gym"}),
+        )
+        self.assertEqual(st3, 200)
+        self.assertTrue(pub_res["settings"]["export_public_music"])
+        self.assertEqual(pub_res["settings"]["destination_display"], "Music/Gym")
+
+        # Thread-safe concurrent save_settings never corrupts settings.json
+        errors = []
+
+        def _writer(idx):
+            try:
+                for step in range(15):
+                    res = api2.save_settings({"concurrency": (idx + step) % 4 + 1})
+                    if not res.get("success"):
+                        errors.append(res)
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=_writer, args=(i,)) for i in range(6)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        self.assertEqual(errors, [])
+        self.assertTrue(api2.get_settings()["success"])
+
+    def test_saf_library_isolation_cover_cache_survival_and_mediastore_sync(self):
+        # Place an internal vault track that must NOT leak into SAF Library view/stats
+        internal_mp3 = os.path.join(self.music_dir, "Internal Only - Hidden.mp3")
+        with open(internal_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+
+        chosen_dir = os.path.join(self.temp_root, "SafIsolated")
+        os.makedirs(chosen_dir, exist_ok=True)
+        saf_mp3 = os.path.join(chosen_dir, "Saf Song - Saf Artist.mp3")
+        with open(saf_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        from mutagen.id3 import ID3, TIT2, TPE1, APIC
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="Saf Song"))
+        tags.add(TPE1(encoding=3, text="Saf Artist"))
+        tags.add(APIC(encoding=3, mime="image/png", type=3, desc="Cover", data=MINIMAL_PNG))
+        tags.save(saf_mp3, v2_version=3)
+
+        tree_uri = "content://com.android.externalstorage.documents/tree/primary%3ASafIsolated"
+        doc_uri = f"{tree_uri}/document/Saf%20Song%20-%20Saf%20Artist.mp3"
+        list_calls = []
+        copy_calls = []
+
+        def fake_list_saf(t_uri):
+            list_calls.append(t_uri)
+            st = os.stat(saf_mp3)
+            return [{
+                "uri": doc_uri,
+                "name": "Saf Song - Saf Artist.mp3",
+                "mime_type": "audio/mpeg",
+                "size_bytes": st.st_size,
+                "last_modified_ms": int(st.st_mtime * 1000),
+                "has_lrc": False,
+                "lrc_uri": "",
+            }]
+
+        def fake_copy_saf(uri, dest_path):
+            copy_calls.append(uri)
+            os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+            shutil.copy2(saf_mp3, dest_path)
+            return True
+
+        ffmpeg_bridge.set_android_saf_handlers(list_fn=fake_list_saf, copy_fn=fake_copy_saf)
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        api.apply_android_folder_selection(tree_uri, "Internal Storage/SafIsolated")
+        lib = api.get_library_tracks()
+        self.assertTrue(lib["success"])
+        self.assertEqual(len(lib["tracks"]), 1)
+        self.assertEqual(lib["tracks"][0]["title"], "Saf Song")
+        self.assertEqual(lib["stats"]["total_tracks"], 1)
+        self.assertEqual(lib["stats"]["total_bytes"], os.path.getsize(saf_mp3))
+
+        # First cover load materializes & populates cover_cache
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+        st1, mime1, payload1 = router.get_cover_payload(doc_uri)
+        self.assertEqual(st1, 200)
+        self.assertEqual(mime1, "image/png")
+        self.assertEqual(payload1, MINIMAL_PNG)
+        self.assertEqual(len(copy_calls), 1)
+
+        # Clear temporary engine cache (deletes saf_cache audio, keeps cover_cache + saf_meta_cache.json)
+        clr = api.clear_cache()
+        self.assertTrue(clr["success"])
+        self.assertTrue(os.path.isfile(os.path.join(self.files_dir, "cache", "saf_meta_cache.json")))
+
+        # Second cover load hits cover_cache directly without calling list_saf_files or copySafUriToFile!
+        list_count_before = len(list_calls)
+        copy_count_before = len(copy_calls)
+        st2, mime2, payload2 = router.get_cover_payload(doc_uri)
+        self.assertEqual(st2, 200)
+        self.assertEqual(mime2, "image/png")
+        self.assertEqual(payload2, MINIMAL_PNG)
+        self.assertEqual(len(list_calls), list_count_before)
+        self.assertEqual(len(copy_calls), copy_count_before)
+
+        # Switching to Public Music includes MediaStore-owned audio; Private Vault omits MediaStore query
+        ms_queries = []
+        ffmpeg_bridge._mediastore_querier = lambda sub: (
+            ms_queries.append(sub)
+            or [{
+                "uri": "content://media/external/audio/media/77",
+                "name": "External Public - Artist.mp3",
+                "mime_type": "audio/mpeg",
+                "size_bytes": 4096,
+                "last_modified_ms": 1700000000000,
+                "duration_ms": 125000,
+                "title": "External Public",
+                "artist": "Artist",
+                "album": "Public Album",
+            }]
+        )
+        try:
+            api.set_storage_mode("public", subfolder="BeatVault")
+            pub_lib = api.get_library_tracks()
+            self.assertEqual(ms_queries, ["BeatVault"])
+            titles = {t["title"] for t in pub_lib["tracks"]}
+            self.assertIn("External Public", titles)
+            self.assertIn("Internal Only", titles)
+
+            ms_queries.clear()
+            api.set_storage_mode("private", subfolder="BeatVault")
+            priv_lib = api.get_library_tracks()
+            self.assertEqual(ms_queries, [])
+            self.assertEqual([t["title"] for t in priv_lib["tracks"]], ["Internal Only"])
+        finally:
+            ffmpeg_bridge._mediastore_querier = None
+
+    def test_lyrics_service_duration_strings_short_timestamps_sylt_and_force_online(self):
+        from lyrics_service import LyricsService
+        from mutagen.id3 import ID3, SYLT
+
+        # 1. 1-3 digit LRC timestamps
+        self.assertEqual(LyricsService.parse_timecode("[1:23.45]"), 83.45)
+        self.assertEqual(LyricsService.parse_timecode("[2:05.5]"), 125.5)
+        parsed = LyricsService.parse_lrc("[1:23.45]First\n[2:05.5]Second")
+        self.assertEqual(parsed, [{"time": 83.45, "text": "First"}, {"time": 125.5, "text": "Second"}])
+
+        # 2. SYLT frame extraction
+        sylt_mp3 = os.path.join(self.music_dir, "Sylt Song - Sylt Artist.mp3")
+        with open(sylt_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        tags = ID3()
+        tags.add(SYLT(encoding=3, lang="eng", format=2, type=1, desc="Sync", text=[("Hello SYLT", 1500), ("World SYLT", 65250)]))
+        tags.save(sylt_mp3, v2_version=3)
+        local = LyricsService.load_local_lyrics(sylt_mp3)
+        self.assertIsNotNone(local)
+        self.assertIn("[00:01.50]Hello SYLT", local["synced"])
+        self.assertIn("[01:05.25]World SYLT", local["synced"])
+        self.assertIn("World SYLT", local["plain"])
+
+        # 3. String duration_sec ("3:30" -> 210) & force_online bypassing local .lrc
+        lrc_mp3 = os.path.join(self.music_dir, "Local Track - Artist.mp3")
+        with open(lrc_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        with open(os.path.splitext(lrc_mp3)[0] + ".lrc", "w", encoding="utf-8") as lf:
+            lf.write("[00:01.00]Stale local line")
+
+        class FakeResp:
+            status_code = 200
+            @staticmethod
+            def json():
+                return {"plainLyrics": "Fresh online", "syncedLyrics": "[00:02.00]Fresh online"}
+
+        captured_params = []
+
+        def fake_get(url, params=None, **kwargs):
+            captured_params.append((url, dict(params or {})))
+            return FakeResp()
+
+        with patch("lyrics_service.requests.get", side_effect=fake_get):
+            offline_res = LyricsService.fetch_lyrics("Local Track", "Artist", duration_sec="3:30", file_path=lrc_mp3)
+            self.assertEqual(offline_res["synced"], "[00:01.00]Stale local line")
+            self.assertEqual(captured_params, [])
+
+            online_res = LyricsService.fetch_lyrics(
+                "Local Track", "Artist", duration_sec="3:30", file_path=lrc_mp3, force_online=True
+            )
+            self.assertEqual(online_res["synced"], "[00:02.00]Fresh online")
+            self.assertEqual(captured_params[0][1]["duration"], 210)
+
+            api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+            st, api_res = router.dispatch_api(
+                "POST",
+                "/api/get_lyrics",
+                json.dumps({
+                    "title": "Local Track",
+                    "artist": "Artist",
+                    "duration_sec": "3:30",
+                    "file_path": lrc_mp3,
+                    "force_online": True,
+                }),
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(api_res["success"])
+            self.assertEqual(api_res["lyrics"]["synced"], "[00:02.00]Fresh online")
+
+    def test_duplicate_detector_word_boundary_and_empty_id3_artist(self):
+        from duplicate_detector import DuplicateDetector
+        from mutagen.id3 import ID3, TIT2
+
+        # Word boundary checks
+        self.assertTrue(DuplicateDetector._contains_phrase("hello", "hello world"))
+        self.assertFalse(DuplicateDetector._contains_phrase("hello", "helloween"))
+
+        for fname in ("Hello World - Adele.mp3", "Helloween - Adele.mp3"):
+            with open(os.path.join(self.music_dir, fname), "wb") as f:
+                f.write(make_minimal_mp3_bytes())
+
+        # Empty ID3 artist must NOT match a different artist at 1.0
+        unknown_artist_mp3 = os.path.join(self.music_dir, "mystery_file.mp3")
+        with open(unknown_artist_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="Dream"))
+        tags.save(unknown_artist_mp3, v2_version=3)
+
+        det = DuplicateDetector(self.music_dir)
+        self.assertIsNone(det.check_duplicate("Hello", "Adele"))
+        self.assertIsNone(det.check_duplicate("Dream", "Coldplay"))
+        self.assertIsNotNone(det.check_duplicate("Dream", ""))
+
+        # Exact title + artist match still hits cleanly
+        exact_mp3 = os.path.join(self.music_dir, "Hello - Adele.mp3")
+        with open(exact_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+        det.refresh_cache()
+        hit = det.check_duplicate("Hello", "Adele")
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["match_type"], "filename_exact")
+
+    def test_download_worker_autoskip_progress_format_replace_export_fail_and_wifi(self):
+        # 1. Non-100% progress for failed/cancelled tracks
+        w_prog = DownloadWorker(tracks=[{"id": "p1", "title": "FailTrack", "artist": "Art"}], destination_folder=self.music_dir)
+        emitted = []
+        w_prog.on_track_complete = lambda payload: emitted.append(payload)
+        t_fail = {"id": "f1", "title": "F", "artist": "A", "status": "failed", "progress": 42.0}
+        w_prog._emit_track_complete(t_fail)
+        self.assertEqual(emitted[-1]["percent"], 42.0)
+        self.assertEqual(t_fail["progress"], 42.0)
+
+        # 2. auto_skip_duplicates=True forwarded via AndroidAppAPI.start_download skips without UI modal
+        existing_mp3 = os.path.join(self.music_dir, "Skyline - Pulse.mp3")
+        with open(existing_mp3, "wb") as f:
+            f.write(make_minimal_mp3_bytes())
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        api.save_settings({"auto_skip_duplicates": True, "export_public_music": False})
+        res_skip = api.start_download([{"id": "sk1", "title": "Skyline", "artist": "Pulse"}])
+        self.assertTrue(res_skip["success"])
+        self.assertIn("latest_event_seq", res_skip)
+        api._worker_thread.join(timeout=10)
+        self.assertEqual(api.current_worker.stats["skipped"], 1)
+        events_after = api.poll_events(0)
+        self.assertFalse(any(e["event"] == "duplicate_detected" for e in events_after["events"]))
+        status_res = api.get_status()
+        self.assertIn("latest_event_seq", status_res)
+        self.assertIn("queue", status_res)
+
+        # 3. Format-switch duplicate replace (.mp3 -> .flac), real album tag, FLAC plain-only .lrc guard
+        ms_deleted = []
+        ms_exported = []
+        ffmpeg_bridge.set_android_mediastore_deleter(lambda fn, sub, uri: (ms_deleted.append(fn) or True))
+        ffmpeg_bridge.set_android_mediastore_exporter(
+            lambda path, title="", artist="", album="", tree_uri="", subfolder="": (
+                ms_exported.append((os.path.basename(path), album)) or f"content://media/external/audio/media/{len(ms_exported)}"
+            )
+        )
+        def fake_jni_write(in_p, out_p, codec, bitrate):
+            with open(out_p, "wb") as f:
+                f.write(make_minimal_flac_bytes() if codec == "flac" else make_minimal_mp3_bytes())
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(fake_jni_write)
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.tmpl = opts["outtmpl"]
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def extract_info(self, query, download=True):
+                with open(self.tmpl.replace("%(ext)s", "webm"), "wb") as rf:
+                    rf.write(b"RAW")
+                return {"title": query, "duration": 180}
+
+        trk_rep = {"id": "rep1", "index": 1, "title": "Skyline", "artist": "Pulse", "album": "Midnight LP", "duration_ms": 180000}
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value={"plain": "Plain only", "synced": "", "source": "Test"}):
+            w_rep = DownloadWorker(
+                tracks=[trk_rep],
+                destination_folder=self.music_dir,
+                playlist_title="Playlist Fallback",
+                audio_quality="flac",
+                embed_lyrics=True,
+                save_lrc_file=True,
+                export_public_music=True,
+            )
+            w_rep.on_duplicate_detected = lambda tr, info: w_rep.provide_duplicate_decision("replace")
+            w_rep.run()
+
+        self.assertEqual(w_rep.stats["completed"], 1)
+        self.assertFalse(os.path.exists(existing_mp3))
+        new_flac = os.path.join(self.music_dir, "Skyline - Pulse.flac")
+        self.assertTrue(os.path.isfile(new_flac))
+        self.assertFalse(os.path.exists(os.path.splitext(new_flac)[0] + ".lrc"))
+        self.assertEqual(ms_deleted, ["Skyline - Pulse.mp3"])
+        self.assertEqual(ms_exported, [("Skyline - Pulse.flac", "Midnight LP")])
+
+        # 4. SAF format-switch replace deletes old_uri + lrc_uri + updates extra_saf_entries;
+        #    and export_to_mediastore returning None fails explicitly instead of marking completed
+        saf_deleted = []
+        ffmpeg_bridge.set_android_saf_handlers(
+            delete_fn=lambda au, lu="": (saf_deleted.append((au, lu)) or True)
+        )
+        ffmpeg_bridge.set_android_mediastore_exporter(
+            lambda path, title="", artist="", album="", tree_uri="", subfolder="": "content://tree/1/doc/new.flac"
+        )
+        w_saf_rep = DownloadWorker(
+            tracks=[{"id": "sr1", "title": "SafHit", "artist": "Art"}],
+            destination_folder=self.music_dir,
+            audio_quality="flac",
+            custom_tree_uri="content://tree/1",
+            extra_saf_entries=[{
+                "uri": "content://tree/1/doc/old.mp3",
+                "name": "SafHit - Art.mp3",
+                "size_bytes": 1234,
+                "has_lrc": True,
+                "lrc_uri": "content://tree/1/doc/old.lrc",
+            }],
+        )
+        w_saf_rep.on_duplicate_detected = lambda tr, info: w_saf_rep.provide_duplicate_decision("replace")
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value=None):
+            w_saf_rep.run()
+        self.assertEqual(w_saf_rep.stats["completed"], 1)
+        self.assertEqual(saf_deleted, [("content://tree/1/doc/old.mp3", "content://tree/1/doc/old.lrc")])
+        self.assertEqual([e["uri"] for e in w_saf_rep.extra_saf_entries], ["content://tree/1/doc/new.flac"])
+
+        # Export returning None with active custom_tree_uri fails cleanly
+        ffmpeg_bridge.set_android_mediastore_exporter(lambda *a, **kw: None)
+        fail_saf_trk = {"id": "sf1", "title": "BrokenSaf", "artist": "Art"}
+        w_saf_fail = DownloadWorker(
+            tracks=[fail_saf_trk],
+            destination_folder=self.music_dir,
+            custom_tree_uri="content://tree/1",
+        )
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value=None):
+            w_saf_fail.run()
+        self.assertEqual(w_saf_fail.stats["failed"], 1)
+        self.assertEqual(fail_saf_trk["status"], "failed")
+        self.assertEqual(fail_saf_trk["error_message"], "Failed to export file to selected phone folder")
+
+        # 5. wifi_only mid-batch check stops gracefully when Wi-Fi disconnects
+        wifi_trk = {"id": "wf1", "title": "CellularStop", "artist": "Art"}
+        w_wifi = DownloadWorker(
+            tracks=[wifi_trk],
+            destination_folder=self.music_dir,
+            wifi_only=True,
+            connectivity_check_fn=lambda: {"connected": True, "is_wifi": False, "is_metered": True},
+        )
+        w_wifi.run()
+        self.assertEqual(w_wifi.stats["failed"], 1)
+        self.assertIn("Wi-Fi Only", wifi_trk["error_message"])
+
+        # 6. start_download clears stale prior-session events while advancing sequence numbers
+        prev_seq = api.get_status()["latest_event_seq"]
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.fetch_lyrics", return_value=None):
+            ffmpeg_bridge.set_android_mediastore_exporter(lambda *a, **kw: None)
+            api.save_settings({"export_public_music": False, "custom_tree_uri": ""})
+            start2 = api.start_download([{"id": "new1", "title": "Fresh Session", "artist": "Art"}])
+            self.assertEqual(start2["latest_event_seq"], prev_seq)
+            api._worker_thread.join(timeout=10)
+        polled = api.poll_events(since=prev_seq)
+        self.assertTrue(all(e["seq"] > prev_seq for e in polled["events"]))
+        self.assertFalse(any(e["event"] == "duplicate_detected" for e in polled["events"]))
+
+        # 7. pause/resume preserves 'converting' status; cancel_track matches precisely & deletes late-cancelled output
+        conv_track = {"id": "p_conv", "title": "PauseConv", "artist": "Art"}
+        w_pause = DownloadWorker(tracks=[conv_track], destination_folder=self.music_dir)
+        conv_track["status"] = "converting"
+        conv_track["status_message"] = "Converting audio to 192kbps MP3..."
+        w_pause.stats["active_tracks"] = [conv_track]
+        w_pause.pause()
+        self.assertEqual(conv_track["status"], "paused")
+        self.assertEqual(conv_track["status_message"], "Paused during conversion")
+        w_pause.resume()
+        self.assertEqual(conv_track["status"], "converting")
+        self.assertEqual(conv_track["status_message"], "Converting audio to 192kbps MP3...")
+
+        # cancel_track(title='Same', artist='Artist One') must NOT cancel 'Same' by 'Artist Two'
+        ffmpeg_cancel_calls = []
+        ffmpeg_bridge.set_android_ffmpeg_canceller(lambda: ffmpeg_cancel_calls.append(True))
+        t_one = {"id": "c_one", "title": "Same", "artist": "Artist One"}
+        t_two = {"id": "c_two", "title": "Same", "artist": "Artist Two"}
+        w_ct = DownloadWorker(tracks=[t_one, t_two], destination_folder=self.music_dir, export_public_music=False)
+        w_ct.cancel_track(title="Same", artist="Artist One")
+        self.assertTrue(w_ct._is_cancelled(t_one))
+        self.assertFalse(w_ct._is_cancelled(t_two))
+        # No active FFmpeg on c_one yet -> cancel_active_ffmpeg NOT invoked prematurely
+        self.assertEqual(ffmpeg_cancel_calls, [])
+
+        # Cancelling while track finishes FFmpeg cleans up saved file and marks cancelled
+        t_late = {"id": "late1", "title": "LateCancel", "artist": "Art"}
+        def late_cancel_ffmpeg(in_p, out_p, codec, bitrate):
+            with open(out_p, "wb") as f:
+                f.write(make_minimal_mp3_bytes())
+            w_late.cancel_track(track_id="late1")
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(late_cancel_ffmpeg)
+        w_late = DownloadWorker(tracks=[t_late], destination_folder=self.music_dir, export_public_music=False)
+        with patch("downloader.yt_dlp.YoutubeDL", FakeYDL), \
+             patch.object(DownloadWorker, "_resolve_cover_bytes", return_value=None), \
+             patch("downloader.LyricsService.embed_lyrics_to_mp3", return_value=True):
+            w_late.run()
+        self.assertEqual(w_late.stats["cancelled"], 1)
+        self.assertEqual(w_late.stats["completed"], 0)
+        self.assertEqual(t_late["status"], "cancelled")
+        self.assertFalse(os.path.exists(os.path.join(self.music_dir, "LateCancel - Art.mp3")))
 
 
 if __name__ == "__main__":

@@ -131,13 +131,24 @@ class BeatVaultLocalRouter:
             return (416, 0, -1)
         return (206, start, min(end, file_size - 1))
 
-    def get_cover_payload(self, raw_path: str) -> Tuple[int, str, bytes]:
+    def _find_or_extract_cover(self, raw_path: str) -> Optional[Tuple[bytes, str]]:
+        if raw_path:
+            cached_cover = self.api.get_cached_cover(raw_path)
+            if cached_cover:
+                return cached_cover
         resolved_file = self.resolve_readable_path(raw_path)
         if resolved_file and os.path.isfile(resolved_file):
             cover = self.api.extract_embedded_cover_bytes(resolved_file)
             if cover:
-                img_bytes, mime = cover
-                return (200, mime, img_bytes)
+                self.api.save_cached_cover(raw_path, cover[0], cover[1])
+                return cover
+        return None
+
+    def get_cover_payload(self, raw_path: str) -> Tuple[int, str, bytes]:
+        cover = self._find_or_extract_cover(raw_path)
+        if cover:
+            img_bytes, mime = cover
+            return (200, mime, img_bytes)
         fallback = self.read_static("assets/icon_transparent.png") or b""
         return (200 if fallback else 404, "image/png", fallback)
 
@@ -206,6 +217,7 @@ class BeatVaultLocalRouter:
                         save_lrc_file=payload.get("save_lrc_file", True),
                         concurrency=payload.get("concurrency", 2),
                         embed_artwork=payload.get("embed_artwork", None),
+                        auto_skip_duplicates=payload.get("auto_skip_duplicates", None),
                     ),
                 )
             if route == "/api/respond_duplicate":
@@ -233,6 +245,7 @@ class BeatVaultLocalRouter:
                         payload.get("artist", ""),
                         payload.get("duration_sec", None),
                         payload.get("file_path", None),
+                        bool(payload.get("force_online", False)),
                     ),
                 )
             if route == "/api/get_library_tracks":
@@ -245,7 +258,7 @@ class BeatVaultLocalRouter:
                 return (200, api.check_for_updates(bool(payload.get("manual", False))))
             if route == "/api/set_storage_location":
                 if payload.get("reset"):
-                    return (200, api.set_public_subfolder("BeatVault"))
+                    return (200, api.set_public_subfolder("BeatVault", export_public=True))
                 if payload.get("custom_tree_uri"):
                     return (
                         200,
@@ -254,7 +267,24 @@ class BeatVaultLocalRouter:
                             payload.get("destination_display", ""),
                         ),
                     )
-                return (200, api.set_public_subfolder(payload.get("public_subfolder", "BeatVault")))
+                export_pub = payload.get("export_public_music", payload.get("export_public", None))
+                return (
+                    200,
+                    api.set_public_subfolder(
+                        payload.get("public_subfolder", "BeatVault"),
+                        export_public=export_pub,
+                    ),
+                )
+            if route == "/api/set_storage_mode":
+                return (
+                    200,
+                    api.set_storage_mode(
+                        mode=payload.get("mode", "public"),
+                        subfolder=payload.get("subfolder") or payload.get("public_subfolder") or "",
+                        tree_uri=payload.get("tree_uri") or payload.get("custom_tree_uri") or "",
+                        display_path=payload.get("display_path") or payload.get("destination_display") or "",
+                    ),
+                )
             return (404, {"success": False, "error": "Unknown API endpoint"})
 
         return (405, {"success": False, "error": "Method not allowed"})
@@ -296,17 +326,14 @@ def resolve_stream_path(raw_path: str) -> str:
 
 def get_cover_payload_json(raw_path: str) -> str:
     router = _router_instance
-    api = _api_instance
-    if router is None or api is None:
+    if router is None:
         return json.dumps({"found": False})
-    resolved = router.resolve_readable_path(raw_path)
-    if resolved and os.path.isfile(resolved):
-        cover = api.extract_embedded_cover_bytes(resolved)
-        if cover:
-            img_bytes, mime = cover
-            return json.dumps({
-                "found": True,
-                "mime": mime,
-                "b64": base64.b64encode(img_bytes).decode("ascii"),
-            })
+    cover = router._find_or_extract_cover(raw_path)
+    if cover:
+        img_bytes, mime = cover
+        return json.dumps({
+            "found": True,
+            "mime": mime,
+            "b64": base64.b64encode(img_bytes).decode("ascii"),
+        })
     return json.dumps({"found": False})

@@ -42,6 +42,10 @@ class DownloadWorker:
         custom_tree_uri: str = "",
         public_subfolder: str = "BeatVault",
         extra_saf_entries: Optional[List[Dict[str, Any]]] = None,
+        auto_skip_duplicates: bool = False,
+        wifi_only: bool = False,
+        connectivity_check_fn: Optional[Callable[[], Dict[str, Any]]] = None,
+        on_cover_ready: Optional[Callable[[str, bytes, str], None]] = None,
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -55,6 +59,10 @@ class DownloadWorker:
         self.custom_tree_uri = str(custom_tree_uri or "").strip()
         self.public_subfolder = str(public_subfolder or "BeatVault").strip() or "BeatVault"
         self.extra_saf_entries = list(extra_saf_entries or [])
+        self.auto_skip_duplicates = bool(auto_skip_duplicates)
+        self.wifi_only = bool(wifi_only)
+        self.connectivity_check_fn = connectivity_check_fn
+        self.on_cover_ready = on_cover_ready
         self.max_concurrency = max(1, min(int(max_concurrency or 2), 4))
 
         self.on_progress = on_progress
@@ -73,6 +81,10 @@ class DownloadWorker:
         self._detector_lock = threading.Lock()
         self._reserved_paths = set()
         self._duplicate_prompt_lock = threading.Lock()
+        self._duplicate_state_lock = threading.Lock()
+        self._waiting_duplicate_track: Optional[Dict[str, Any]] = None
+        self._active_ffmpeg_keys = set()
+        self._ffmpeg_other_cancel_seq = 0
 
         self._duplicate_response_event = threading.Event()
         self._duplicate_decision = None
@@ -100,27 +112,72 @@ class DownloadWorker:
         artist = str(track.get("artist", "")).strip().lower()
         return f"ta:{title}|{artist}"
 
+    @staticmethod
+    def _track_matches_keys(track: Dict[str, Any], key_set: set) -> bool:
+        tid = str(track.get("id") or "").strip()
+        if tid and f"id:{tid}" in key_set:
+            return True
+        t_norm = str(track.get("title") or "").strip().lower()
+        a_norm = str(track.get("artist") or "").strip().lower()
+        if t_norm and f"ta:{t_norm}|{a_norm}" in key_set:
+            return True
+        if t_norm and f"title:{t_norm}" in key_set:
+            return True
+        return False
+
     def _is_cancelled(self, track: Optional[Dict[str, Any]] = None) -> bool:
         if self._stop_event.is_set():
             return True
         if track is not None:
-            key = self._get_track_key(track)
-            title_key = f"title:{str(track.get('title', '')).strip().lower()}"
             with self._stats_lock:
-                if key in self._cancelled_track_keys or title_key in self._cancelled_track_keys:
+                if self._track_matches_keys(track, self._cancelled_track_keys):
                     return True
         return False
+
+    @staticmethod
+    def _mark_track_paused(track: Dict[str, Any]) -> bool:
+        cur_status = track.get("status", "downloading")
+        if cur_status in ("completed", "failed", "cancelled", "skipped", "paused"):
+            return False
+        track["_pre_pause_status"] = cur_status
+        track["_pre_pause_message"] = track.get("status_message", "")
+        track["status"] = "paused"
+        if cur_status == "checking":
+            track["status_message"] = "Paused during duplicate check"
+        elif cur_status == "converting":
+            track["status_message"] = "Paused during conversion"
+        else:
+            track["status_message"] = "Paused by user"
+        return True
+
+    @staticmethod
+    def _restore_track_from_pause(track: Dict[str, Any]) -> bool:
+        if track.get("status") != "paused":
+            return False
+        prev_status = track.pop("_pre_pause_status", None) or "downloading"
+        if prev_status == "paused":
+            prev_status = "downloading"
+        prev_msg = track.pop("_pre_pause_message", "")
+        track["status"] = prev_status
+        if prev_msg and not prev_msg.startswith("Paused"):
+            track["status_message"] = prev_msg
+        elif prev_status == "converting":
+            track["status_message"] = "Resuming audio conversion..."
+        elif prev_status == "checking":
+            track["status_message"] = "Checking mobile library for duplicates..."
+        else:
+            track["status_message"] = "Resuming download..."
+        return True
 
     def _wait_if_paused(self, track: Optional[Dict[str, Any]] = None) -> bool:
         if self._is_cancelled(track):
             return False
         if not self._pause_event.is_set():
-            prev_status = track.get("status", "downloading") if track is not None else "downloading"
-            prev_msg = track.get("status_message", "") if track is not None else ""
             if track is not None:
-                track["status"] = "paused"
-                track["status_message"] = "Paused by user"
-                self._emit_progress(track, track.get("progress", 0), "", "Paused")
+                with self._stats_lock:
+                    changed = self._mark_track_paused(track)
+                if changed:
+                    self._emit_progress(track, track.get("progress", 0), "", "Paused")
             while not self._pause_event.is_set():
                 if self._is_cancelled(track):
                     return False
@@ -128,19 +185,42 @@ class DownloadWorker:
             if self._is_cancelled(track):
                 return False
             if track is not None:
-                track["status"] = "downloading" if prev_status == "paused" else prev_status
-                track["status_message"] = prev_msg if prev_msg and prev_msg != "Paused by user" else "Resuming download..."
-                self._emit_progress(track, track.get("progress", 0), "", "")
+                with self._stats_lock:
+                    restored = self._restore_track_from_pause(track)
+                if restored:
+                    self._emit_progress(track, track.get("progress", 0), "", "")
         return not self._is_cancelled(track)
+
+    def _check_connectivity(self, track: Optional[Dict[str, Any]] = None) -> bool:
+        if not self.wifi_only or self.connectivity_check_fn is None:
+            return True
+        try:
+            net = self.connectivity_check_fn() or {}
+        except Exception:
+            return True
+        if not net.get("connected", True):
+            if track is not None:
+                track["error_message"] = "No internet connection detected"
+            return False
+        if not net.get("is_wifi", True):
+            if track is not None:
+                track["error_message"] = "Wi-Fi Only mode is enabled (Wi-Fi disconnected)"
+            return False
+        return True
 
     def cancel(self):
         self._stop_event.set()
         self._pause_event.set()
+        with self._duplicate_state_lock:
+            self._waiting_duplicate_track = None
+            self._duplicate_decision = None
         self._duplicate_response_event.set()
         with self._stats_lock:
             self.stats["is_cancelled"] = True
             self.stats["is_paused"] = False
             for t in list(self.stats.get("active_tracks", [])):
+                t.pop("_pre_pause_status", None)
+                t.pop("_pre_pause_message", None)
                 t["status"] = "cancelled"
                 t["status_message"] = "Cancelled by user"
         ffmpeg_bridge.cancel_active_ffmpeg()
@@ -148,24 +228,54 @@ class DownloadWorker:
 
     def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> bool:
         matched = False
+        should_cancel_ffmpeg = False
+        should_wake_dup = False
+        tid = str(track_id or "").strip()
+        t_norm = str(title or "").strip().lower()
+        a_norm = str(artist or "").strip().lower()
+
         with self._stats_lock:
-            if track_id:
-                self._cancelled_track_keys.add(f"id:{track_id}")
+            target_keys = set()
+            all_known = list(self.tracks) + list(self.stats.get("active_tracks", []))
+            if tid:
+                target_keys.add(f"id:{tid}")
+                has_exact_id = any(str(tr.get("id") or "").strip() == tid for tr in all_known)
+                if not has_exact_id and t_norm:
+                    if a_norm:
+                        target_keys.add(f"ta:{t_norm}|{a_norm}")
+                    else:
+                        target_keys.add(f"title:{t_norm}")
+            elif t_norm and a_norm:
+                target_keys.add(f"ta:{t_norm}|{a_norm}")
+            elif t_norm:
+                target_keys.add(f"title:{t_norm}")
+
+            self._cancelled_track_keys.update(target_keys)
+            if any(self._track_matches_keys(tr, target_keys) for tr in self.tracks):
                 matched = True
-            if title:
-                t_norm = str(title).strip().lower()
-                a_norm = str(artist or "").strip().lower()
-                self._cancelled_track_keys.add(f"ta:{t_norm}|{a_norm}")
-                self._cancelled_track_keys.add(f"title:{t_norm}")
-                matched = True
+
             for t in list(self.stats.get("active_tracks", [])):
-                if (track_id and t.get("id") == track_id) or (
-                    title and str(t.get("title", "")).strip().lower() == str(title).strip().lower()
-                ):
+                if self._track_matches_keys(t, target_keys):
+                    t.pop("_pre_pause_status", None)
+                    t.pop("_pre_pause_message", None)
                     t["status"] = "cancelled"
                     t["status_message"] = "Cancelled by user"
                     matched = True
-        self._duplicate_response_event.set()
+                    if self._get_track_key(t) in self._active_ffmpeg_keys:
+                        should_cancel_ffmpeg = True
+
+            if should_cancel_ffmpeg:
+                self._ffmpeg_other_cancel_seq += 1
+
+        with self._duplicate_state_lock:
+            waiting_tr = self._waiting_duplicate_track
+            if waiting_tr is not None and self._is_cancelled(waiting_tr):
+                should_wake_dup = True
+
+        if should_wake_dup:
+            self._duplicate_response_event.set()
+        if should_cancel_ffmpeg:
+            ffmpeg_bridge.cancel_active_ffmpeg()
         return matched
 
     def pause(self):
@@ -173,31 +283,34 @@ class DownloadWorker:
         with self._stats_lock:
             self.stats["is_paused"] = True
             active_snapshot = list(self.stats.get("active_tracks", []))
-        for track in active_snapshot:
-            if track.get("status") not in ("completed", "failed", "cancelled", "skipped"):
-                track["status"] = "paused"
-                track["status_message"] = "Paused by user"
-                self._emit_progress(track, track.get("progress", 0), "", "Paused")
+            to_emit = []
+            for track in active_snapshot:
+                if self._mark_track_paused(track):
+                    to_emit.append(track)
+        for track in to_emit:
+            self._emit_progress(track, track.get("progress", 0), "", "Paused")
         ffmpeg_bridge.update_foreground_notification(True, "Downloads paused", self.stats["completed"], self.stats["total"])
 
     def resume(self):
         with self._stats_lock:
             self.stats["is_paused"] = False
             active_snapshot = list(self.stats.get("active_tracks", []))
-        for track in active_snapshot:
-            if track.get("status") == "paused":
-                track["status"] = "downloading"
-                track["status_message"] = "Resuming download..."
-                self._emit_progress(track, track.get("progress", 0), "", "")
+            to_emit = []
+            for track in active_snapshot:
+                if self._restore_track_from_pause(track):
+                    to_emit.append(track)
+        for track in to_emit:
+            self._emit_progress(track, track.get("progress", 0), "", "")
         self._pause_event.set()
         ffmpeg_bridge.update_foreground_notification(True, "Downloading music...", self.stats["completed"], self.stats["total"])
 
     def provide_duplicate_decision(self, decision: str, apply_to_all: bool = False):
-        self._duplicate_decision = decision
-        if apply_to_all:
-            self._apply_to_all_duplicates = True
-            self._remembered_duplicate_decision = decision
-        self._duplicate_response_event.set()
+        with self._duplicate_state_lock:
+            self._duplicate_decision = decision
+            if apply_to_all:
+                self._apply_to_all_duplicates = True
+                self._remembered_duplicate_decision = decision
+            self._duplicate_response_event.set()
 
     def run(self):
         with self._stats_lock:
@@ -231,6 +344,75 @@ class DownloadWorker:
 
         if self.on_finished:
             self.on_finished(self.stats)
+
+    def get_stats_snapshot(self) -> Dict[str, Any]:
+        """Returns a thread-safe snapshot of worker stats and track queue state."""
+        with self._stats_lock:
+            snap = dict(self.stats)
+            snap["active_tracks"] = [dict(t) for t in self.stats.get("active_tracks", [])]
+            queue = []
+            for t in self.tracks:
+                if not isinstance(t, dict):
+                    continue
+                queue.append({
+                    "id": t.get("id") or f"{t.get('title', '')}|{t.get('artist', '')}",
+                    "title": t.get("title", ""),
+                    "artist": t.get("artist", ""),
+                    "album": t.get("album", ""),
+                    "cover_url": t.get("cover_url", ""),
+                    "status": t.get("status", "queued"),
+                    "status_message": t.get("status_message", ""),
+                    "progress": t.get("progress", 0),
+                    "quality": t.get("quality", ""),
+                    "destination_file": t.get("destination_file", ""),
+                })
+            snap["queue"] = queue
+            return snap
+
+    def _cleanup_cancelled_outputs(self, track: Dict[str, Any], target_path: str) -> None:
+        """Removes any partial or finalized output created for a cancelled track."""
+        saf_uri = str(track.get("saf_uri") or "")
+        ms_uri = str(track.get("mediastore_uri") or "")
+        if self.custom_tree_uri and saf_uri:
+            lrc_u = ""
+            with self._detector_lock:
+                for e in self.extra_saf_entries:
+                    if e.get("uri") == saf_uri:
+                        lrc_u = str(e.get("lrc_uri") or "")
+                        break
+                self.extra_saf_entries = [e for e in self.extra_saf_entries if e.get("uri") != saf_uri]
+            try:
+                ffmpeg_bridge.delete_saf_file(saf_uri, lrc_u)
+            except Exception:
+                pass
+        elif ms_uri and target_path:
+            try:
+                ffmpeg_bridge.delete_mediastore_track(
+                    os.path.basename(target_path), self.public_subfolder, ms_uri
+                )
+            except Exception:
+                pass
+
+        if target_path:
+            lrc_path = f"{os.path.splitext(target_path)[0]}.lrc"
+            for fpath in (target_path, lrc_path):
+                if os.path.isfile(fpath):
+                    try:
+                        os.remove(fpath)
+                    except OSError:
+                        pass
+
+        for k in ("destination_file", "saf_uri", "mediastore_uri", "saf_meta", "_replace_saf_uri", "_replace_saf_lrc_uri", "_replace_existing_path", "_replaced_saf_uri", "_replaced_local_file", "_pre_pause_status", "_pre_pause_message"):
+            track.pop(k, None)
+
+    def _resolve_track_album(self, track: Dict[str, Any]) -> str:
+        raw_album = str(track.get("album") or "").strip()
+        if raw_album and raw_album.lower() not in ("unknown", "unknown album", "n/a", "none"):
+            return raw_album
+        fallback = str(self.playlist_title or "").strip()
+        if fallback and not fallback.startswith("Search: "):
+            return fallback
+        return "BeatVault"
 
     def _target_extension(self) -> str:
         raw_quality = str(self.audio_quality or "192").strip().lower()
@@ -271,39 +453,14 @@ class DownloadWorker:
             track["duplicate_info"] = dup_info
 
             decision = None
-            if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
-                decision = self._remembered_duplicate_decision
+            if self.auto_skip_duplicates:
+                decision = "skip"
             else:
-                with self._duplicate_prompt_lock:
-                    if self._is_cancelled(track):
-                        track["status"] = "cancelled"
-                        track["status_message"] = "Cancelled by user"
-                        track.pop("destination_file", None)
-                        with self._stats_lock:
-                            if track in self.stats["active_tracks"]:
-                                self.stats["active_tracks"].remove(track)
-                            self.stats["cancelled"] += 1
-                        self._emit_track_complete(track)
-                        return
+                with self._duplicate_state_lock:
                     if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
                         decision = self._remembered_duplicate_decision
-                    elif not self.on_duplicate_detected:
-                        decision = "skip"
-                    else:
-                        track["status"] = "duplicate_prompt"
-                        track["status_message"] = "Duplicate detected. Awaiting decision..."
-                        self._duplicate_decision = None
-                        self._duplicate_response_event.clear()
-
-                        self.on_duplicate_detected(track, dup_info)
-
-                        while not self._is_cancelled(track) and self._duplicate_decision is None:
-                            self._duplicate_response_event.wait(timeout=0.3)
-                            if self._duplicate_decision is not None:
-                                break
-                            if self._duplicate_response_event.is_set() and not self._is_cancelled(track):
-                                # Woken by unrelated single-track cancellation; continue awaiting this track's decision
-                                self._duplicate_response_event.clear()
+                if decision is None:
+                    with self._duplicate_prompt_lock:
                         if self._is_cancelled(track):
                             track["status"] = "cancelled"
                             track["status_message"] = "Cancelled by user"
@@ -314,7 +471,43 @@ class DownloadWorker:
                                 self.stats["cancelled"] += 1
                             self._emit_track_complete(track)
                             return
-                        decision = self._duplicate_decision
+                        with self._duplicate_state_lock:
+                            if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
+                                decision = self._remembered_duplicate_decision
+                        if decision is None and not self.on_duplicate_detected:
+                            decision = "skip"
+                        elif decision is None:
+                            track["status"] = "duplicate_prompt"
+                            track["status_message"] = "Duplicate detected. Awaiting decision..."
+                            with self._duplicate_state_lock:
+                                self._waiting_duplicate_track = track
+                                self._duplicate_decision = None
+                                self._duplicate_response_event.clear()
+
+                            self.on_duplicate_detected(track, dup_info)
+
+                            while True:
+                                if self._is_cancelled(track):
+                                    with self._duplicate_state_lock:
+                                        self._waiting_duplicate_track = None
+                                        self._duplicate_decision = None
+                                    track["status"] = "cancelled"
+                                    track["status_message"] = "Cancelled by user"
+                                    track.pop("destination_file", None)
+                                    with self._stats_lock:
+                                        if track in self.stats["active_tracks"]:
+                                            self.stats["active_tracks"].remove(track)
+                                        self.stats["cancelled"] += 1
+                                    self._emit_track_complete(track)
+                                    return
+                                with self._duplicate_state_lock:
+                                    if self._duplicate_decision is not None:
+                                        decision = self._duplicate_decision
+                                        self._duplicate_decision = None
+                                        self._waiting_duplicate_track = None
+                                        break
+                                    self._duplicate_response_event.clear()
+                                self._duplicate_response_event.wait(timeout=0.3)
 
             if decision == "skip":
                 track["status"] = "skipped"
@@ -356,11 +549,14 @@ class DownloadWorker:
             saf_snapshot = list(self.extra_saf_entries)
             if allow_overwrite and dup_info:
                 existing_ref = str(dup_info.get("existing_file_path") or "")
+                track["_replace_existing_path"] = existing_ref
                 if existing_ref.startswith("content://"):
                     existing_name = dup_info.get("existing_file_name") or f"{track_title} - {track_artist}"
                     stem, _ = os.path.splitext(self.detector.sanitize_filename(existing_name))
                     target_path = os.path.join(self.destination_folder, f"{stem}{target_ext}")
                     track["_replace_saf_uri"] = existing_ref
+                    matched_saf = next((e for e in saf_snapshot if e.get("uri") == existing_ref), None)
+                    track["_replace_saf_lrc_uri"] = str((matched_saf or {}).get("lrc_uri") or "")
                 else:
                     stem, _ = os.path.splitext(existing_ref)
                     target_path = f"{stem}{target_ext}"
@@ -394,11 +590,20 @@ class DownloadWorker:
             with self._detector_lock:
                 self._reserved_paths.discard(os.path.abspath(target_path))
 
+        is_cancelled_final = self._is_cancelled(track)
+        if is_cancelled_final:
+            self._cleanup_cancelled_outputs(track, target_path)
+
         with self._stats_lock:
             if track in self.stats["active_tracks"]:
                 self.stats["active_tracks"].remove(track)
+            track.pop("_pre_pause_status", None)
+            track.pop("_pre_pause_message", None)
+            track.pop("_replace_existing_path", None)
+            track.pop("_replace_saf_uri", None)
+            track.pop("_replace_saf_lrc_uri", None)
 
-            if self._is_cancelled(track) and not success:
+            if is_cancelled_final:
                 track["status"] = "cancelled"
                 track["status_message"] = "Cancelled by user"
                 track.pop("destination_file", None)
@@ -442,18 +647,23 @@ class DownloadWorker:
             })
 
     def _emit_track_complete(self, track: Dict[str, Any]):
-        track["percent"] = 100.0
-        track["progress"] = 100.0
+        status = track.get("status", "completed")
+        if status in ("completed", "skipped"):
+            pct = 100.0
+        else:
+            pct = float(track.get("progress") or track.get("percent") or 0.0)
+        track["percent"] = round(pct, 1)
+        track["progress"] = track["percent"]
         track["speed"] = ""
         track["eta"] = ""
         if self.on_track_complete:
             self.on_track_complete({
                 "track": track,
                 "stats": self.stats,
-                "percent": 100.0,
+                "percent": track["percent"],
                 "speed": "",
                 "eta": "",
-                "status": track.get("status", "completed"),
+                "status": status,
                 "status_message": track.get("status_message", "Completed"),
             })
 
@@ -548,10 +758,14 @@ class DownloadWorker:
     def _download_and_convert(self, track: Dict[str, Any], final_output_path: str) -> bool:
         title = track.get("title", "")
         artist = track.get("artist", "")
+        album_name = self._resolve_track_album(track)
         target_duration = (track.get("duration_ms", 0) or 0) / 1000.0
 
         if not self._wait_if_paused(track):
             track["error_message"] = "Download cancelled by user"
+            return False
+
+        if not self._check_connectivity(track):
             return False
 
         candidates = self._smart_find_source_candidates(track)
@@ -570,9 +784,18 @@ class DownloadWorker:
         track["quality"] = "FLAC Lossless" if is_flac else f"{bitrate}kbps MP3"
         track["isFlac"] = is_flac
 
+        last_conn_check = 0.0
+
         def ytdl_progress_hook(d):
+            nonlocal last_conn_check
             if not self._wait_if_paused(track):
                 raise Exception("Download cancelled by user")
+
+            now = time.monotonic()
+            if self.wifi_only and (now - last_conn_check) >= 1.0:
+                last_conn_check = now
+                if not self._check_connectivity(track):
+                    raise RuntimeError(track.get("error_message") or "Wi-Fi Only mode is enabled")
 
             status = d.get("status")
             if status == "downloading":
@@ -633,6 +856,9 @@ class DownloadWorker:
                         track["error_message"] = "Download cancelled by user"
                         return False
 
+                    if not self._check_connectivity(track):
+                        return False
+
                     if cand_idx > 0 or prof_idx > 0:
                         self._cleanup_temp_audio_files(temp_dir)
                         track["status"] = "downloading"
@@ -676,6 +902,8 @@ class DownloadWorker:
                         if self._is_cancelled(track) or "cancelled by user" in str(attempt_err).lower():
                             track["error_message"] = "Download cancelled by user"
                             return False
+                        if not self._check_connectivity(track):
+                            return False
                         last_error = attempt_err
                         logger.warning(
                             f"Download attempt failed for '{title}' (candidate {cand_idx + 1}, profile {prof_idx + 1}): {attempt_err}"
@@ -699,21 +927,48 @@ class DownloadWorker:
             track["status_message"] = "Encoding FLAC Lossless..." if is_flac else f"Converting audio to {bitrate}kbps MP3..."
             self._emit_progress(track, 84.0)
 
+            if not self._wait_if_paused(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
+
             ext = ".flac" if is_flac else ".mp3"
             converted_file = os.path.join(temp_dir, f"converted_output{ext}")
-            ok, err_msg = ffmpeg_bridge.convert_audio(raw_audio_file, converted_file, codec=codec, bitrate=bitrate)
+            track_key = self._get_track_key(track)
+            ok = False
+            err_msg = ""
+            for _conv_try in range(2):
+                with self._stats_lock:
+                    self._active_ffmpeg_keys.add(track_key)
+                    cancel_seq_before = self._ffmpeg_other_cancel_seq
+                try:
+                    ok, err_msg = ffmpeg_bridge.convert_audio(raw_audio_file, converted_file, codec=codec, bitrate=bitrate)
+                finally:
+                    with self._stats_lock:
+                        self._active_ffmpeg_keys.discard(track_key)
+                        other_cancelled = self._ffmpeg_other_cancel_seq != cancel_seq_before
+                if ok or self._is_cancelled(track) or not other_cancelled:
+                    break
+
+            if self._is_cancelled(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
+
             if not ok or not os.path.exists(converted_file):
                 track["error_message"] = err_msg or "Audio conversion failed"
                 return False
 
-            if self._is_cancelled(track):
+            if not self._wait_if_paused(track):
                 track["error_message"] = "Download cancelled by user"
                 return False
 
             track["status"] = "converting"
             track["status_message"] = "Embedding metadata & cover art..."
             self._emit_progress(track, 91.0)
-            self._embed_tags(converted_file, track, is_flac=is_flac, yt_thumbnail=yt_thumbnail)
+            cover_data = self._embed_tags(converted_file, track, is_flac=is_flac, yt_thumbnail=yt_thumbnail)
+
+            if self._is_cancelled(track):
+                track["error_message"] = "Download cancelled by user"
+                return False
 
             os.makedirs(os.path.dirname(os.path.abspath(final_output_path)), exist_ok=True)
             if os.path.exists(final_output_path):
@@ -748,43 +1003,69 @@ class DownloadWorker:
                         if lyrics:
                             synced_text = (lyrics.get("synced") or "").strip()
                             plain_text = (lyrics.get("plain") or "").strip()
-                            lrc_text = synced_text or plain_text
-                            if lrc_text:
-                                if self.embed_lyrics:
-                                    flac_audio = FLAC(final_output_path)
-                                    if plain_text or lrc_text:
-                                        flac_audio["lyrics"] = plain_text or lrc_text
-                                    if synced_text:
-                                        flac_audio["syncedlyrics"] = synced_text
-                                    flac_audio.save()
-                                if self.save_lrc_file:
-                                    lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
-                                    with open(lrc_path, "w", encoding="utf-8") as lf:
-                                        lf.write(lrc_text)
+                            if self.embed_lyrics and (plain_text or synced_text):
+                                flac_audio = FLAC(final_output_path)
+                                derived_plain = plain_text
+                                if not derived_plain and synced_text:
+                                    derived_plain = "\n".join(
+                                        e["text"] for e in LyricsService.parse_lrc(synced_text) if e.get("text")
+                                    )
+                                if derived_plain or synced_text:
+                                    flac_audio["lyrics"] = derived_plain or synced_text
+                                if synced_text:
+                                    flac_audio["syncedlyrics"] = synced_text
+                                flac_audio.save()
+                            if self.save_lrc_file and synced_text:
+                                lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
+                                with open(lrc_path, "w", encoding="utf-8") as lf:
+                                    lf.write(synced_text)
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
 
-            # Publish to user-chosen SAF folder OR Android's public Music/<subfolder> directory
             lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
-            if self.custom_tree_uri or self.export_public_music:
-                if self.custom_tree_uri and track.get("_replace_saf_uri"):
-                    old_uri = track["_replace_saf_uri"]
-                    try:
-                        ffmpeg_bridge.delete_saf_file(old_uri, "")
-                    except Exception:
-                        pass
+            if self._is_cancelled(track):
+                for tmp_f in (final_output_path, lrc_path):
+                    if os.path.isfile(tmp_f):
+                        try:
+                            os.remove(tmp_f)
+                        except OSError:
+                            pass
+                track["error_message"] = "Download cancelled by user"
+                return False
 
+            # Publish to user-chosen SAF folder OR Android's public Music/<subfolder> directory
+            cover_target_key = final_output_path
+            old_local_path = str(track.get("_replace_existing_path") or "")
+            if self.custom_tree_uri or self.export_public_music:
                 ms_uri = ffmpeg_bridge.export_to_mediastore(
                     final_output_path,
                     title=title,
                     artist=artist,
-                    album=self.playlist_title or "BeatVault",
+                    album=album_name,
                     tree_uri=self.custom_tree_uri,
                     subfolder=self.public_subfolder,
                 )
-                if ms_uri:
+                if not ms_uri:
+                    if self.custom_tree_uri:
+                        for tmp_f in (final_output_path, lrc_path):
+                            if os.path.isfile(tmp_f):
+                                try:
+                                    os.remove(tmp_f)
+                                except Exception:
+                                    pass
+                        track["error_message"] = "Failed to export file to selected phone folder"
+                        return False
+                else:
                     track["mediastore_uri"] = ms_uri
                     if self.custom_tree_uri:
+                        old_uri = str(track.get("_replace_saf_uri") or "")
+                        old_lrc_uri = str(track.get("_replace_saf_lrc_uri") or "")
+                        if old_uri and old_uri != ms_uri:
+                            try:
+                                ffmpeg_bridge.delete_saf_file(old_uri, old_lrc_uri)
+                            except Exception:
+                                pass
+                            track["_replaced_saf_uri"] = old_uri
                         saved_size = os.path.getsize(final_output_path) if os.path.isfile(final_output_path) else 0
                         has_lrc_exported = os.path.isfile(lrc_path)
                         duration_s = int(round(target_duration)) if target_duration > 0 else 0
@@ -806,7 +1087,7 @@ class DownloadWorker:
                             "name": os.path.basename(final_output_path),
                             "title": title,
                             "artist": artist,
-                            "album": self.playlist_title or "BeatVault",
+                            "album": album_name,
                             "duration_sec": duration_s,
                             "duration": f"{duration_s // 60}:{duration_s % 60:02d}" if duration_s > 0 else "0:00",
                             "bitrate": actual_bitrate,
@@ -817,10 +1098,12 @@ class DownloadWorker:
                         }
                         track["saf_uri"] = ms_uri
                         track["destination_file"] = ms_uri
+                        cover_target_key = ms_uri
+                        exported_lrc_uri = ""
                         if has_lrc_exported:
-                            ffmpeg_bridge.export_companion_to_tree(
+                            exported_lrc_uri = ffmpeg_bridge.export_companion_to_tree(
                                 lrc_path, self.custom_tree_uri, "application/octet-stream"
-                            )
+                            ) or ""
                         # Clean up internal staging file so user's chosen phone folder holds the single saved copy
                         for tmp_f in (final_output_path, lrc_path):
                             if os.path.isfile(tmp_f):
@@ -829,11 +1112,42 @@ class DownloadWorker:
                                 except Exception:
                                     pass
                         with self._detector_lock:
+                            if old_uri:
+                                self.extra_saf_entries = [
+                                    e for e in self.extra_saf_entries if e.get("uri") != old_uri
+                                ]
                             self.extra_saf_entries.append({
                                 "uri": ms_uri,
                                 "name": track["saf_meta"]["name"],
+                                "title": title,
+                                "artist": artist,
                                 "size_bytes": saved_size,
+                                "has_lrc": has_lrc_exported,
+                                "lrc_uri": exported_lrc_uri,
                             })
+
+            # Remove replaced local / MediaStore track if its filename/extension changed (e.g. .mp3 <-> .flac)
+            if old_local_path and not old_local_path.startswith("content://"):
+                try:
+                    if os.path.abspath(old_local_path) != os.path.abspath(final_output_path):
+                        if os.path.isfile(old_local_path):
+                            os.remove(old_local_path)
+                        old_lrc = f"{os.path.splitext(old_local_path)[0]}.lrc"
+                        new_lrc = f"{os.path.splitext(final_output_path)[0]}.lrc"
+                        if os.path.abspath(old_lrc) != os.path.abspath(new_lrc) and os.path.isfile(old_lrc):
+                            os.remove(old_lrc)
+                        ffmpeg_bridge.delete_mediastore_track(
+                            os.path.basename(old_local_path), self.public_subfolder, ""
+                        )
+                        track["_replaced_local_file"] = old_local_path
+                except Exception as rep_err:
+                    logger.debug(f"Old file replacement cleanup warning: {rep_err}")
+
+            if cover_data and self.on_cover_ready and not self._is_cancelled(track):
+                try:
+                    self.on_cover_ready(cover_target_key, cover_data[0], cover_data[1])
+                except Exception:
+                    pass
 
             return True
 
@@ -898,7 +1212,7 @@ class DownloadWorker:
     ):
         title = track.get("title", "")
         artist = track.get("artist", "")
-        album = self.playlist_title or "BeatVault"
+        album = self._resolve_track_album(track)
         cover_data = self._resolve_cover_bytes(track, yt_thumbnail)
 
         if is_flac:
@@ -922,7 +1236,7 @@ class DownloadWorker:
                 flac_audio.save()
             except Exception as e:
                 logger.warning(f"FLAC tag embedding failed: {e}")
-            return
+            return cover_data
 
         try:
             mp3_audio = MP3(audio_path, ID3=ID3)
@@ -943,3 +1257,4 @@ class DownloadWorker:
             mp3_audio.save(v2_version=3)
         except Exception as e:
             logger.warning(f"ID3 tag embedding failed: {e}")
+        return cover_data

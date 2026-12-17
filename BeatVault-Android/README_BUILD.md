@@ -1,6 +1,6 @@
 # BeatVault Android (`.apk`) Build & Verification Guide
 
-Isolated Native Android Studio / Gradle project for **BeatVault v1.7.7** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
+Isolated Native Android Studio / Gradle project for **BeatVault v1.7.8** (`com.beatvault.android`), built inside `BeatVault-Android/` so Desktop BeatVault (`gui/index.html`, `api.py`, `main.py`, `downloader.py`) remains completely untouched.
 
 ## Architecture Summary
 - **UI Layer:** Offline-capable HTTPS `WebView` (`WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/mobile_gui/index.html`, zero cleartext HTTP or open loopback sockets) with Desktop feature parity (Ingest with full `>100` track playlists + direct search, Inspector, Queue, Mobile Library, Artwork Vinyl Showcase + Audio Spectrum Visualizer + Synced Karaoke Lyrics, native device hardware volume playback, Settings & 4 Studio Accent Themes).
@@ -34,7 +34,7 @@ gradle wrapper --gradle-version 8.9
 ```
 
 ## Offline Backend & UI Integrity Tests
-Run all `14` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
+Run all `21` Python unit and local HTTP integration tests (`tests/test_android_backend.py`) without requiring an Android device:
 ```powershell
 cd "C:\Users\aadit\Desktop\Website Projects\BeatVault\BeatVault-Android"
 python -B -m unittest discover -s tests -v

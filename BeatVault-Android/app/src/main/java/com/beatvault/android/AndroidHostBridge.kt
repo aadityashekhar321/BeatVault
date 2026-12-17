@@ -48,6 +48,10 @@ class AndroidHostBridge(private val context: Context) {
         return StorageHelper.deleteMediaStoreAudio(context, fileName, subfolder, storedUriStr)
     }
 
+    fun queryOwnedMediaStoreAudioJson(subfolder: String): String {
+        return StorageHelper.queryOwnedMediaStoreAudioJson(context, subfolder)
+    }
+
     fun exportToMediaStore(filePath: String, title: String, artist: String, album: String): String? {
         return StorageHelper.exportAudioToPublicMusic(context, filePath, title, artist, album)
     }

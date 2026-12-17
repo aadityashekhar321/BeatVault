@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -46,12 +48,15 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val TAG = "BeatVaultMain"
         private const val EXTRA_OPEN_UPDATE = "extra_open_update"
         private const val NOTIFICATION_ID_UPDATE = 4211
         private const val APP_ORIGIN_HOST = "appassets.androidplatform.net"
@@ -129,27 +134,48 @@ class MainActivity : AppCompatActivity() {
         if (treeUri == null) {
             return@registerForActivityResult
         }
+        var persistError: String? = null
         try {
             val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             contentResolver.takePersistableUriPermission(treeUri, takeFlags)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "takePersistableUriPermission failed for $treeUri: ${e.message}")
+            persistError = e.message ?: "Permission could not be persisted"
+        }
+
+        val uriString = treeUri.toString()
+        if (persistError != null || !StorageHelper.hasPersistedTreePermission(applicationContext, uriString)) {
+            val errMsg = persistError ?: "Folder write permission was not persisted"
+            Log.w(TAG, "Folder selection aborted; permission not persisted for $uriString: $errMsg")
+            val errPayload = JSONObject().apply {
+                put("success", false)
+                put("error", errMsg)
+            }
+            val quotedErr = JSONObject.quote(errPayload.toString())
+            Toast.makeText(this, "Could not grant persistent folder access: $errMsg", Toast.LENGTH_LONG).show()
+            webView.evaluateJavascript(
+                "window.onAndroidFolderPicked && window.onAndroidFolderPicked(JSON.parse($quotedErr));",
+                null
+            )
+            return@registerForActivityResult
         }
 
         val displayPath = StorageHelper.saveChosenTreeUri(applicationContext, treeUri)
-        val uriString = treeUri.toString()
         val payload = JSONObject().apply {
+            put("success", true)
             put("custom_tree_uri", uriString)
             put("destination_display", displayPath)
             put("mode", "saf")
         }
 
-        Thread {
+        apiExecutor.execute {
             try {
                 val py = Python.getInstance()
                 val bridge = py.getModule("mobile_server_bridge")
                 val apiObj = bridge.callAttr("get_api")
                 apiObj?.callAttr("apply_android_folder_selection", uriString, displayPath)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to sync chosen folder to Python API: ${e.message}")
             }
             val quoted = JSONObject.quote(payload.toString())
             runOnUiThread {
@@ -159,7 +185,7 @@ class MainActivity : AppCompatActivity() {
                     null
                 )
             }
-        }.start()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -297,8 +323,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun extractSharedUrl(intent: Intent?): String? {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            return intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (intent?.action == Intent.ACTION_SEND) {
+            val t = intent.type?.lowercase() ?: ""
+            if (t.startsWith("text/")) {
+                return intent.getStringExtra(Intent.EXTRA_TEXT)
+            }
         }
         return null
     }
@@ -597,7 +626,7 @@ class MainActivity : AppCompatActivity() {
                 if (pendingOpenUpdate) {
                     pendingOpenUpdate = false
                     view?.evaluateJavascript(
-                        "window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();",
+                        "window.__beatvaultPendingOpenUpdate = true; window.__beatvaultCheckUpdatesBg = function(){}; window.__beatvaultOpenUpdateModal && window.__beatvaultOpenUpdateModal();",
                         null
                     )
                 }
@@ -621,11 +650,7 @@ class MainActivity : AppCompatActivity() {
                 val display = StorageHelper.getSavedDisplayPath(applicationContext)
                 val sub = StorageHelper.getSavedPublicSubfolder(applicationContext)
                 val apiObj = serverMod.callAttr("get_api")
-                if (treeUri.isNotBlank()) {
-                    apiObj?.callAttr("apply_android_folder_selection", treeUri, display)
-                } else {
-                    apiObj?.callAttr("set_public_subfolder", sub)
-                }
+                apiObj?.callAttr("sync_android_storage_config", treeUri, display, sub)
 
                 runOnUiThread {
                     webView.loadUrl(APP_ENTRY_URL)
@@ -861,30 +886,80 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun readClipboardText(): String {
+            if (!trustedAppOriginLoaded) return ""
+            var clipText = ""
+            val latch = CountDownLatch(1)
+            runOnUiThread {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = cm?.primaryClip
+                    if (clip != null && clip.itemCount > 0) {
+                        clipText = clip.getItemAt(0).coerceToText(this@MainActivity)?.toString() ?: ""
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                latch.await(1200L, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+            }
+            return clipText
+        }
+
+        @JavascriptInterface
         fun setPublicMusicSubfolder(subfolder: String): String {
             if (!trustedAppOriginLoaded) return "{}"
             val display = StorageHelper.savePublicSubfolder(applicationContext, subfolder)
             val cleanSub = StorageHelper.getSavedPublicSubfolder(applicationContext)
-            Thread {
-                try {
-                    val py = Python.getInstance()
-                    val apiObj = py.getModule("mobile_server_bridge").callAttr("get_api")
-                    apiObj?.callAttr("set_public_subfolder", cleanSub)
-                } catch (_: Exception) {
+            var resolvedDisplay = display
+            var resolvedMode = "mediastore"
+            try {
+                val py = Python.getInstance()
+                val bridge = py.getModule("mobile_server_bridge")
+                val reqBody = JSONObject().put("public_subfolder", cleanSub).toString()
+                val respRaw = bridge.callAttr("dispatch_api_json", "POST", "/api/set_storage_location", reqBody)?.toString()
+                if (!respRaw.isNullOrBlank()) {
+                    val respObj = JSONObject(respRaw)
+                    val settings = respObj.optJSONObject("settings")
+                    if (settings != null) {
+                        val d = settings.optString("destination_display", "")
+                        if (d.isNotBlank()) resolvedDisplay = d
+                        if (!settings.optBoolean("export_public_music", true)) {
+                            resolvedMode = "private"
+                        }
+                    }
                 }
-            }.start()
+            } catch (_: Exception) {
+            }
             return JSONObject().apply {
                 put("custom_tree_uri", "")
                 put("public_subfolder", cleanSub)
-                put("destination_display", display)
-                put("mode", "mediastore")
+                put("destination_display", resolvedDisplay)
+                put("mode", resolvedMode)
             }.toString()
         }
 
         @JavascriptInterface
         fun resetDestinationFolder(): String {
             if (!trustedAppOriginLoaded) return "{}"
-            return setPublicMusicSubfolder("BeatVault")
+            val display = StorageHelper.resetToDefaultLocation(applicationContext)
+            val cleanSub = StorageHelper.getSavedPublicSubfolder(applicationContext)
+            try {
+                val py = Python.getInstance()
+                val bridge = py.getModule("mobile_server_bridge")
+                val reqBody = JSONObject().put("reset", true).toString()
+                bridge.callAttr("dispatch_api_json", "POST", "/api/set_storage_location", reqBody)
+            } catch (_: Exception) {
+            }
+            return JSONObject().apply {
+                put("custom_tree_uri", "")
+                put("public_subfolder", cleanSub)
+                put("destination_display", display)
+                put("mode", "mediastore")
+            }.toString()
         }
 
         @JavascriptInterface

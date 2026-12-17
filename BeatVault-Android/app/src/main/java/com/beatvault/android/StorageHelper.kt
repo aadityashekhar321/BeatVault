@@ -439,22 +439,166 @@ object StorageHelper {
         return deletedAny
     }
 
-    fun deleteSafDocument(context: Context, audioDocUriStr: String, lrcDocUriStr: String = ""): Boolean {
-        if (audioDocUriStr.isBlank()) return false
-        return try {
-            val resolver = context.contentResolver
-            val deleted = DocumentsContract.deleteDocument(resolver, Uri.parse(audioDocUriStr))
-            if (lrcDocUriStr.isNotBlank()) {
-                try {
-                    DocumentsContract.deleteDocument(resolver, Uri.parse(lrcDocUriStr))
-                } catch (_: Exception) {
+    fun queryOwnedMediaStoreAudioJson(context: Context, subfolder: String = "BeatVault"): String {
+        val result = JSONArray()
+        val safeSub = sanitizeSubfolder(subfolder.ifBlank { getSavedPublicSubfolder(context) })
+        val audioExts = setOf(".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus")
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val expectedRel = "${Environment.DIRECTORY_MUSIC}/$safeSub"
+                val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val projection = arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.DISPLAY_NAME,
+                    MediaStore.Audio.Media.MIME_TYPE,
+                    MediaStore.Audio.Media.SIZE,
+                    MediaStore.Audio.Media.DATE_MODIFIED,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.RELATIVE_PATH,
+                    MediaStore.Audio.Media.IS_PENDING
+                )
+                val sel = "(${MediaStore.Audio.Media.IS_PENDING} = 0 OR ${MediaStore.Audio.Media.IS_PENDING} IS NULL) " +
+                    "AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
+                val selArgs = arrayOf("$expectedRel%")
+                context.contentResolver.query(
+                    collection,
+                    projection,
+                    sel,
+                    selArgs,
+                    "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+                )?.use { c ->
+                    val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                    val nameCol = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val mimeCol = c.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                    val sizeCol = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                    val modCol = c.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                    val durCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                    val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val relCol = c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+
+                    while (c.moveToNext()) {
+                        if (idCol < 0 || nameCol < 0) continue
+                        val name = (c.getString(nameCol) ?: "").trim()
+                        if (name.isBlank()) continue
+                        val dotPos = name.lastIndexOf('.')
+                        val ext = if (dotPos >= 0) name.substring(dotPos).lowercase() else ""
+                        if (ext !in audioExts) continue
+
+                        val rowRel = if (relCol >= 0) (c.getString(relCol) ?: "").trimEnd('/') else expectedRel
+                        if (!rowRel.equals(expectedRel, ignoreCase = true)) continue
+
+                        val rowId = c.getLong(idCol)
+                        val rowUri = Uri.withAppendedPath(collection, rowId.toString()).toString()
+                        val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                        if (sizeBytes <= 0L) continue
+                        val modMs = if (modCol >= 0) c.getLong(modCol) * 1000L else 0L
+                        val durMs = if (durCol >= 0) c.getLong(durCol) else 0L
+
+                        result.put(
+                            JSONObject().apply {
+                                put("uri", rowUri)
+                                put("name", name)
+                                put("mime_type", if (mimeCol >= 0) (c.getString(mimeCol) ?: detectMime(name)) else detectMime(name))
+                                put("size_bytes", sizeBytes)
+                                put("last_modified_ms", modMs)
+                                put("duration_ms", durMs)
+                                put("title", if (titleCol >= 0) (c.getString(titleCol) ?: "") else "")
+                                put("artist", if (artistCol >= 0) (c.getString(artistCol) ?: "") else "")
+                                put("album", if (albumCol >= 0) (c.getString(albumCol) ?: "") else "")
+                                put("relative_path", rowRel)
+                            }
+                        )
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val publicDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                    safeSub
+                )
+                if (publicDir.exists() && publicDir.isDirectory) {
+                    val files = publicDir.listFiles()
+                        ?.filter { it.isFile && it.length() > 0L && ".${it.extension.lowercase()}" in audioExts }
+                        ?.sortedByDescending { it.lastModified() }
+                        ?: emptyList()
+                    for (f in files) {
+                        result.put(
+                            JSONObject().apply {
+                                put("uri", Uri.fromFile(f).toString())
+                                put("path", f.absolutePath)
+                                put("name", f.name)
+                                put("mime_type", detectMime(f.name))
+                                put("size_bytes", f.length())
+                                put("last_modified_ms", f.lastModified())
+                                put("duration_ms", 0L)
+                                put("title", "")
+                                put("artist", "")
+                                put("album", "")
+                                put("relative_path", "${Environment.DIRECTORY_MUSIC}/$safeSub")
+                            }
+                        )
+                    }
                 }
             }
-            deleted
         } catch (e: Exception) {
-            Log.e(TAG, "deleteSafDocument failed: ${e.message}")
-            false
+            Log.w(TAG, "queryOwnedMediaStoreAudioJson warning: ${e.message}")
         }
+        return result.toString()
+    }
+
+    fun deleteSafDocument(context: Context, audioDocUriStr: String, lrcDocUriStr: String = ""): Boolean {
+        if (audioDocUriStr.isBlank()) return false
+        val resolver = context.contentResolver
+        val audioUri = Uri.parse(audioDocUriStr)
+
+        // Resolve companion .lrc URI before deleting audio if caller omitted lrcDocUriStr
+        var resolvedLrcUri = lrcDocUriStr.trim()
+        if (resolvedLrcUri.isEmpty()) {
+            try {
+                var displayName = ""
+                resolver.query(audioUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && c.moveToFirst()) {
+                        displayName = (c.getString(idx) ?: "").trim()
+                    }
+                }
+                if (displayName.isNotEmpty()) {
+                    val dotPos = displayName.lastIndexOf('.')
+                    val stem = if (dotPos > 0) displayName.substring(0, dotPos) else displayName
+                    if (stem.isNotEmpty()) {
+                        findChildDocumentUri(context, audioUri, "$stem.lrc")?.let {
+                            resolvedLrcUri = it.toString()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        var deleted = false
+        try {
+            deleted = DocumentsContract.deleteDocument(resolver, audioUri)
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteSafDocument audio delete failed: ${e.message}")
+        }
+
+        if (resolvedLrcUri.isNotBlank()) {
+            try {
+                val lrcUri = Uri.parse(resolvedLrcUri)
+                if (!DocumentsContract.deleteDocument(resolver, lrcUri)) {
+                    resolver.delete(lrcUri, null, null)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "deleteSafDocument companion .lrc delete warning: ${e.message}")
+            }
+        }
+        return deleted
     }
 
     private fun resolveContentAudioExt(context: Context, uri: Uri, title: String): String {
@@ -531,6 +675,14 @@ object StorageHelper {
                 val ext = resolveContentAudioExt(context, uri, title)
                 val shareDir = File(context.cacheDir, "share_tmp")
                 shareDir.mkdirs()
+                shareDir.listFiles()?.forEach { oldFile ->
+                    if (oldFile.isFile) {
+                        try {
+                            oldFile.delete()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
                 val staged = File(shareDir, "$safeTitle$ext")
                 if (!copyContentUriToFile(context, filePathOrUri, staged.absolutePath)) return false
                 staged
