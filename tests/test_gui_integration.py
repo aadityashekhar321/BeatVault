@@ -420,13 +420,13 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.5")
+        self.assertEqual(__version__, "1.7.6")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.5-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.5</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.5</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.6-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.6</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.6</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -754,6 +754,109 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         self.assertIn("ThreadingHTTPServer", main_src)
         self.assertIn("respond_duplicate: async (...args)", main_src)
         self.assertIn("/api/launch_update_installer", main_src)
+        self.assertIn("/api/resolve_track_stream", main_src)
+
+    def test_full_song_live_streaming_desktop_resolver_proxy_and_ui(self):
+        """Verify full-song live streaming skips manifests, proxies byte ranges cleanly without saving files, and wires Desktop UI."""
+        import urllib.request
+        from unittest.mock import MagicMock, patch
+
+        sample_bytes = b"0123456789ABCDEF" * 64
+
+        class FakeYDL:
+            calls = 0
+
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, query, download=False):
+                FakeYDL.calls += 1
+                if self.opts.get("extract_flat"):
+                    return {
+                        "entries": [
+                            {"id": "abc123", "title": "Full Song (Official Audio)", "duration": 240, "url": "https://www.youtube.com/watch?v=abc123"}
+                        ]
+                    }
+                return {
+                    "title": "Full Song (Official Audio)",
+                    "duration": 240,
+                    "formats": [
+                        {"url": "https://manifest.example/master.m3u8", "protocol": "m3u8_native", "ext": "mp4", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 256},
+                        {"url": "https://cdn.example/full_audio.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "http_headers": {"User-Agent": "DesktopStreamUA"}},
+                    ],
+                }
+
+        def fake_requests_get(url, headers=None, stream=True, timeout=None, allow_redirects=True):
+            self.assertEqual(url, "https://cdn.example/full_audio.m4a")
+            self.assertEqual((headers or {}).get("User-Agent"), "DesktopStreamUA")
+            resp = MagicMock()
+            rng = (headers or {}).get("Range", "")
+            if rng == "bytes=0-15":
+                resp.status_code = 206
+                resp.headers = {
+                    "Content-Type": "audio/mp4",
+                    "Content-Length": "16",
+                    "Content-Range": f"bytes 0-15/{len(sample_bytes)}",
+                }
+                resp.iter_content.return_value = [sample_bytes[:16]]
+            else:
+                resp.status_code = 200
+                resp.headers = {"Content-Type": "audio/mp4", "Content-Length": str(len(sample_bytes))}
+                resp.iter_content.return_value = [sample_bytes]
+            return resp
+
+        try:
+            track = {"id": "tr_full", "title": "Full Song", "artist": "Artist", "duration_ms": 240000}
+            with patch("stream_service.yt_dlp.YoutubeDL", FakeYDL):
+                r1 = self.api.resolve_track_stream(track)
+                r2 = self.api.get_stream_url(track)
+
+            self.assertTrue(r1["success"])
+            self.assertTrue(r1["stream_url"].startswith("http://127.0.0.1:"))
+            self.assertIn("/live_stream?token=", r1["stream_url"])
+            self.assertEqual(r1["quality"], "Full Stream")
+            self.assertEqual(r1["duration_sec"], 240)
+            self.assertFalse(r1["cached"])
+            self.assertTrue(r2["cached"])
+            self.assertEqual(r2["token"], r1["token"])
+
+            with patch("api.requests.get", side_effect=fake_requests_get):
+                req = urllib.request.Request(r1["stream_url"], headers={"Range": "bytes=0-15"})
+                with urllib.request.urlopen(req, timeout=5) as http_resp:
+                    self.assertEqual(http_resp.status, 206)
+                    self.assertEqual(http_resp.headers.get("Accept-Ranges"), "bytes")
+                    self.assertEqual(http_resp.headers.get("Access-Control-Allow-Origin"), "*")
+                    self.assertEqual(http_resp.read(), sample_bytes[:16])
+
+            # Invalid token rejected (SSRF protection)
+            bad_url = r1["stream_url"].split("?")[0] + "?token=invalid_token_xyz"
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_url, timeout=5)
+            self.assertEqual(ctx.exception.code, 404)
+            ctx.exception.close()
+        finally:
+            if getattr(self.api, "_stream_proxy_server", None):
+                self.api._stream_proxy_server.shutdown()
+                self.api._stream_proxy_server.server_close()
+                self.api._stream_proxy_server = None
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for token in (
+            "resolve_track_stream",
+            "_streamLoadSeq",
+            "Play Full Song",
+            "App.player.playTrack",
+            "/live_stream",
+            "duplicate_info.existing_file_path",
+        ):
+            self.assertIn(token, gui_html)
 
 
 if __name__ == "__main__":

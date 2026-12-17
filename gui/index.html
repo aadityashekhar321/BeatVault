@@ -423,7 +423,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span class="text-secondary font-mono text-[10px] font-bold">v1.7.5</span>
+          <span class="text-secondary font-mono text-[10px] font-bold">v1.7.6</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -821,9 +821,9 @@
                 <span>#</span>
               </div>
               <div class="col-span-5">TITLE &amp; ARTIST</div>
-              <div class="col-span-3 hidden md:block">ALBUM</div>
+              <div class="col-span-2 hidden md:block">ALBUM</div>
               <div class="col-span-2">FORMAT</div>
-              <div class="col-span-1 text-right">TIME</div>
+              <div class="col-span-2 text-right">TIME</div>
             </div>
             <!-- Track List Rows Container -->
             <div id="inspectorTrackList" class="flex flex-col gap-1.5 mt-2">
@@ -1065,7 +1065,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.5-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.6-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, and worker concurrency.</p>
@@ -1341,7 +1341,7 @@
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.5</span>
+                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.6</span>
                   </div>
                   <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
                 </div>
@@ -1871,11 +1871,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.5</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.6</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.5</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.6</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -3266,15 +3266,18 @@
                   <span class="text-[11px] text-on-surface-variant truncate">${safeArtist}</span>
                 </div>
               </div>
-              <div class="col-span-3 hidden min-w-0 md:block">
+              <div class="col-span-2 hidden min-w-0 md:block">
                 <span class="text-xs text-on-surface-variant truncate block">${safeAlbum}</span>
               </div>
               <div class="col-span-2">
                 <span class="track-format-tag inline-flex items-center rounded bg-surface-container-lowest px-2 py-0.5 text-[10px] font-bold ${isFlac ? 'text-secondary' : 'text-on-surface-variant'} border border-white/5">${esc(formatTagLabel)}</span>
               </div>
-              <div class="col-span-1 flex items-center justify-end gap-2">
-                <span class="text-xs text-on-surface-variant tabular-nums">${safeDuration}</span>
-                <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all" title="Download Song" onclick="App.inspector.downloadSingleTrack(${idx})">
+              <div class="col-span-2 flex items-center justify-end gap-1.5">
+                <span class="text-xs text-on-surface-variant tabular-nums mr-1">${safeDuration}</span>
+                <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-primary/20 text-on-surface-variant hover:text-primary flex items-center justify-center transition-all" title="Play Full Song" aria-label="Play ${safeTitle}" onclick="App.player.playTrack(${idx})">
+                  <span class="material-symbols-outlined text-[16px]">play_arrow</span>
+                </button>
+                <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all" title="Download Song" aria-label="Download ${safeTitle}" onclick="App.inspector.downloadSingleTrack(${idx})">
                   <span class="material-symbols-outlined text-[16px]">download</span>
                 </button>
               </div>
@@ -5413,6 +5416,7 @@
       unplayedIndices: [],
       playHistory: [],
       playbackContext: 'library', // 'library' | 'inspector' | 'completed'
+      _streamLoadSeq: 0,
 
       init() {
         this.audio = document.getElementById('audioPlayer');
@@ -6017,6 +6021,7 @@
 
       async loadAndPlay(track) {
         if (!track) return;
+        const loadSeq = ++this._streamLoadSeq;
         const context = arguments.length > 1 ? arguments[1] : null;
         const options = arguments.length > 2 ? (arguments[2] || {}) : {};
         if (context) this.playbackContext = context;
@@ -6052,13 +6057,14 @@
 
         this.syncNowPlayingMetadata();
 
-        // Set source
-        const filePath = track.file_path || track.filePath || track.destination_file;
+        // Prefer local vault file first (completed download or detected vault duplicate)
+        const filePath = track.file_path || track.filePath || track.destination_file || (track.duplicate_info && track.duplicate_info.existing_file_path) || '';
         let audioSrcSet = false;
 
         if (filePath && window.pywebview && window.pywebview.api && window.pywebview.api.get_audio_data) {
           try {
             const res = await window.pywebview.api.get_audio_data(filePath);
+            if (loadSeq !== this._streamLoadSeq || App.state.currentPlayback !== track) return;
             if (res && res.success && res.data_url) {
               this.audio.src = res.data_url;
               audioSrcSet = true;
@@ -6074,10 +6080,45 @@
           }
         }
 
+        // Stream full song live without downloading to the Music vault
+        if (!audioSrcSet) {
+          if (track._resolvedStreamUrl) {
+            this.audio.src = track._resolvedStreamUrl;
+            audioSrcSet = true;
+            if (format) format.textContent = 'Full Stream';
+          } else if (window.pywebview && window.pywebview.api && window.pywebview.api.resolve_track_stream) {
+            try {
+              this.audio.pause();
+              this.audio.removeAttribute('src');
+              this.audio.load();
+              this.isPlaying = false;
+              this.updatePlayIcon(false);
+              if (format) format.textContent = 'Resolving';
+              if (!window.__beatvaultMockPywebview) {
+                App.ui.showToast(`Streaming full audio: ${track.title || 'Track'}...`, 'info');
+              }
+              const streamRes = await window.pywebview.api.resolve_track_stream(track);
+              if (loadSeq !== this._streamLoadSeq || App.state.currentPlayback !== track) return;
+              if (streamRes && streamRes.success && streamRes.stream_url) {
+                track._resolvedStreamUrl = streamRes.stream_url;
+                if (streamRes.duration_sec && !track.duration_sec) {
+                  track.duration_sec = streamRes.duration_sec;
+                }
+                this.audio.src = streamRes.stream_url;
+                audioSrcSet = true;
+                if (format) format.textContent = 'Full Stream';
+              }
+            } catch (e) {
+              console.error('resolve_track_stream error:', e);
+            }
+          }
+        }
+
         if (!audioSrcSet) {
           if (track.preview_url || track.audio_preview) {
             this.audio.src = track.preview_url || track.audio_preview;
             audioSrcSet = true;
+            if (format) format.textContent = '30s Preview';
           } else {
             this.audio.pause();
             this.audio.removeAttribute('src');
@@ -6988,6 +7029,7 @@
 
       isDecodableSource(src) {
         if (!src || typeof src !== 'string') return false;
+        if (src.includes('/live_stream')) return false;
         if (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) return true;
         try {
           const parsed = new URL(src, window.location.href);
@@ -7290,7 +7332,7 @@
           if (window.pywebview && window.pywebview.api && window.pywebview.api.check_for_updates && (!window.__beatvaultMockPywebview || manual)) {
             res = await window.pywebview.api.check_for_updates(manual);
           } else {
-            res = { success: true, update_available: false, current_version: '1.7.5', latest_version: '1.7.5' };
+            res = { success: true, update_available: false, current_version: '1.7.6', latest_version: '1.7.6' };
           }
 
           if (res && res.update_available) {
@@ -7439,7 +7481,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.5'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.7.6'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -8096,10 +8138,12 @@
           async open_folder() { return { success: true }; },
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
+          async resolve_track_stream(track) { return { success: Boolean(track && (track.preview_url || track.audio_preview)), stream_url: (track && (track.preview_url || track.audio_preview)) || null, quality: 'Full Stream' }; },
+          async get_stream_url(track) { return this.resolve_track_stream(track); },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.5' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.6' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.5' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.6' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

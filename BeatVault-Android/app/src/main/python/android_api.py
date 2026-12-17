@@ -20,6 +20,7 @@ from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from lyrics_service import LyricsService
 from downloader import DownloadWorker
+from stream_service import StreamResolver
 from updater import UpdateChecker
 import ffmpeg_bridge
 
@@ -44,6 +45,7 @@ class AndroidAppAPI:
         )
         self._platform_service = PlatformService()
         self._update_checker = UpdateChecker(current_version=__version__)
+        self._stream_resolver = StreamResolver(require_https=True)
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
 
@@ -1007,6 +1009,33 @@ class AndroidAppAPI:
 
     def get_version_info(self) -> Dict[str, Any]:
         return {"success": True, "info": get_version_info()}
+
+    def resolve_track_stream(self, track: Dict[str, Any]) -> Dict[str, Any]:
+        """Resolves a full un-downloaded track stream into an app-origin remote stream URL."""
+        try:
+            res = self._stream_resolver.resolve_track(track)
+            if not res.get("success"):
+                return res
+            token = res["token"]
+            return {
+                "success": True,
+                "stream_url": f"/api/remote_stream?token={quote(token, safe='')}",
+                "token": token,
+                "mime_type": res.get("mime_type", "audio/mp4"),
+                "ext": res.get("ext", "m4a"),
+                "duration_sec": res.get("duration_sec", 0),
+                "matched_title": res.get("matched_title", ""),
+                "quality": "Full Stream",
+                "source": "live_stream",
+                "cached": bool(res.get("cached")),
+            }
+        except Exception as e:
+            logger.error(f"Error resolving Android track stream: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_remote_stream_target(self, token: str) -> Optional[Dict[str, Any]]:
+        """Looks up validated HTTPS upstream stream target for an issued token."""
+        return self._stream_resolver.get_target(token)
 
     def _purge_legacy_apk_cache(self) -> int:
         """Removes stale internal APK caches from older builds cleanly."""

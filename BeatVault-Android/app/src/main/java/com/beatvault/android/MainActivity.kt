@@ -44,8 +44,11 @@ import com.chaquo.python.Python
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -501,6 +504,185 @@ class MainActivity : AppCompatActivity() {
         return WebResourceResponse(mime, null, statusCode, reasonPhrase, headers, stream)
     }
 
+    private fun openRemoteHttpConnection(
+        initialUrl: String,
+        method: String,
+        requestHeaders: JSONObject?,
+        rangeHeader: String?
+    ): HttpURLConnection? {
+        var currentUrl = initialUrl.trim()
+        for (hop in 0..3) {
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                return null
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = if (method.equals("HEAD", ignoreCase = true)) "HEAD" else "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 10000
+                readTimeout = 25000
+                if (requestHeaders != null) {
+                    val keys = requestHeaders.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = requestHeaders.optString(key, "")
+                        if (key.isNotBlank() && value.isNotBlank()) {
+                            setRequestProperty(key, value)
+                        }
+                    }
+                }
+                setRequestProperty("Accept-Encoding", "identity")
+                if (!rangeHeader.isNullOrBlank()) {
+                    setRequestProperty("Range", rangeHeader)
+                }
+            }
+            conn.connect()
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 ||
+                code == 308
+            ) {
+                val loc = conn.getHeaderField("Location")?.trim()
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                currentUrl = URL(URL(currentUrl), loc).toString()
+                continue
+            }
+            return conn
+        }
+        return null
+    }
+
+    private class DisconnectOnCloseInputStream(
+        delegate: InputStream,
+        private val conn: HttpURLConnection
+    ) : FilterInputStream(delegate) {
+        override fun close() {
+            try {
+                super.close()
+            } finally {
+                try {
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun serveRemoteStreamResponse(token: String, request: WebResourceRequest): WebResourceResponse {
+        val noStoreError = mapOf(
+            "Cache-Control" to "no-store",
+            "Access-Control-Allow-Origin" to APP_ORIGIN
+        )
+        if (token.isBlank()) {
+            return WebResourceResponse(
+                "application/json",
+                "UTF-8",
+                404,
+                "Not Found",
+                noStoreError,
+                ByteArrayInputStream("""{"success":false,"error":"Missing stream token"}""".toByteArray())
+            )
+        }
+        try {
+            val rawJson = Python.getInstance()
+                .getModule("mobile_server_bridge")
+                .callAttr("get_remote_stream_info_json", token)
+                ?.toString()
+            if (rawJson.isNullOrBlank()) {
+                return WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    404,
+                    "Not Found",
+                    noStoreError,
+                    ByteArrayInputStream("""{"success":false,"error":"Stream unavailable"}""".toByteArray())
+                )
+            }
+            val obj = JSONObject(rawJson)
+            if (!obj.optBoolean("found", false)) {
+                return WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    404,
+                    "Not Found",
+                    noStoreError,
+                    ByteArrayInputStream("""{"success":false,"error":"Stream token expired"}""".toByteArray())
+                )
+            }
+            val targetUrl = obj.optString("url", "")
+            val mimeType = obj.optString("mime_type", "audio/mp4").ifBlank { "audio/mp4" }
+            val upstreamHeaders = obj.optJSONObject("headers")
+            val rangeHeader = request.requestHeaders?.entries
+                ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
+                ?.value
+            val isHead = request.method.equals("HEAD", ignoreCase = true)
+
+            val conn = openRemoteHttpConnection(targetUrl, if (isHead) "HEAD" else "GET", upstreamHeaders, rangeHeader)
+                ?: return WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    502,
+                    "Bad Gateway",
+                    noStoreError,
+                    ByteArrayInputStream("""{"success":false,"error":"Invalid upstream stream target"}""".toByteArray())
+                )
+
+            val statusCode = conn.responseCode
+            if (statusCode != 200 && statusCode != 206 && statusCode != 416) {
+                conn.disconnect()
+                return WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    502,
+                    "Bad Gateway",
+                    noStoreError,
+                    ByteArrayInputStream("""{"success":false,"error":"Upstream HTTP $statusCode"}""".toByteArray())
+                )
+            }
+
+            val respHeaders = HashMap<String, String>().apply {
+                put("Accept-Ranges", "bytes")
+                put("Cache-Control", "no-store")
+                put("Access-Control-Allow-Origin", APP_ORIGIN)
+                conn.getHeaderField("Content-Length")?.takeIf { it.isNotBlank() }?.let {
+                    put("Content-Length", it)
+                }
+                conn.getHeaderField("Content-Range")?.takeIf { it.isNotBlank() }?.let {
+                    put("Content-Range", it)
+                }
+            }
+            val reason = when (statusCode) {
+                206 -> "Partial Content"
+                416 -> "Range Not Satisfiable"
+                else -> "OK"
+            }
+            val stream: InputStream = if (isHead || statusCode == 416) {
+                conn.disconnect()
+                ByteArrayInputStream(ByteArray(0))
+            } else {
+                val raw = try { conn.inputStream } catch (_: Exception) { null }
+                if (raw == null) {
+                    conn.disconnect()
+                    ByteArrayInputStream(ByteArray(0))
+                } else {
+                    DisconnectOnCloseInputStream(raw, conn)
+                }
+            }
+            return WebResourceResponse(mimeType, null, statusCode, reason, respHeaders, stream)
+        } catch (_: Exception) {
+            return WebResourceResponse(
+                "application/json",
+                "UTF-8",
+                502,
+                "Bad Gateway",
+                noStoreError,
+                ByteArrayInputStream("""{"success":false,"error":"Stream relay failed"}""".toByteArray())
+            )
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
         assetLoader = WebViewAssetLoader.Builder()
@@ -562,6 +744,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (reqPath == "/api/stream") {
                     return serveAudioStreamResponse(uri.getQueryParameter("path") ?: "", request)
+                }
+                if (reqPath == "/api/remote_stream") {
+                    return serveRemoteStreamResponse(uri.getQueryParameter("token") ?: "", request)
                 }
                 if (reqPath == "/" || reqPath == "/index.html") {
                     return assetLoader.shouldInterceptRequest(Uri.parse(APP_ENTRY_URL))

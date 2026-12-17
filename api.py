@@ -11,10 +11,13 @@ import logging
 import tempfile
 import threading
 import requests
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse, parse_qs
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from downloader import DownloadWorker
+from stream_service import StreamResolver
 from version import __version__, get_version_info
 from updater import UpdateChecker, open_release_page, download_release_asset
 
@@ -30,6 +33,10 @@ class AppAPI:
         self._tray_service = None
         self._update_checker = UpdateChecker(current_version=__version__)
         self._last_update_check_mono = 0.0
+        self._stream_resolver = StreamResolver(require_https=False)
+        self._stream_proxy_server = None
+        self._stream_proxy_port = 0
+        self._stream_proxy_lock = threading.Lock()
 
     def set_window(self, window):
         self._window = window
@@ -415,6 +422,155 @@ class AppAPI:
             return result
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    def _ensure_stream_proxy_port(self) -> int:
+        """Lazily binds a loopback-only HTTP range proxy for live full-song playback."""
+        with self._stream_proxy_lock:
+            if self._stream_proxy_server is not None and self._stream_proxy_port > 0:
+                return self._stream_proxy_port
+
+            resolver = self._stream_resolver
+
+            class _LiveStreamHandler(BaseHTTPRequestHandler):
+                protocol_version = "HTTP/1.1"
+
+                def log_message(self, format, *args):
+                    return
+
+                def _write_cors_headers(self):
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
+                    self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Cache-Control", "no-store")
+
+                def do_OPTIONS(self):
+                    self.send_response(204)
+                    self._write_cors_headers()
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                def _serve(self, head_only: bool = False):
+                    parsed = urlparse(self.path)
+                    if parsed.path != "/live_stream":
+                        self.send_response(404)
+                        self._write_cors_headers()
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+
+                    token = (parse_qs(parsed.query).get("token") or [""])[0]
+                    target = resolver.get_target(token)
+                    if not target:
+                        body = b'{"success":false,"error":"Stream token missing or expired"}'
+                        self.send_response(404)
+                        self._write_cors_headers()
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        if not head_only:
+                            self.wfile.write(body)
+                        return
+
+                    up_headers = dict(target.get("http_headers") or {})
+                    rng = self.headers.get("Range")
+                    if rng:
+                        up_headers["Range"] = rng
+
+                    upstream = None
+                    try:
+                        upstream = requests.get(
+                            target["url"],
+                            headers=up_headers,
+                            stream=True,
+                            timeout=(10, 30),
+                            allow_redirects=True,
+                        )
+                        status_code = upstream.status_code if upstream.status_code in (200, 206, 416) else 502
+                        self.send_response(status_code)
+                        self._write_cors_headers()
+                        content_type = target.get("mime_type") or upstream.headers.get("Content-Type") or "audio/mp4"
+                        self.send_header("Content-Type", content_type)
+                        for hdr_name in ("Content-Length", "Content-Range"):
+                            val = upstream.headers.get(hdr_name)
+                            if val:
+                                self.send_header(hdr_name, val)
+                        if head_only and not upstream.headers.get("Content-Length"):
+                            self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        if not head_only and status_code in (200, 206):
+                            for chunk in upstream.iter_content(chunk_size=65536):
+                                if not chunk:
+                                    continue
+                                try:
+                                    self.wfile.write(chunk)
+                                    self.wfile.flush()
+                                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                                    break
+                    except Exception as exc:
+                        logger.debug(f"Live stream proxy warning: {exc}")
+                        try:
+                            body = b'{"success":false,"error":"Upstream stream unavailable"}'
+                            self.send_response(502)
+                            self._write_cors_headers()
+                            self.send_header("Content-Type", "application/json")
+                            self.send_header("Content-Length", str(len(body)))
+                            self.end_headers()
+                            if not head_only:
+                                self.wfile.write(body)
+                        except OSError:
+                            pass
+                    finally:
+                        if upstream is not None:
+                            try:
+                                upstream.close()
+                            except Exception:
+                                pass
+
+                def do_HEAD(self):
+                    self._serve(head_only=True)
+
+                def do_GET(self):
+                    self._serve(head_only=False)
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), _LiveStreamHandler)
+            server.daemon_threads = True
+            self._stream_proxy_server = server
+            self._stream_proxy_port = int(server.server_address[1])
+            thread = threading.Thread(target=server.serve_forever, name="beatvault-stream-proxy", daemon=True)
+            thread.start()
+            return self._stream_proxy_port
+
+    def resolve_track_stream(self, track: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Resolves a full un-downloaded song stream into a local HTTP range-capable playback URL
+        without saving temporary files to disk.
+        """
+        try:
+            res = self._stream_resolver.resolve_track(track)
+            if not res.get("success"):
+                return res
+            port = self._ensure_stream_proxy_port()
+            token = res["token"]
+            return {
+                "success": True,
+                "stream_url": f"http://127.0.0.1:{port}/live_stream?token={token}",
+                "token": token,
+                "mime_type": res.get("mime_type", "audio/mp4"),
+                "ext": res.get("ext", "m4a"),
+                "duration_sec": res.get("duration_sec", 0),
+                "matched_title": res.get("matched_title", ""),
+                "quality": "Full Stream",
+                "source": "live_stream",
+                "cached": bool(res.get("cached")),
+            }
+        except Exception as e:
+            logger.error(f"Error resolving track stream: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_stream_url(self, track: Dict[str, Any]) -> Dict[str, Any]:
+        """Alias for resolve_track_stream."""
+        return self.resolve_track_stream(track)
 
     def get_lyrics(
         self,

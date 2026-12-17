@@ -202,6 +202,22 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
+                      resolve_track_stream: async (track) => {
+                        const r = await fetch('/api/resolve_track_stream', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({track})
+                        });
+                        return await r.json();
+                      },
+                      get_stream_url: async (track) => {
+                        const r = await fetch('/api/resolve_track_stream', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({track})
+                        });
+                        return await r.json();
+                      },
                       start_download: async (tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork) => {
                         const r = await fetch('/api/start_download', {
                           method: 'POST',
@@ -426,6 +442,10 @@ def run_browser_mode(port=8080):
 
             elif parsed.path == "/api/get_audio_data":
                 res = app_api.get_audio_data(payload.get("file_path", ""))
+                self._send_json(res)
+
+            elif parsed.path in ("/api/resolve_track_stream", "/api/get_stream_url"):
+                res = app_api.resolve_track_stream(payload.get("track", payload))
                 self._send_json(res)
 
             elif parsed.path == "/api/start_download":

@@ -241,6 +241,8 @@ class BeatVaultLocalRouter:
                 return (200, api.delete_library_track(payload.get("file_path", "")))
             if route == "/api/clear_cache":
                 return (200, api.clear_cache())
+            if route in ("/api/resolve_stream", "/api/resolve_track_stream"):
+                return (200, api.resolve_track_stream(payload.get("track", payload)))
             if route == "/api/check_for_updates":
                 return (200, api.check_for_updates(bool(payload.get("manual", False))))
             if route == "/api/set_storage_location":
@@ -310,3 +312,22 @@ def get_cover_payload_json(raw_path: str) -> str:
                 "b64": base64.b64encode(img_bytes).decode("ascii"),
             })
     return json.dumps({"found": False})
+
+
+def get_remote_stream_info_json(token: str) -> str:
+    """Returns validated HTTPS target metadata for Kotlin WebResourceResponse live streaming."""
+    api = _api_instance
+    if api is None or not token:
+        return json.dumps({"found": False})
+    target = api.get_remote_stream_target(token)
+    if not target:
+        return json.dumps({"found": False})
+    url = str(target.get("url") or "")
+    if not url.lower().startswith("https://"):
+        return json.dumps({"found": False})
+    return json.dumps({
+        "found": True,
+        "url": url,
+        "mime_type": target.get("mime_type", "audio/mp4"),
+        "headers": target.get("http_headers") or {},
+    }, ensure_ascii=False)

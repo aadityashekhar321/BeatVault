@@ -1457,7 +1457,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.7</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.8</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1932,7 +1932,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.7 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.8 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -2207,7 +2207,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.7</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.8</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -2314,6 +2314,7 @@
           hasSyncedLyrics: false,
           lastActiveLyricIdx: -1,
           lyricsFetchSeq: 0,
+          streamResolveSeq: 0,
           isSeeking: false,
           queueOpen: false
         },
@@ -2913,7 +2914,7 @@
         var list = el('inspectorTrackList');
         list.replaceChildren();
         var frag = document.createDocumentFragment();
-        filtered.forEach(function (t) {
+        filtered.forEach(function (t, filteredIdx) {
           var li = document.createElement('li');
           li.className = 'track-row';
 
@@ -2959,25 +2960,35 @@
           meta.append(titleEl, subEl);
           li.append(cb, img, meta);
 
-          if (t.audio_preview) {
-            var prevBtn = document.createElement('button');
-            prevBtn.type = 'button';
-            prevBtn.className = 'icon-btn';
-            prevBtn.setAttribute('aria-label', 'Preview ' + (t.title || 'track'));
-            prevBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-            prevBtn.addEventListener('click', function () {
-              playTrackList([{
-                id: t.id,
-                title: t.title,
-                artist: t.artist,
-                album: t.album || 'Preview',
-                quality: 'Preview',
-                stream_url: t.audio_preview,
-                cover_url: t.cover_url || 'assets/icon-192.png'
-              }], 0);
+          var playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'icon-btn';
+          playBtn.setAttribute('aria-label', 'Play ' + (t.title || 'track'));
+          playBtn.setAttribute('title', 'Play Full Song');
+          playBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+          playBtn.addEventListener('click', function () {
+            var queueTracks = filtered.map(function (item) {
+              var localPath = item.file_path || item.destination_file || (item.duplicate_info && item.duplicate_info.existing_file_path) || '';
+              return {
+                id: item.id || '',
+                title: item.title || 'Unknown Title',
+                artist: item.artist || 'Unknown Artist',
+                album: item.album || (p.title || 'BeatVault Stream'),
+                duration: item.duration_formatted || item.duration || '',
+                duration_formatted: item.duration_formatted || item.duration || '',
+                duration_ms: item.duration_ms || 0,
+                duration_sec: item.duration_sec || 0,
+                direct_source_url: item.direct_source_url || item.youtube_url || item.source_url || '',
+                audio_preview: item.audio_preview || '',
+                quality: localPath ? 'Vault' : 'Full Stream',
+                file_path: localPath || '',
+                stream_url: localPath ? ('/api/stream?path=' + encodeURIComponent(localPath)) : '',
+                cover_url: item.cover_url || p.cover_url || 'assets/icon-192.png'
+              };
             });
-            li.appendChild(prevBtn);
-          }
+            playTrackList(queueTracks, filteredIdx);
+          });
+          li.appendChild(playBtn);
 
           frag.appendChild(li);
         });
@@ -3650,7 +3661,7 @@
       }
 
       async function analyzeAudioSource(streamUrl) {
-        if (!streamUrl || SPECTRUM_CACHE[streamUrl]) return;
+        if (!streamUrl || SPECTRUM_CACHE[streamUrl] || streamUrl.indexOf('/api/remote_stream') !== -1) return;
         if (SPECTRUM_ABORT) {
           try { SPECTRUM_ABORT.abort(); } catch (_) {}
         }
@@ -4085,9 +4096,79 @@
         el('npQueueSheet').classList.add('hidden');
       }
 
-      function loadAndPlayCurrent() {
+      async function loadAndPlayCurrent() {
         var track = App.player.queue[App.player.index];
-        if (!track || !track.stream_url) return;
+        if (!track) return;
+        var seq = ++App.player.streamResolveSeq;
+
+        audioEl.pause();
+        if (!track.stream_url && track.file_path) {
+          track.stream_url = '/api/stream?path=' + encodeURIComponent(track.file_path);
+        }
+
+        if (!track.stream_url) {
+          App.player.playing = false;
+          el('npSeekSlider').value = '0';
+          updateSeekSliderVisual(0);
+          el('npCurrentTime').textContent = '0:00';
+          if (el('npDurationTime')) el('npDurationTime').textContent = track.duration_formatted || track.duration || '0:00';
+          track.quality = 'Resolving...';
+          updateMediaSession(track);
+          fetchLyricsForTrack(track);
+          syncPlayerUI();
+          showToast('Streaming full song: ' + (track.title || 'Track') + '...');
+          try {
+            var res = await apiPost('/api/resolve_stream', {
+              track: {
+                id: track.id || '',
+                title: track.title || '',
+                artist: track.artist || '',
+                album: track.album || '',
+                duration_ms: track.duration_ms || 0,
+                duration_sec: track.duration_sec || 0,
+                direct_source_url: track.direct_source_url || track.youtube_url || track.source_url || ''
+              }
+            });
+            if (seq !== App.player.streamResolveSeq || App.player.queue[App.player.index] !== track) {
+              return;
+            }
+            if (res && res.success && res.stream_url) {
+              track.stream_url = res.stream_url;
+              if (res.duration_sec && !track.duration_sec) {
+                track.duration_sec = res.duration_sec;
+              }
+              track.quality = res.quality || 'Full Stream';
+            } else if (track.audio_preview) {
+              track.stream_url = track.audio_preview;
+              track.quality = '30s Preview';
+            } else {
+              track.quality = 'Unavailable';
+              syncPlayerUI();
+              showToast((res && res.error) || 'Could not resolve audio stream', true);
+              return;
+            }
+          } catch (_) {
+            if (seq !== App.player.streamResolveSeq || App.player.queue[App.player.index] !== track) {
+              return;
+            }
+            if (track.audio_preview) {
+              track.stream_url = track.audio_preview;
+              track.quality = '30s Preview';
+            } else {
+              track.quality = 'Unavailable';
+              syncPlayerUI();
+              showToast('Stream connection failed', true);
+              return;
+            }
+          }
+        } else {
+          updateMediaSession(track);
+          fetchLyricsForTrack(track);
+        }
+
+        if (seq !== App.player.streamResolveSeq || App.player.queue[App.player.index] !== track || !track.stream_url) {
+          return;
+        }
 
         initSpectrumAudioContext();
         audioEl.src = track.stream_url;
@@ -4097,21 +4178,26 @@
         analyzeAudioSource(track.stream_url);
 
         audioEl.play().then(function () {
+          if (seq !== App.player.streamResolveSeq) return;
           App.player.playing = true;
           syncPlayerUI();
         }).catch(function () {
+          if (seq !== App.player.streamResolveSeq) return;
           App.player.playing = false;
           syncPlayerUI();
         });
 
-        updateMediaSession(track);
-        fetchLyricsForTrack(track);
         syncPlayerUI();
         renderLibrary();
       }
 
       function togglePlay() {
         if (!App.player.queue.length) return;
+        var cur = App.player.queue[App.player.index];
+        if (!audioEl.getAttribute('src') && cur && !cur.stream_url) {
+          loadAndPlayCurrent();
+          return;
+        }
         if (audioEl.paused) {
           initSpectrumAudioContext();
           audioEl.play().then(function () { App.player.playing = true; syncPlayerUI(); }).catch(function () {});
@@ -4835,7 +4921,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.7.7';
+          var curVer = res.current_version || '1.7.8';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -4945,7 +5031,7 @@
             } else if (res && res.success !== false) {
               if (isManual) {
                 var curB = Number(res.current_build_number || App.buildNumber || 0);
-                el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.7') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.8') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                 if (res.apk_download_url) {
                   App.latestUpdate = res;
                   dlBtn.textContent = 'Re-download APK from GitHub Release';
