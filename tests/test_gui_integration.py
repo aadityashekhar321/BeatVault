@@ -187,9 +187,13 @@ class TestDesktopGUIFixesAndParity(unittest.TestCase):
         self.assertIn("localStorage.getItem('beatvault_offline_library')", self.html)
 
     def test_platform_buttons_preserve_custom_url_input(self):
-        """5. Verify platform buttons do not overwrite user input if mediaUrlInput has value."""
-        self.assertIn("urlInput.placeholder = engineUrls[engine]", self.html)
-        self.assertIn("!urlInput.value.trim()", self.html)
+        """5. Verify Ingest platform cards are clean non-interactive auto-detection badges without hardcoded overrides."""
+        self.assertNotIn("urlInput.placeholder = engineUrls[engine]", self.html)
+        self.assertNotIn("selectEngine(", self.html)
+        self.assertIn("platform-badge", self.html)
+        self.assertIn("highlightDetectedPlatform", self.html)
+        self.assertIn("snd.sc", self.html)
+        self.assertIn("cleanUrl(", self.html)
 
     def test_lyrics_fallback_polite_empty_state(self):
         """6. Verify lyrics engine displays clean empty state without falling back to SAMPLE_LRC."""
@@ -406,44 +410,38 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertTrue(match_192, "Standard (192 kbps) section must feature RECOMMENDED badge in GUI")
 
     def test_inspector_target_quality_defaults_to_mp3(self):
-        """2. Verify target quality in Inspector defaults to MP3 (192kbps) in GUI, not FLAC."""
-        self.assertIn("targetQuality: 'mp3'", self.gui_html, "App.state.targetQuality must default to 'mp3'")
-        
-        mp3_btn_match = re.search(r'<button[^>]*data-quality="mp3"[^>]*>', self.gui_html)
-        self.assertTrue(mp3_btn_match, "MP3 quality button must exist in HTML")
-        self.assertIn("bg-primary-container", mp3_btn_match.group(0), "MP3 button must be styled as active (bg-primary-container)")
-
-        flac_btn_match = re.search(r'<button[^>]*data-quality="flac"[^>]*>', self.gui_html)
-        self.assertTrue(flac_btn_match, "FLAC quality button must exist in HTML")
-        self.assertNotIn("bg-primary-container", flac_btn_match.group(0), "FLAC button must not be styled active by default")
+        """2. Verify Inspector relies on Settings MP3 preset cleanly without redundant FLAC override controls."""
+        self.assertNotIn('id="qualitySelector"', self.gui_html, "Duplicate Inspector #qualitySelector must be removed")
+        self.assertNotIn('id="settingsInspectorOverrideBanner"', self.gui_html, "Redundant FLAC override banner must be removed")
+        self.assertIn("audioQuality: '192'", self.gui_html, "Default audioQuality preset must be 192 kbps MP3")
 
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.5")
+        self.assertEqual(__version__, "1.7.6")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.5-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.5</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.5</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.6-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.6</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.6</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.6</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
-        # Desktop Settings v1.7.5 clarity & independent .lrc toggle checks
+        # Desktop Settings v1.7.6 single source of truth & clean controls
         for token in (
             'id="settingsAutoSaveStatus"',
-            'id="settingsInspectorOverrideBanner"',
-            'id="btnUseMp3Preset"',
             'id="btnOpenDestFolder"',
             'id="settingFolderStatus"',
             'id="toggleSaveLrcFile"',
-            "Local Folder Write Access",
-            "LOCAL FOLDER ACCESS",
-            "Local Music Vault",
+            'id="btnClearTempCache"',
+            'for="toggleEmbedLyrics"',
+            'for="settingDestinationFolder"',
+            "clear_cache()",
         ):
-            self.assertIn(token, self.gui_html, f"Desktop v1.7.5 Settings token {token} missing")
-        for removed in ("btnSaveSettings", "Apply Changes", "SCOPED STORAGE ACTIVE", "SAF scoped storage", "SAF Scoped Vault", "SAF Write Access Active"):
+            self.assertIn(token, self.gui_html, f"Desktop v1.7.6 Settings token {token} missing")
+        for removed in ("btnSaveSettings", "Apply Changes", "SCOPED STORAGE ACTIVE", "SAF scoped storage", "SAF Scoped Vault", "SAF Write Access Active", "btnUseMp3Preset", "LOCAL FOLDER ACCESS", "READ / WRITE ACCESS"):
             self.assertNotIn(removed, self.gui_html, f"Misleading copy/control {removed} must be removed")
 
     def test_converting_to_mp3_status_in_downloader_and_queue(self):
@@ -488,9 +486,11 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("npCover.classList.add('object-cover', 'opacity-100');", self.gui_html)
 
     def test_pause_resume_buttons_and_api(self):
-        """7. Verify download pause, resume, cancel buttons dispatch API calls and update UI state cleanly."""
-        self.assertIn("btnPauseAll", self.gui_html)
-        self.assertIn("btnResumeAll", self.gui_html)
+        """7. Verify unified Pause/Resume toggle and Cancel buttons dispatch API calls and update UI state cleanly."""
+        self.assertIn('id="btnPauseResumeAll"', self.gui_html)
+        self.assertNotIn('id="btnPauseAll"', self.gui_html, "Split Pause/Resume buttons must be unified into btnPauseResumeAll")
+        self.assertNotIn('id="btnResumeAll"', self.gui_html, "Split Pause/Resume buttons must be unified into btnPauseResumeAll")
+        self.assertIn("togglePauseResume()", self.gui_html)
         self.assertIn("btnCancelAll", self.gui_html)
         self.assertIn("pause_download", self.gui_html)
         self.assertIn("resume_download", self.gui_html)
@@ -523,16 +523,20 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         # No mock tracks should contain hardcoded OPUS 320k
         self.assertNotIn('quality: "OPUS 320k"', self.gui_html, "Mock tracks must not have hardcoded OPUS 320k")
 
-        # Dynamic header, ingest, queue & now-playing quality badges must sync with MP3 setting
-        self.assertIn('id="headerQualityBadgeText"', self.gui_html)
-        self.assertIn('id="ingestQualityBadgeText"', self.gui_html)
+        # Dynamic sidebar, inspector & now-playing quality badges must sync with MP3 setting without duplicate header/ingest pills
+        self.assertNotIn('id="headerQualityBadgeText"', self.gui_html)
+        self.assertNotIn('id="ingestQualityBadgeText"', self.gui_html)
+        self.assertIn('id="sidebarEngineQualityText"', self.gui_html)
+        self.assertIn('id="inspectorCoverBadge"', self.gui_html)
         self.assertIn('id="nowPlayingQualityPill"', self.gui_html)
         self.assertNotIn("track.quality || 'FLAC 24b'", self.gui_html)
 
     def test_epic_artwork_showcase_mode(self):
         """Verify Desktop GUI Artwork Showcase view, vinyl stage, spectrum visualizer, and modal transport controls."""
+        self.assertNotIn('id="btnHeaderArtwork"', self.gui_html)
+        self.assertNotIn('id="btnHeaderLyrics"', self.gui_html)
         for el_id in (
-            'id="btnHeaderArtwork"',
+            'id="btnToggleLyrics"',
             'id="btnModeCover"',
             'id="btnModeLyrics"',
             'id="nowPlayingArtworkStage"',
@@ -579,9 +583,16 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("sortMode === 'bitrate'", self.gui_html)
         self.assertIn("syncFromDisk", self.gui_html)
         self.assertIn('id="libraryDonutPrimary"', self.gui_html)
+        self.assertIn('data-cat="favorites"', self.gui_html)
+        self.assertIn('data-cat="lyrics"', self.gui_html)
+        self.assertNotIn('id="btnFlacOnlyFilter"', self.gui_html)
+        self.assertIn("toggleTrackFavorite", self.gui_html)
         self.assertIn("t.has_lrc", self.gui_html)
-        # Settings & Queue accuracy: embedArtwork forwarding, honest bitrate labels, cancel race fix, retry button, no dead desktop cache card
+        # Settings & Queue accuracy: embedArtwork & autoSkipDupes forwarding, honest bitrate labels, cancel race fix, retry button, tab switching
         self.assertIn("embedArtwork", self.gui_html)
+        self.assertIn("autoSkipDupes", self.gui_html)
+        self.assertIn("switchTab(", self.gui_html)
+        self.assertIn("updateTaskCard(", self.gui_html)
         self.assertNotIn("btnClearCache", self.gui_html)
         self.assertNotIn("Clear Temporary Waveform &amp; Lyrics Cache", self.gui_html)
         self.assertNotIn("Storage Footprint &amp; Cache", self.gui_html)
@@ -592,6 +603,11 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("retryCompletedTask", self.gui_html)
         self.assertIn("queueBandwidthLinePath", self.gui_html)
         self.assertNotIn("App.state.activeTasks.shift()", self.gui_html)
+        # Accessibility, playback queue snapshot, offline SVG fallback, and Ingest telemetry visibility
+        self.assertIn("playbackQueue", self.gui_html)
+        self.assertIn("syncBackgroundInert", self.gui_html)
+        self.assertIn("BEATVAULT_FALLBACK_SVG", self.gui_html)
+        self.assertIn('id="ingestTelemetryCard"', self.gui_html)
         # Ingest, Search, Sidebar, Updater & Player safety
         self.assertIn("search_single_song", self.gui_html)
         self.assertIn('id="btnClearMediaUrl"', self.gui_html)
