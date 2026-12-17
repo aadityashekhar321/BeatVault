@@ -476,11 +476,15 @@ class AndroidAppAPI:
     def _get_temp_cache_paths(self) -> List[str]:
         paths: List[str] = []
         tmp_root = tempfile.gettempdir()
-        for prefix in ("beatvault_dl_*", "spot_dl_*", "beatvault_cache_*"):
-            paths.extend(glob.glob(os.path.join(tmp_root, prefix)))
+        for pattern in ("beatvault_dl_*", "spot_dl_*", "beatvault_cache_*", "share_tmp", "saf_cache"):
+            paths.extend(glob.glob(os.path.join(tmp_root, pattern)))
         app_cache = os.path.join(self._app_files_dir, "cache")
-        if os.path.exists(app_cache):
-            paths.append(app_cache)
+        if os.path.isdir(app_cache):
+            # Preserve persistent indexes like mediastore_uri_map.json when clearing temporary cache
+            for name in ("saf_cache", "saf_meta_cache.json", "id3_meta_cache.json", "updates"):
+                candidate = os.path.join(app_cache, name)
+                if os.path.exists(candidate):
+                    paths.append(candidate)
         return paths
 
     @staticmethod

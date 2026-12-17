@@ -1454,6 +1454,66 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn("What's New:", main_kt)
         self.assertIn("highlightLines", main_kt)
 
+    def test_clear_cache_cleans_saf_and_temp_while_preserving_mediastore_map(self):
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        tmp_dir = os.path.join(self.temp_root, "android_tmp")
+        saf_files_cache = os.path.join(self.files_dir, "cache", "saf_cache")
+        os.makedirs(saf_files_cache, exist_ok=True)
+        with open(os.path.join(saf_files_cache, "cached.mp3"), "wb") as f:
+            f.write(b"\x00" * 2048)
+
+        saf_meta = os.path.join(self.files_dir, "cache", "saf_meta_cache.json")
+        id3_meta = os.path.join(self.files_dir, "cache", "id3_meta_cache.json")
+        with open(saf_meta, "w", encoding="utf-8") as f:
+            f.write('{"content://tree/doc1":{"title":"Track"}}')
+        with open(id3_meta, "w", encoding="utf-8") as f:
+            f.write('{"a.mp3":{"title":"A"}}')
+
+        preserved_map = {
+            "Keep - Song.mp3": {
+                "uri": "content://media/external/audio/media/42",
+                "subfolder": "BeatVault",
+            }
+        }
+        with api._meta_lock:
+            api._save_json_cache("mediastore_uri_map.json", preserved_map)
+        ms_map_path = os.path.join(self.files_dir, "cache", "mediastore_uri_map.json")
+
+        spot_dir = os.path.join(tmp_dir, "spot_dl_xyz")
+        share_dir = os.path.join(tmp_dir, "share_tmp")
+        tmp_saf_dir = os.path.join(tmp_dir, "saf_cache")
+        for d in (spot_dir, share_dir, tmp_saf_dir):
+            os.makedirs(d, exist_ok=True)
+        with open(os.path.join(spot_dir, "raw.webm"), "wb") as f:
+            f.write(b"\x01" * 1024)
+        with open(os.path.join(share_dir, "shared.mp3"), "wb") as f:
+            f.write(b"\x02" * 512)
+        with open(os.path.join(tmp_saf_dir, "preview.mp3"), "wb") as f:
+            f.write(b"\x03" * 256)
+
+        with patch("android_api.tempfile.gettempdir", return_value=tmp_dir):
+            lib_before = api.get_library_tracks()
+            self.assertTrue(lib_before["success"])
+            self.assertGreater(lib_before["stats"]["cache_bytes"], 3500)
+
+            res = api.clear_cache()
+            self.assertTrue(res["success"])
+            self.assertGreater(res["freed_bytes"], 3500)
+
+            self.assertFalse(os.path.exists(saf_files_cache))
+            self.assertFalse(os.path.exists(saf_meta))
+            self.assertFalse(os.path.exists(id3_meta))
+            self.assertFalse(os.path.exists(spot_dir))
+            self.assertFalse(os.path.exists(share_dir))
+            self.assertFalse(os.path.exists(tmp_saf_dir))
+
+            self.assertTrue(os.path.isfile(ms_map_path))
+            with open(ms_map_path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), preserved_map)
+
+            lib_after = api.get_library_tracks()
+            self.assertEqual(lib_after["stats"]["cache_bytes"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
