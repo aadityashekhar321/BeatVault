@@ -30,6 +30,7 @@ class AppAPI:
         self._tray_service = None
         self._update_checker = UpdateChecker(current_version=__version__)
         self._last_update_check_mono = 0.0
+        self._download_lock = threading.Lock()
 
     def set_window(self, window):
         self._window = window
@@ -402,7 +403,7 @@ class AppAPI:
                 ".wav": "audio/wav",
                 ".m4a": "audio/mp4",
                 ".ogg": "audio/ogg",
-                ".opus": "audio/opus"
+                ".opus": "audio/ogg"
             }
             mime_type = mime_map.get(ext, "audio/mpeg")
             with open(file_path, "rb") as f:
@@ -421,17 +422,24 @@ class AppAPI:
         title: str = "",
         artist: str = "",
         duration_sec: Optional[int] = None,
-        file_path: Optional[str] = None
+        file_path: Optional[str] = None,
+        force_online: bool = False
     ) -> Dict[str, Any]:
         """
-        Fetches synchronized and plain lyrics (preferring local .lrc / embedded ID3 tags,
-        falling back to LRCLIB).
+        Fetches synchronized and plain lyrics (preferring local .lrc / embedded ID3 tags
+        unless force_online=True, falling back to LRCLIB).
         """
         if not title and not file_path:
             return {"success": False, "error": "Title is required"}
         try:
             from lyrics_service import LyricsService
-            lyrics = LyricsService.fetch_lyrics(title or "", artist or "", duration_sec, file_path=file_path)
+            lyrics = LyricsService.fetch_lyrics(
+                title or "",
+                artist or "",
+                duration_sec,
+                file_path=file_path,
+                force_online=bool(force_online),
+            )
             if lyrics:
                 return {"success": True, "lyrics": lyrics}
             return {"success": False, "error": "No lyrics found"}
@@ -443,7 +451,7 @@ class AppAPI:
         """Returns BeatVault temporary cache directories safe for cleanup telemetry."""
         paths: List[str] = []
         tmp_root = tempfile.gettempdir()
-        for prefix in ("beatvault_dl_*", "beatvault_cache_*", "beatvault_update_*"):
+        for prefix in ("beatvault_dl_*", "beatvault_cache_*", "beatvault_update_*", "spot_dl_*"):
             paths.extend(glob.glob(os.path.join(tmp_root, prefix)))
         app_cache = os.path.join(os.path.dirname(self._get_config_path()), "cache")
         if os.path.exists(app_cache):
@@ -528,32 +536,51 @@ class AppAPI:
                 bitrate_kbps = 192
                 is_flac = ext == ".flac"
 
+                mf = None
                 try:
                     mf = mutagen.File(entry.path)
+                except Exception:
+                    mf = None
+
+                try:
                     if mf is not None and getattr(mf, "info", None) is not None:
                         length = getattr(mf.info, "length", 0) or 0
                         duration_sec = int(round(length))
                         raw_br = getattr(mf.info, "bitrate", 0) or 0
                         if raw_br > 0:
                             bitrate_kbps = int(round(raw_br / 1000))
+                    tags = getattr(mf, "tags", None) if mf is not None else None
                     if ext == ".mp3":
-                        tags = ID3(entry.path)
-                        if tags.get("TIT2"):
+                        if tags is None:
+                            tags = ID3(entry.path)
+                        if tags.get("TIT2") and getattr(tags["TIT2"], "text", None):
                             title = str(tags["TIT2"].text[0])
-                        if tags.get("TPE1"):
+                        if tags.get("TPE1") and getattr(tags["TPE1"], "text", None):
                             artist = str(tags["TPE1"].text[0])
-                        if tags.get("TALB"):
+                        if tags.get("TALB") and getattr(tags["TALB"], "text", None):
                             album = str(tags["TALB"].text[0])
-                        if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
+                        if not has_lrc:
+                            has_txxx_lyrics = any(
+                                (getattr(f, "desc", "") or "").strip().upper() == "LYRICS"
+                                and any(str(x).strip() for x in (getattr(f, "text", None) or []))
+                                for f in tags.getall("TXXX")
+                            )
+                            if tags.getall("SYLT") or tags.getall("USLT") or has_txxx_lyrics:
+                                has_lrc = True
+                    elif tags:
+                        if tags.get("title"):
+                            title = str(tags["title"][0])
+                        if tags.get("artist"):
+                            artist = str(tags["artist"][0])
+                        if tags.get("album"):
+                            album = str(tags["album"][0])
+                        if not has_lrc and (
+                            tags.get("SYNCEDLYRICS")
+                            or tags.get("LYRICS")
+                            or tags.get("syncedlyrics")
+                            or tags.get("lyrics")
+                        ):
                             has_lrc = True
-                    elif mf is not None and getattr(mf, "tags", None):
-                        t = mf.tags
-                        if t.get("title"):
-                            title = str(t["title"][0])
-                        if t.get("artist"):
-                            artist = str(t["artist"][0])
-                        if t.get("album"):
-                            album = str(t["album"][0])
                 except Exception:
                     pass
 
@@ -611,8 +638,9 @@ class AppAPI:
 
     def clear_cache(self) -> Dict[str, Any]:
         """Safely clears BeatVault temporary download/cache files on disk without touching saved music."""
-        if self.current_worker and self.current_worker.stats.get("is_active"):
-            return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
+        with self._download_lock:
+            if self.current_worker and getattr(self.current_worker, "stats", {}).get("is_active"):
+                return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
 
         freed_bytes = 0
         for p in self._get_temp_cache_paths():
@@ -683,21 +711,12 @@ class AppAPI:
         embed_lyrics: bool = True,
         save_lrc_file: bool = True,
         concurrency: int = 2,
-        embed_artwork: Optional[bool] = None
+        embed_artwork: Optional[bool] = None,
+        auto_skip_duplicates: Optional[bool] = None
     ) -> Dict[str, Any]:
         """
         Starts the download queue worker with configurable concurrency in a background thread.
         """
-        if self.current_worker and self.current_worker.stats.get("is_active"):
-            if (self._worker_thread and not self._worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
-                self.current_worker.on_progress = None
-                self.current_worker.on_track_complete = None
-                self.current_worker.on_duplicate_detected = None
-                self.current_worker.on_finished = None
-                self.current_worker.stats["is_active"] = False
-            else:
-                return {"success": False, "error": "A download session is already active"}
-
         if not destination_folder or not isinstance(destination_folder, str):
             return {"success": False, "error": "Please choose a download folder"}
 
@@ -723,6 +742,14 @@ class AppAPI:
             concurrency_val = 2
         concurrency_val = max(1, min(concurrency_val, 8))
 
+        raw_q = str(audio_quality or "192").strip().lower()
+        if raw_q in ("flac", "lossless", "320"):
+            resolved_quality = "320"
+        elif raw_q.isdigit():
+            resolved_quality = raw_q
+        else:
+            resolved_quality = "192"
+
         def on_progress(payload):
             self._send_event_to_frontend("download_progress", payload)
 
@@ -738,30 +765,54 @@ class AppAPI:
         def on_finished(stats):
             self._send_event_to_frontend("download_finished", stats)
 
+        settings_data = self.get_settings().get("settings", {})
         resolved_embed_artwork = (
-            bool(self.get_settings().get("settings", {}).get("embed_artwork", True))
+            bool(settings_data.get("embed_artwork", True))
             if embed_artwork is None
             else bool(embed_artwork)
         )
-
-        self.current_worker = DownloadWorker(
-            tracks=tracks,
-            destination_folder=destination_folder,
-            playlist_title=playlist_title,
-            audio_quality=audio_quality,
-            filename_template=filename_template,
-            embed_lyrics=embed_lyrics,
-            save_lrc_file=save_lrc_file,
-            max_concurrency=concurrency_val,
-            on_progress=on_progress,
-            on_track_complete=on_track_complete,
-            on_duplicate_detected=on_duplicate_detected,
-            on_finished=on_finished,
-            embed_artwork=resolved_embed_artwork
+        resolved_auto_skip = (
+            bool(settings_data.get("auto_skip_duplicates", True))
+            if auto_skip_duplicates is None
+            else bool(auto_skip_duplicates)
         )
 
-        self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
-        self._worker_thread.start()
+        with self._download_lock:
+            if self.current_worker and getattr(self.current_worker, "stats", {}).get("is_active"):
+                old_worker = self.current_worker
+                old_thread = self._worker_thread
+                if (old_thread and not old_thread.is_alive()) or old_worker.stats.get("is_cancelled"):
+                    old_worker.on_progress = None
+                    old_worker.on_track_complete = None
+                    old_worker.on_duplicate_detected = None
+                    old_worker.on_finished = None
+                    old_worker.stats["is_active"] = False
+                    if old_thread and old_thread.is_alive():
+                        old_thread.join(timeout=0.5)
+                else:
+                    return {"success": False, "error": "A download session is already active"}
+
+            self.current_worker = DownloadWorker(
+                tracks=tracks,
+                destination_folder=destination_folder,
+                playlist_title=playlist_title,
+                audio_quality=resolved_quality,
+                filename_template=filename_template,
+                embed_lyrics=embed_lyrics,
+                save_lrc_file=save_lrc_file,
+                max_concurrency=concurrency_val,
+                on_progress=on_progress,
+                on_track_complete=on_track_complete,
+                on_duplicate_detected=on_duplicate_detected,
+                on_finished=on_finished,
+                embed_artwork=resolved_embed_artwork,
+                auto_skip_duplicates=resolved_auto_skip
+            )
+            if hasattr(self.current_worker, "stats") and isinstance(self.current_worker.stats, dict):
+                self.current_worker.stats["is_active"] = True
+
+            self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
+            self._worker_thread.start()
 
         return {"success": True, "message": "Download started", "destination_folder": destination_folder}
 
@@ -831,12 +882,13 @@ class AppAPI:
 
     def cancel_download(self) -> Dict[str, Any]:
         try:
-            if self.current_worker:
-                self.current_worker.cancel()
-                self.current_worker.on_progress = None
-                self.current_worker.on_track_complete = None
-                self.current_worker.on_duplicate_detected = None
-                return {"success": True}
+            with self._download_lock:
+                if self.current_worker:
+                    self.current_worker.cancel()
+                    self.current_worker.on_progress = None
+                    self.current_worker.on_track_complete = None
+                    self.current_worker.on_duplicate_detected = None
+                    return {"success": True}
             return {"success": False, "error": "No active download"}
         except Exception as e:
             logger.error(f"Error cancelling download: {e}")
@@ -936,8 +988,8 @@ class AppAPI:
             logger.error(f"Error opening release page: {e}")
             return {"success": False, "error": str(e)}
 
-    def download_update_asset(self, download_url: str) -> Dict[str, Any]:
-        """Downloads the installer asset directly to user Downloads folder."""
+    def download_update_asset(self, download_url: str, expected_sha256: Optional[str] = None) -> Dict[str, Any]:
+        """Downloads the installer asset directly to user Downloads folder and verifies SHA-256 when available."""
         def progress_cb(current, total):
             pct = int((current / total) * 100) if total > 0 else 0
             self._send_event_to_frontend("update_download_progress", {
@@ -946,8 +998,22 @@ class AppAPI:
                 "percent": pct,
             })
 
+        resolved_sha256 = expected_sha256
+        if not resolved_sha256 and isinstance(self._update_checker.last_result, dict):
+            last = self._update_checker.last_result
+            for asset in last.get("assets") or []:
+                if isinstance(asset, dict) and asset.get("download_url") == download_url and asset.get("digest"):
+                    resolved_sha256 = asset["digest"]
+                    break
+            if not resolved_sha256 and last.get("download_url") == download_url:
+                resolved_sha256 = last.get("installer_sha256") or None
+
         try:
-            res = download_release_asset(download_url, progress_callback=progress_cb)
+            res = download_release_asset(
+                download_url,
+                progress_callback=progress_cb,
+                expected_sha256=resolved_sha256,
+            )
             if res.get("success"):
                 self._send_event_to_frontend("update_download_complete", res)
             return res

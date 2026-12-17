@@ -194,7 +194,8 @@ class TestDownloadWorkerQueue(unittest.TestCase):
         worker = DownloadWorker(
             tracks=[self.sample_tracks[0]],
             destination_folder=self.test_dir,
-            on_duplicate_detected=on_duplicate
+            on_duplicate_detected=on_duplicate,
+            auto_skip_duplicates=False
         )
 
         worker.run()
@@ -204,6 +205,28 @@ class TestDownloadWorkerQueue(unittest.TestCase):
         self.assertEqual(worker.stats["skipped"], 1)
         self.assertEqual(worker.stats["completed"], 0)
         self.assertEqual(self.sample_tracks[0]["status"], "skipped")
+
+    @patch.object(DownloadWorker, "_download_and_convert", return_value=True)
+    def test_worker_auto_skip_duplicates_skips_without_prompt(self, mock_dl):
+        existing_file = os.path.join(self.test_dir, "Song One - Artist A.mp3")
+        with open(existing_file, "wb") as f:
+            f.write(b"existing")
+
+        on_duplicate = MagicMock()
+        worker = DownloadWorker(
+            tracks=[self.sample_tracks[0]],
+            destination_folder=self.test_dir,
+            on_duplicate_detected=on_duplicate,
+            auto_skip_duplicates=True
+        )
+        worker.run()
+
+        on_duplicate.assert_not_called()
+        mock_dl.assert_not_called()
+        self.assertEqual(worker.stats["duplicates"], 1)
+        self.assertEqual(worker.stats["skipped"], 1)
+        self.assertEqual(self.sample_tracks[0]["status"], "skipped")
+        self.assertEqual(self.sample_tracks[0]["progress"], 100.0)
 
     @patch.object(DownloadWorker, "_download_and_convert", return_value=True)
     def test_worker_duplicate_apply_to_all_download_again(self, mock_dl):
@@ -229,7 +252,8 @@ class TestDownloadWorkerQueue(unittest.TestCase):
             tracks=self.sample_tracks,
             destination_folder=self.test_dir,
             max_concurrency=1,
-            on_duplicate_detected=on_duplicate
+            on_duplicate_detected=on_duplicate,
+            auto_skip_duplicates=False
         )
 
         worker.run()
@@ -351,6 +375,106 @@ class TestSmartDurationMatcher(unittest.TestCase):
         self.assertEqual(tags.getall("APIC"), [])
         self.assertEqual(str(tags["TIT2"].text[0]), "No Cover")
         self.assertEqual(str(tags["TPE1"].text[0]), "Test Artist")
+
+    def test_cancelled_and_failed_tracks_do_not_force_100_percent_progress(self):
+        events = []
+        worker = DownloadWorker([], destination_folder=self.test_dir, on_track_complete=events.append)
+
+        t_fail = {"id": "f1", "title": "Fail Song", "artist": "Artist", "status": "failed", "progress": 37.5}
+        worker._emit_track_complete(t_fail)
+        self.assertEqual(t_fail["progress"], 37.5)
+        self.assertEqual(events[-1]["percent"], 37.5)
+
+        t_cancel = {"id": "c1", "title": "Cancel Song", "artist": "Artist", "status": "cancelled", "progress": 45.0}
+        worker._emit_track_complete(t_cancel)
+        self.assertEqual(t_cancel["progress"], 45.0)
+        self.assertEqual(events[-1]["percent"], 45.0)
+
+    def test_cancel_track_isolation_and_concurrent_conversion_cleanup(self):
+        t_adele = {"title": "Hello", "artist": "Adele", "index": 1}
+        t_lionel = {"title": "Hello", "artist": "Lionel Richie", "index": 2}
+        worker = DownloadWorker([t_adele, t_lionel], destination_folder=self.test_dir)
+        worker.cancel_track(title="Hello", artist="Adele")
+        self.assertTrue(worker._is_cancelled(t_adele))
+        self.assertFalse(worker._is_cancelled(t_lionel))
+
+        # Cancelling unrelated track must not wake active duplicate prompt
+        prompted = {"id": "p1", "title": "Prompted", "artist": "Artist"}
+        worker._active_prompt_track = prompted
+        worker._active_prompt_track_key = "id:p1"
+        worker._duplicate_response_event.clear()
+        worker.cancel_track(track_id="other-id")
+        self.assertFalse(worker._duplicate_response_event.is_set())
+
+        # Concurrent cancel finishing after conversion must delete file and mark cancelled
+        out_path = os.path.join(self.test_dir, "Concurrent - Artist.mp3")
+        t_conc = {"id": "cc1", "title": "Concurrent", "artist": "Artist", "index": 1}
+        w2 = DownloadWorker([t_conc], destination_folder=self.test_dir)
+
+        def fake_dl(track, target_path):
+            with open(target_path, "wb") as f:
+                f.write(b"audio")
+            w2.cancel_track(track_id="cc1")
+            return True
+
+        with patch.object(w2, "_download_and_convert", side_effect=fake_dl):
+            w2.run()
+
+        self.assertEqual(t_conc["status"], "cancelled")
+        self.assertEqual(w2.stats["cancelled"], 1)
+        self.assertEqual(w2.stats["completed"], 0)
+        self.assertFalse(os.path.exists(out_path))
+
+    @patch("downloader.requests.get")
+    def test_embed_id3_preserves_real_album_skips_oembed_and_converts_webp(self, mock_get):
+        import io
+        from PIL import Image
+        from mutagen.id3 import ID3
+
+        mp3_path = os.path.join(self.test_dir, "album_art.mp3")
+        valid_frame = b"\xff\xfb\x90\x00" + (b"\x00" * 413)
+        with open(mp3_path, "wb") as f:
+            f.write(valid_frame * 4)
+
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color=(10, 200, 120)).save(buf, format="WEBP")
+        webp_bytes = buf.getvalue()
+
+        img_resp = MagicMock()
+        img_resp.status_code = 200
+        img_resp.content = webp_bytes
+        img_resp.headers = {"Content-Type": "image/webp"}
+        mock_get.return_value = img_resp
+
+        track = {
+            "id": "spotify:track:abc123",
+            "uri": "spotify:track:abc123",
+            "title": "Blinding Lights",
+            "artist": "The Weeknd",
+            "album": "After Hours",
+            "cover_url": "https://i.scdn.co/image/cover_no_ext",
+        }
+        worker = DownloadWorker([track], destination_folder=self.test_dir, playlist_title="Workout Mix", embed_artwork=True)
+        worker._embed_id3_tags(mp3_path, track)
+
+        # Must NOT call open.spotify.com/oembed when cover_url already exists
+        mock_get.assert_called_once_with("https://i.scdn.co/image/cover_no_ext", timeout=10)
+        tags = ID3(mp3_path)
+        self.assertEqual(str(tags["TALB"].text[0]), "After Hours")
+        apic_frames = tags.getall("APIC")
+        self.assertEqual(len(apic_frames), 1)
+        self.assertEqual(apic_frames[0].mime, "image/jpeg")
+
+        # When track album is "Single", fall back to playlist_title (or "BeatVault")
+        track_single = {
+            "title": "Loose Single",
+            "artist": "Artist",
+            "album": "Single",
+        }
+        worker2 = DownloadWorker([track_single], destination_folder=self.test_dir, playlist_title="", embed_artwork=False)
+        worker2._embed_id3_tags(mp3_path, track_single)
+        tags2 = ID3(mp3_path)
+        self.assertEqual(str(tags2["TALB"].text[0]), "BeatVault")
 
 
 if __name__ == "__main__":

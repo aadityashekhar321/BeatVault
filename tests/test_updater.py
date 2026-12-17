@@ -313,8 +313,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.5")
-        self.assertEqual(info["version"], "1.7.5")
+        self.assertEqual(__version__, "1.7.6")
+        self.assertEqual(info["version"], "1.7.6")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 
@@ -382,6 +382,84 @@ class TestVersionInfo(unittest.TestCase):
             gui_html = fh.read()
         self.assertIn("presentAutoUpdateModal", gui_html)
         self.assertIn("bv_update_dismissed", gui_html)
+
+    @patch("requests.get")
+    def test_download_release_asset_sha256_verification(self, mock_get):
+        import hashlib
+        import tempfile
+        import shutil
+        from updater import download_release_asset
+
+        tmp_dir = tempfile.mkdtemp(prefix="beatvault_sha_")
+        try:
+            payload = b"MZ_FAKE_INSTALLER_PAYLOAD_123456"
+            good_sha = hashlib.sha256(payload).hexdigest()
+
+            def make_resp():
+                r = MagicMock()
+                r.__enter__.return_value = r
+                r.__exit__.return_value = False
+                r.headers = {"content-length": str(len(payload))}
+                r.iter_content.return_value = [payload]
+                return r
+
+            mock_get.side_effect = lambda *a, **kw: make_resp()
+
+            ok_res = download_release_asset(
+                "https://example.com/BeatVault-Setup.exe",
+                dest_folder=tmp_dir,
+                expected_sha256=f"sha256:{good_sha}",
+            )
+            self.assertTrue(ok_res["success"])
+            self.assertTrue(ok_res["verified"])
+            self.assertEqual(ok_res["sha256"], good_sha)
+            self.assertTrue(os.path.isfile(ok_res["file_path"]))
+
+            bad_res = download_release_asset(
+                "https://example.com/BeatVault-Setup-Bad.exe",
+                dest_folder=tmp_dir,
+                expected_sha256="0" * 64,
+            )
+            self.assertFalse(bad_res["success"])
+            self.assertIn("sha-256", bad_res["error"].lower())
+            self.assertFalse(os.path.exists(os.path.join(tmp_dir, "BeatVault-Setup-Bad.exe")))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @patch("requests.get")
+    def test_concurrent_update_checks_deduplicated(self, mock_get):
+        import threading
+        import time
+
+        def slow_get(*args, **kwargs):
+            time.sleep(0.1)
+            r = MagicMock()
+            r.status_code = 200
+            r.json.return_value = [
+                {
+                    "tag_name": "v1.9.0",
+                    "name": "BeatVault v1.9.0",
+                    "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.9.0",
+                    "assets": [{"name": "BeatVault-Setup.exe", "browser_download_url": "https://example.com/setup.exe", "size": 100}],
+                }
+            ]
+            return r
+
+        mock_get.side_effect = slow_get
+        checker = UpdateChecker(current_version="1.7.6")
+        results = []
+        threads = [
+            threading.Thread(target=lambda: results.append(checker.check_for_updates(manual=False)))
+            for _ in range(3)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5)
+
+        self.assertEqual(len(results), 3)
+        self.assertTrue(all(r["update_available"] for r in results))
+        self.assertEqual(mock_get.call_count, 1)
 
 
 if __name__ == "__main__":

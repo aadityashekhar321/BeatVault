@@ -290,27 +290,32 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
     def test_embed_artwork_forwarded_and_respects_settings(self, mock_worker_init, mock_run):
         cfg_path = os.path.join(self.test_dir, "settings.json")
         with patch.object(self.api, "_get_config_path", return_value=cfg_path):
-            self.api.save_settings({"embed_artwork": False, "destination_folder": self.test_dir})
+            self.api.save_settings({"embed_artwork": False, "auto_skip_duplicates": False, "destination_folder": self.test_dir})
             self.api.current_worker = None
             res = self.api.start_download(
                 tracks=[{"title": "Song", "artist": "Artist", "index": 1}],
-                destination_folder=self.test_dir
+                destination_folder=self.test_dir,
+                audio_quality="flac"
             )
             self.assertTrue(res["success"])
             self.assertFalse(mock_worker_init.call_args.kwargs["embed_artwork"])
+            self.assertFalse(mock_worker_init.call_args.kwargs["auto_skip_duplicates"])
+            self.assertEqual(mock_worker_init.call_args.kwargs["audio_quality"], "320")
 
             # Explicit override takes precedence over persisted setting
             self.api.current_worker = None
             res2 = self.api.start_download(
                 tracks=[{"title": "Song", "artist": "Artist", "index": 2}],
                 destination_folder=self.test_dir,
-                embed_artwork=True
+                embed_artwork=True,
+                auto_skip_duplicates=True
             )
             self.assertTrue(res2["success"])
             self.assertTrue(mock_worker_init.call_args.kwargs["embed_artwork"])
+            self.assertTrue(mock_worker_init.call_args.kwargs["auto_skip_duplicates"])
 
     def test_get_library_tracks_scans_disk_and_lrc(self):
-        from mutagen.id3 import ID3, TIT2, TPE1, TALB
+        from mutagen.id3 import ID3, TIT2, TPE1, TALB, TXXX
         mp3_path = os.path.join(self.test_dir, "Midnight City - M83.mp3")
         with open(mp3_path, "wb") as f:
             f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
@@ -324,21 +329,44 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         with open(lrc_path, "w", encoding="utf-8") as f:
             f.write("[00:01.00]Waiting in a car\n")
 
+        # Also verify embedded TXXX:LYRICS counts as has_lrc=True without sidecar .lrc
+        txxx_mp3 = os.path.join(self.test_dir, "Embedded Only - Artist.mp3")
+        with open(txxx_mp3, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
+        tags2 = ID3()
+        tags2.add(TIT2(encoding=3, text="Embedded Only"))
+        tags2.add(TPE1(encoding=3, text="Artist"))
+        tags2.add(TXXX(encoding=3, desc="lyrics", text="[0:05.00]Line one"))
+        tags2.save(txxx_mp3)
+
         res = self.api.get_library_tracks(self.test_dir)
         self.assertTrue(res["success"])
-        self.assertEqual(res["stats"]["total_tracks"], 1)
+        self.assertEqual(res["stats"]["total_tracks"], 2)
         self.assertGreater(res["stats"]["mp3_bytes"], 0)
-        track = res["tracks"][0]
-        self.assertEqual(track["title"], "Midnight City")
-        self.assertEqual(track["artist"], "M83")
-        self.assertTrue(track["has_lrc"])
+        by_title = {t["title"]: t for t in res["tracks"]}
+        self.assertEqual(by_title["Midnight City"]["artist"], "M83")
+        self.assertTrue(by_title["Midnight City"]["has_lrc"])
+        self.assertTrue(by_title["Embedded Only"]["has_lrc"])
+
+    def test_get_audio_data_opus_uses_audio_ogg_mime(self):
+        opus_path = os.path.join(self.test_dir, "sample.opus")
+        with open(opus_path, "wb") as f:
+            f.write(b"OggS" + b"\x00" * 32)
+        res = self.api.get_audio_data(opus_path)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["mime_type"], "audio/ogg")
+        self.assertTrue(res["data_url"].startswith("data:audio/ogg;base64,"))
 
     def test_clear_cache_cleans_temp_dirs_and_respects_active_worker(self):
         tmp_cache = tempfile.mkdtemp(prefix="beatvault_cache_")
+        tmp_spot = tempfile.mkdtemp(prefix="spot_dl_")
         try:
             cache_file = os.path.join(tmp_cache, "temp_art.bin")
             with open(cache_file, "wb") as f:
                 f.write(b"X" * 2048)
+            spot_file = os.path.join(tmp_spot, "temp_audio.webm")
+            with open(spot_file, "wb") as f:
+                f.write(b"Y" * 1024)
 
             # Reject cleanup when worker is active
             mock_worker = MagicMock()
@@ -347,15 +375,18 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
             busy_res = self.api.clear_cache()
             self.assertFalse(busy_res["success"])
             self.assertTrue(os.path.exists(cache_file))
+            self.assertTrue(os.path.exists(spot_file))
 
             # Clean when idle
             self.api.current_worker = None
             clean_res = self.api.clear_cache()
             self.assertTrue(clean_res["success"])
-            self.assertGreaterEqual(clean_res["freed_bytes"], 2048)
+            self.assertGreaterEqual(clean_res["freed_bytes"], 3072)
             self.assertFalse(os.path.exists(tmp_cache))
+            self.assertFalse(os.path.exists(tmp_spot))
         finally:
             shutil.rmtree(tmp_cache, ignore_errors=True)
+            shutil.rmtree(tmp_spot, ignore_errors=True)
 
     def test_pywebview_inject_fast_and_complete_with_attached_objects(self):
         import re
@@ -439,6 +470,68 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
             self.assertEqual(len(tags.getall("TXXX")), 0)
         except Exception:
             pass
+
+    def test_browser_mode_assets_status_range_and_malformed_json(self):
+        import queue
+        import threading
+        import urllib.request
+        import urllib.error
+        from http.server import ThreadingHTTPServer
+        from main import _create_browser_request_handler
+
+        cfg_path = os.path.join(self.test_dir, "settings.json")
+        mp3_path = os.path.join(self.test_dir, "stream_test.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"0123456789ABCDEF")
+
+        with patch.object(self.api, "_get_config_path", return_value=cfg_path):
+            self.api.save_settings({"destination_folder": self.test_dir})
+            handler_cls = _create_browser_request_handler(self.api, queue.Queue())
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                # Static asset served cleanly
+                with urllib.request.urlopen(f"{base}/assets/icon_transparent.png", timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("Content-Type"), "image/png")
+
+                # Path traversal blocked
+                with self.assertRaises(urllib.error.HTTPError) as ctx_404:
+                    urllib.request.urlopen(f"{base}/assets/../version.py", timeout=3)
+                self.assertEqual(ctx_404.exception.code, 404)
+
+                # Browser Mode status & downloads endpoints
+                with urllib.request.urlopen(f"{base}/api/get_status", timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+                with urllib.request.urlopen(f"{base}/api/get_downloads", timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+
+                # Byte-range streaming inside allowed folder
+                req = urllib.request.Request(
+                    f"{base}/api/stream?path={urllib.parse.quote(mp3_path)}",
+                    headers={"Range": "bytes=2-5"},
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    self.assertEqual(r.status, 206)
+                    self.assertEqual(r.read(), b"2345")
+                    self.assertEqual(r.headers.get("Content-Range"), "bytes 2-5/16")
+
+                # Malformed JSON POST returns HTTP 400
+                bad_req = urllib.request.Request(
+                    f"{base}/api/load_playlist",
+                    data=b"{not-valid-json",
+                    headers={"Content-Type": "application/json", "Content-Length": "15"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_400:
+                    urllib.request.urlopen(bad_req, timeout=3)
+                self.assertEqual(ctx_400.exception.code, 400)
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":

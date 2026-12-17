@@ -1,5 +1,6 @@
 import os
 import re
+import math
 import logging
 from typing import Dict, Any, Optional, List, Tuple
 import requests
@@ -8,8 +9,11 @@ from mutagen.id3 import ID3, USLT, TXXX
 
 logger = logging.getLogger("lyrics_service")
 
+
 class LyricsService:
     BASE_URL = "https://lrclib.net/api"
+    _LRC_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
+    _LRC_TIMECODE_RE = re.compile(r"\[?(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]?(?!\d)")
 
     @staticmethod
     def clean_text(text: str) -> str:
@@ -21,14 +25,48 @@ class LyricsService:
         return cleaned.strip()
 
     @staticmethod
-    def parse_timecode(tag: str) -> Optional[float]:
+    def _parse_duration_sec(duration_sec: Any) -> Optional[int]:
+        """Safely parses int, float, numeric string, or mm:ss / hh:mm:ss string into positive seconds."""
+        if duration_sec is None or isinstance(duration_sec, bool):
+            return None
+        if isinstance(duration_sec, (int, float)):
+            if not math.isfinite(duration_sec) or duration_sec <= 0:
+                return None
+            return int(round(duration_sec))
+        if isinstance(duration_sec, str):
+            raw = duration_sec.strip()
+            if not raw:
+                return None
+            if ":" in raw:
+                parts = [p.strip() for p in raw.split(":")]
+                if len(parts) not in (2, 3):
+                    return None
+                try:
+                    nums = [float(p) for p in parts]
+                except ValueError:
+                    return None
+                if any(not math.isfinite(n) or n < 0 for n in nums):
+                    return None
+                total = (nums[0] * 60.0 + nums[1]) if len(nums) == 2 else (nums[0] * 3600.0 + nums[1] * 60.0 + nums[2])
+                return int(round(total)) if total > 0 else None
+            try:
+                val = float(raw)
+            except ValueError:
+                return None
+            if not math.isfinite(val) or val <= 0:
+                return None
+            return int(round(val))
+        return None
+
+    @classmethod
+    def parse_timecode(cls, tag: str) -> Optional[float]:
         """
-        Parses [mm:ss.xx] or [mm:ss.xxx] or mm:ss.xx into total seconds as a float.
+        Parses [m:ss.xx], [mm:ss.xx], [mmm:ss.xxx], or mm:ss.xx into total seconds as a float.
         Returns None if format does not match.
         """
         if not tag or not isinstance(tag, str):
             return None
-        match = re.search(r"\[?(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]?", tag)
+        match = cls._LRC_TIMECODE_RE.search(tag)
         if not match:
             return None
         mins = int(match.group(1))
@@ -42,13 +80,13 @@ class LyricsService:
         """
         Parses LRC synced lyrics text into structured entries:
         [{'time': float, 'text': str}, ...] sorted by time.
-        Handles multiple tags per line, e.g. [00:10.50][00:20.50]Repeat verse
+        Handles 1-to-3 digit minutes, multiple tags per line, e.g. [00:10.50][00:20.50]Repeat verse,
         and skips metadata headers like [ar:...], [ti:...].
         """
         if not lrc_text or not isinstance(lrc_text, str):
             return []
 
-        tag_regex = re.compile(r"\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]")
+        tag_regex = cls._LRC_TAG_RE
         lines = lrc_text.splitlines()
         entries = []
 
@@ -67,6 +105,45 @@ class LyricsService:
 
         entries.sort(key=lambda x: x["time"])
         return entries
+
+    @classmethod
+    def _extract_sylt_lrc(cls, tags) -> str:
+        """Extracts LRC-formatted text from ID3 SYLT synchronized lyric frames."""
+        sylt_frames = tags.getall("SYLT") or []
+        if not sylt_frames:
+            return ""
+        # Prefer millisecond-based SYLT frames (format=2) before falling back
+        ordered = sorted(sylt_frames, key=lambda f: 0 if getattr(f, "format", 2) == 2 else 1)
+        for frame in ordered:
+            raw_text = getattr(frame, "text", None)
+            if isinstance(raw_text, str):
+                txt = raw_text.strip()
+                if txt and cls._LRC_TAG_RE.search(txt):
+                    return txt
+                continue
+            if not isinstance(raw_text, (list, tuple)) or not raw_text:
+                continue
+            entries: List[Tuple[int, str]] = []
+            for item in raw_text:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    continue
+                line_txt, ts_raw = item[0], item[1]
+                try:
+                    ts_ms = max(0, int(ts_raw))
+                except (TypeError, ValueError):
+                    continue
+                cleaned_line = str(line_txt or "").replace("\r", " ").replace("\n", " ").strip()
+                entries.append((ts_ms, cleaned_line))
+            if entries:
+                entries.sort(key=lambda pair: pair[0])
+                lrc_lines = []
+                for ts_ms, line in entries:
+                    mins = ts_ms // 60000
+                    secs = (ts_ms % 60000) // 1000
+                    centis = (ts_ms % 1000) // 10
+                    lrc_lines.append(f"[{mins:02d}:{secs:02d}.{centis:02d}]{line}")
+                return "\n".join(lrc_lines)
+        return ""
 
     @classmethod
     def load_local_lyrics(cls, file_path: Optional[str]) -> Optional[Dict[str, str]]:
@@ -88,7 +165,7 @@ class LyricsService:
                 with open(lrc_path, "r", encoding="utf-8") as f:
                     content = f.read().strip()
                 if content:
-                    if re.search(r"\[\d{2}:\d{2}(?:\.\d{2,3})?\]", content):
+                    if cls._LRC_TAG_RE.search(content):
                         synced = content
                         plain = "\n".join(e["text"] for e in cls.parse_lrc(content) if e.get("text"))
                     else:
@@ -103,17 +180,26 @@ class LyricsService:
                 tags = ID3(file_path)
                 if not synced:
                     for frame in tags.getall("TXXX"):
-                        if (getattr(frame, "desc", "") or "").upper() == "LYRICS" and getattr(frame, "text", None):
+                        if (getattr(frame, "desc", "") or "").strip().upper() == "LYRICS" and getattr(frame, "text", None):
                             txt = "\n".join(str(x) for x in frame.text).strip()
                             if txt:
-                                synced = txt
-                                break
+                                if cls._LRC_TAG_RE.search(txt):
+                                    synced = txt
+                                    break
+                                elif not plain:
+                                    plain = txt
+                if not synced:
+                    sylt_lrc = cls._extract_sylt_lrc(tags)
+                    if sylt_lrc:
+                        synced = sylt_lrc
                 if not plain:
                     for frame in tags.getall("USLT"):
                         txt = (getattr(frame, "text", "") or "").strip()
                         if txt:
                             plain = txt
                             break
+                if synced and not plain:
+                    plain = "\n".join(e["text"] for e in cls.parse_lrc(synced) if e.get("text"))
             except Exception as e:
                 logger.debug(f"Could not inspect MP3 lyrics tags in {file_path}: {e}")
         elif ext == ".flac" and (not synced or not plain):
@@ -124,8 +210,10 @@ class LyricsService:
                     raw = (flac_audio.tags.get("SYNCEDLYRICS") or flac_audio.tags.get("LYRICS") or [""])[0]
                     raw = str(raw).strip()
                     if raw:
-                        if re.search(r"\[\d{2}:\d{2}(?:\.\d{2,3})?\]", raw):
+                        if cls._LRC_TAG_RE.search(raw):
                             synced = synced or raw
+                            if not plain:
+                                plain = "\n".join(e["text"] for e in cls.parse_lrc(raw) if e.get("text"))
                         else:
                             plain = plain or raw
             except Exception as e:
@@ -140,27 +228,30 @@ class LyricsService:
         cls,
         title: str,
         artist: str,
-        duration_sec: Optional[int] = None,
-        file_path: Optional[str] = None
+        duration_sec: Any = None,
+        file_path: Optional[str] = None,
+        force_online: bool = False
     ) -> Optional[Dict[str, str]]:
         """
-        Loads local .lrc / embedded tags first (offline), then queries LRCLIB if synced lyrics are missing.
+        Loads local .lrc / embedded tags first (offline) unless force_online=True,
+        then queries LRCLIB if synced lyrics are missing.
         Returns dict with 'plain' and 'synced' lyrics if found, else None.
         """
-        local_lyrics = cls.load_local_lyrics(file_path)
+        local_lyrics = None if force_online else cls.load_local_lyrics(file_path)
         if local_lyrics and local_lyrics.get("synced"):
             return local_lyrics
 
         clean_title = cls.clean_text(title)
         clean_artist = cls.clean_text(artist)
+        parsed_duration = cls._parse_duration_sec(duration_sec)
 
         # 1. Try exact match endpoint
-        params = {
+        params: Dict[str, Any] = {
             "track_name": clean_title or title,
             "artist_name": clean_artist or artist
         }
-        if duration_sec and duration_sec > 0:
-            params["duration"] = int(duration_sec)
+        if parsed_duration and parsed_duration > 0:
+            params["duration"] = parsed_duration
 
         try:
             resp = requests.get(f"{cls.BASE_URL}/get", params=params, timeout=5)

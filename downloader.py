@@ -43,7 +43,8 @@ class DownloadWorker:
         on_track_complete: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_duplicate_detected: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
         on_finished: Optional[Callable[[Dict[str, Any]], None]] = None,
-        embed_artwork: bool = True
+        embed_artwork: bool = True,
+        auto_skip_duplicates: bool = True
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -53,6 +54,7 @@ class DownloadWorker:
         self.embed_lyrics = embed_lyrics
         self.save_lrc_file = save_lrc_file
         self.embed_artwork = bool(embed_artwork)
+        self.auto_skip_duplicates = bool(auto_skip_duplicates)
         self.max_concurrency = max_concurrency  # strictly 2 as requested
 
         self.on_progress = on_progress
@@ -76,6 +78,8 @@ class DownloadWorker:
         self._duplicate_decision = None
         self._apply_to_all_duplicates = False
         self._remembered_duplicate_decision = None
+        self._active_prompt_track_key: Optional[str] = None
+        self._active_prompt_track: Optional[Dict[str, Any]] = None
 
         self.stats = {
             "total": len(tracks),
@@ -97,17 +101,27 @@ class DownloadWorker:
             return f"id:{track['id']}"
         title = str(track.get("title", "")).strip().lower()
         artist = str(track.get("artist", "")).strip().lower()
-        return f"ta:{title}|{artist}"
+        if artist:
+            return f"ta:{title}|{artist}"
+        return f"title:{title}"
 
     def _is_cancelled(self, track: Optional[Dict[str, Any]] = None) -> bool:
         """Returns True if the entire queue or the specific track has been cancelled."""
         if self._stop_event.is_set():
             return True
         if track is not None:
-            key = self._get_track_key(track)
-            title_key = f"title:{str(track.get('title', '')).strip().lower()}"
+            track_id = track.get("id")
+            id_key = f"id:{track_id}" if track_id else None
+            t_norm = str(track.get("title", "")).strip().lower()
+            a_norm = str(track.get("artist", "")).strip().lower()
+            ta_key = f"ta:{t_norm}|{a_norm}" if (t_norm and a_norm) else None
+            title_key = f"title:{t_norm}" if t_norm else None
             with self._stats_lock:
-                if key in self._cancelled_track_keys or title_key in self._cancelled_track_keys:
+                if id_key and id_key in self._cancelled_track_keys:
+                    return True
+                if ta_key and ta_key in self._cancelled_track_keys:
+                    return True
+                if title_key and title_key in self._cancelled_track_keys:
                     return True
         return False
 
@@ -152,22 +166,45 @@ class DownloadWorker:
     def cancel_track(self, track_id: str = "", title: str = "", artist: str = "") -> bool:
         """Signals cancellation for a single track without stopping other queued tracks."""
         matched = False
+        wake_prompt = False
+        t_norm = str(title or "").strip().lower()
+        a_norm = str(artist or "").strip().lower()
+
         with self._stats_lock:
             if track_id:
                 self._cancelled_track_keys.add(f"id:{track_id}")
                 matched = True
-            if title:
-                t_norm = str(title).strip().lower()
-                a_norm = str(artist or "").strip().lower()
+            elif t_norm and a_norm:
                 self._cancelled_track_keys.add(f"ta:{t_norm}|{a_norm}")
+                matched = True
+            elif t_norm:
                 self._cancelled_track_keys.add(f"title:{t_norm}")
                 matched = True
+
             for t in list(self.stats.get("active_tracks", [])):
-                if (track_id and t.get("id") == track_id) or (title and str(t.get("title", "")).strip().lower() == str(title).strip().lower()):
+                if track_id:
+                    is_match = t.get("id") == track_id
+                elif t_norm and a_norm:
+                    is_match = (
+                        str(t.get("title", "")).strip().lower() == t_norm
+                        and str(t.get("artist", "")).strip().lower() == a_norm
+                    )
+                elif t_norm:
+                    is_match = str(t.get("title", "")).strip().lower() == t_norm
+                else:
+                    is_match = False
+
+                if is_match:
                     t["status"] = "cancelled"
                     t["status_message"] = "Cancelled by user"
                     matched = True
-        self._duplicate_response_event.set()
+
+            prompt_track = self._active_prompt_track
+            if prompt_track is not None and self._is_cancelled(prompt_track):
+                wake_prompt = True
+
+        if wake_prompt:
+            self._duplicate_response_event.set()
         return matched
 
     def pause(self):
@@ -199,30 +236,49 @@ class DownloadWorker:
         Called by the UI when the user chooses how to handle a duplicate:
         decision: 'skip' | 'download_again' | 'replace'
         """
-        self._duplicate_decision = decision
-        if apply_to_all:
-            self._apply_to_all_duplicates = True
-            self._remembered_duplicate_decision = decision
+        with self._stats_lock:
+            self._duplicate_decision = decision
+            if apply_to_all:
+                self._apply_to_all_duplicates = True
+                self._remembered_duplicate_decision = decision
         self._duplicate_response_event.set()
+
+    @staticmethod
+    def _cleanup_cancelled_output(target_path: Optional[str]):
+        """Removes partially or concurrently written output files for a cancelled track."""
+        if not target_path:
+            return
+        try:
+            if os.path.exists(target_path):
+                os.remove(target_path)
+        except OSError:
+            pass
+        lrc_path = f"{os.path.splitext(target_path)[0]}.lrc"
+        try:
+            if os.path.exists(lrc_path):
+                os.remove(lrc_path)
+        except OSError:
+            pass
 
     def run(self):
         """Main execution entry using a thread pool with concurrency = 2."""
         with self._stats_lock:
             self.stats["is_active"] = True
 
-        os.makedirs(self.destination_folder, exist_ok=True)
-        with self._detector_lock:
-            self.detector.refresh_cache()
+        try:
+            os.makedirs(self.destination_folder, exist_ok=True)
+            with self._detector_lock:
+                self.detector.refresh_cache()
 
-        logger.info(f"Starting download queue with {len(self.tracks)} tracks (Concurrency: {self.max_concurrency})")
+            logger.info(f"Starting download queue with {len(self.tracks)} tracks (Concurrency: {self.max_concurrency})")
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_concurrency) as executor:
-            futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
-            concurrent.futures.wait(futures)
-
-        with self._stats_lock:
-            self.stats["is_active"] = False
-            self.stats["active_tracks"] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_concurrency) as executor:
+                futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
+                concurrent.futures.wait(futures)
+        finally:
+            with self._stats_lock:
+                self.stats["is_active"] = False
+                self.stats["active_tracks"] = []
 
         if self.on_finished:
             self.on_finished(self.stats)
@@ -265,6 +321,8 @@ class DownloadWorker:
             decision = None
             if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
                 decision = self._remembered_duplicate_decision
+            elif self.auto_skip_duplicates:
+                decision = "skip"
             else:
                 # Synchronize duplicate prompt so only 1 modal prompts user at a time
                 with self._duplicate_prompt_lock:
@@ -283,12 +341,22 @@ class DownloadWorker:
                     else:
                         track["status"] = "duplicate_prompt"
                         track["status_message"] = "Duplicate detected. Awaiting decision..."
+                        with self._stats_lock:
+                            self._duplicate_decision = None
+                            self._active_prompt_track_key = self._get_track_key(track)
+                            self._active_prompt_track = track
                         self._duplicate_response_event.clear()
 
                         if self.on_duplicate_detected:
                             self.on_duplicate_detected(track, dup_info)
 
                         self._duplicate_response_event.wait()
+                        with self._stats_lock:
+                            self._active_prompt_track_key = None
+                            self._active_prompt_track = None
+                            decision = self._duplicate_decision
+                            self._duplicate_decision = None
+
                         if self._is_cancelled(track):
                             track["status"] = "cancelled"
                             track["status_message"] = "Cancelled by user"
@@ -299,7 +367,6 @@ class DownloadWorker:
                                 self.stats["cancelled"] += 1
                             self._emit_track_complete(track)
                             return
-                        decision = self._duplicate_decision
 
             logger.info(f"Duplicate decision for '{track_title}': {decision}")
 
@@ -360,12 +427,15 @@ class DownloadWorker:
         self._emit_progress(track, 15)
 
         success = self._download_and_convert(track, target_path)
+        cancelled_now = self._is_cancelled(track)
+        if cancelled_now and success:
+            self._cleanup_cancelled_output(target_path)
 
         with self._stats_lock:
             if track in self.stats["active_tracks"]:
                 self.stats["active_tracks"].remove(track)
 
-            if self._is_cancelled(track) and not success:
+            if cancelled_now:
                 track["status"] = "cancelled"
                 track["status_message"] = "Cancelled by user"
                 track.pop("destination_file", None)
@@ -382,7 +452,10 @@ class DownloadWorker:
                 self.stats["failed"] += 1
 
         with self._detector_lock:
-            self.detector.refresh_cache()
+            if track.get("status") == "completed":
+                self.detector.update_file_in_cache(target_path)
+            elif cancelled_now or not allow_overwrite:
+                self.detector.update_file_in_cache(target_path)
 
         self._emit_track_complete(track)
 
@@ -403,15 +476,25 @@ class DownloadWorker:
             })
 
     def _emit_track_complete(self, track: Dict[str, Any]):
-        track["percent"] = 100.0
-        track["progress"] = 100.0
+        status = str(track.get("status", "completed")).lower()
+        if status in ("completed", "skipped"):
+            pct = 100.0
+        else:
+            raw_pct = track.get("progress", track.get("percent", 0.0))
+            try:
+                pct = round(float(raw_pct or 0.0), 1)
+            except (TypeError, ValueError):
+                pct = 0.0
+
+        track["percent"] = pct
+        track["progress"] = pct
         track["speed"] = ""
         track["eta"] = ""
         if self.on_track_complete:
             self.on_track_complete({
                 "track": track,
                 "stats": self.stats,
-                "percent": 100.0,
+                "percent": pct,
                 "speed": "",
                 "eta": "",
                 "status": track.get("status", "completed"),
@@ -632,6 +715,11 @@ class DownloadWorker:
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
 
+            if self._is_cancelled(track):
+                self._cleanup_cancelled_output(final_output_path)
+                track["error_message"] = "Download cancelled by user"
+                return False
+
             return True
 
         except Exception as e:
@@ -660,7 +748,11 @@ class DownloadWorker:
 
             title = track.get("title", "")
             artist = track.get("artist", "")
-            album = self.playlist_title or "Spotify Playlist"
+            raw_album = str(track.get("album") or "").strip()
+            if raw_album and raw_album.lower() not in ("single", "unknown", "unknown album"):
+                album = raw_album
+            else:
+                album = str(self.playlist_title or "").strip() or "BeatVault"
 
             if title:
                 audio.tags.add(TIT2(encoding=3, text=title))
@@ -671,10 +763,10 @@ class DownloadWorker:
 
             audio.tags.add(COMM(encoding=3, lang="eng", desc="Source", text="Downloaded via BeatVault"))
 
-            # Resolve the song's original cover URL
-            cover_url = ""
+            # Resolve the song's original cover URL (skip redundant oEmbed lookup if already provided)
+            cover_url = str(track.get("cover_url") or "").strip()
             track_uri = track.get("uri") or track.get("id") or ""
-            if "track:" in str(track_uri):
+            if not cover_url and "track:" in str(track_uri):
                 track_id = str(track_uri).split(":")[-1]
                 try:
                     oembed_resp = requests.get(
@@ -689,20 +781,45 @@ class DownloadWorker:
             if not cover_url and yt_thumbnail:
                 cover_url = yt_thumbnail
 
-            if not cover_url:
-                cover_url = track.get("cover_url", "")
-
             if cover_url:
                 track["cover_url"] = cover_url
                 if self.embed_artwork:
                     try:
                         img_resp = requests.get(cover_url, timeout=10)
-                        if img_resp.status_code == 200:
-                            mime_type = "image/jpeg"
-                            if "png" in cover_url.lower():
+                        if img_resp.status_code == 200 and img_resp.content:
+                            img_data = img_resp.content
+                            raw_ct = ""
+                            if getattr(img_resp, "headers", None):
+                                raw_ct = str(img_resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                            if raw_ct == "image/jpg":
+                                raw_ct = "image/jpeg"
+
+                            if raw_ct.startswith("image/"):
+                                mime_type = raw_ct
+                            elif img_data[:8] == b"\x89PNG\r\n\x1a\n":
+                                mime_type = "image/png"
+                            elif img_data[:4] == b"RIFF" and img_data[8:12] == b"WEBP":
+                                mime_type = "image/webp"
+                            elif "png" in cover_url.lower():
                                 mime_type = "image/png"
                             elif "webp" in cover_url.lower():
                                 mime_type = "image/webp"
+                            else:
+                                mime_type = "image/jpeg"
+
+                            if mime_type == "image/webp":
+                                try:
+                                    import io
+                                    from PIL import Image
+                                    with Image.open(io.BytesIO(img_data)) as im:
+                                        if im.mode not in ("RGB", "L"):
+                                            im = im.convert("RGB")
+                                        buf = io.BytesIO()
+                                        im.save(buf, format="JPEG", quality=92)
+                                        img_data = buf.getvalue()
+                                        mime_type = "image/jpeg"
+                                except Exception as conv_err:
+                                    logger.debug(f"Could not convert WebP cover to JPEG: {conv_err}")
 
                             audio.tags.add(
                                 APIC(
@@ -710,7 +827,7 @@ class DownloadWorker:
                                     mime=mime_type,
                                     type=3,  # Front Cover
                                     desc="Front Cover",
-                                    data=img_resp.content
+                                    data=img_data
                                 )
                             )
                     except Exception as img_err:

@@ -8,6 +8,8 @@ import os
 import sys
 import re
 import json
+import time
+import hashlib
 import logging
 import datetime
 import threading
@@ -229,238 +231,252 @@ class UpdateChecker:
         ).strip()
         self.last_result: Optional[Dict[str, Any]] = None
         self.is_checking: bool = False
+        self._check_lock = threading.Lock()
+        self._last_check_mono: float = 0.0
 
     def check_for_updates(self, manual: bool = False, timeout: int = 6) -> Dict[str, Any]:
         """
         Synchronously queries GitHub Releases API for the latest release.
+        Uses a lock and short cooldown to deduplicate concurrent startup checks.
         Returns a structured dictionary with update information.
         """
-        self.is_checking = True
-        result: Dict[str, Any] = {
-            "success": False,
-            "update_available": False,
-            "same_version_update": False,
-            "current_version": self.current_version,
-            "latest_version": self.current_version,
-            "current_build_number": self.current_build_number,
-            "current_build_commit": self.current_build_commit,
-            "latest_build_number": 0,
-            "latest_build_commit": "",
-            "update_key": self.current_version,
-            "installer_sha256": "",
-            "release_tag": f"v{self.current_version}",
-            "release_name": "",
-            "release_notes": "",
-            "release_highlights": [],
-            "release_summary": "",
-            "html_url": GITHUB_RELEASES_URL,
-            "download_url": "",
-            "published_at": "",
-            "assets": [],
-            "manual": manual,
-            "checked_at": datetime.datetime.now().isoformat(),
-            "status_message": "",
-            "error": None,
-        }
+        with self._check_lock:
+            if (
+                not manual
+                and isinstance(self.last_result, dict)
+                and self.last_result.get("success")
+                and (time.monotonic() - self._last_check_mono) < 30.0
+            ):
+                return dict(self.last_result)
 
-        headers = {
-            "User-Agent": f"{APP_NAME}-AutoUpdater/{self.current_version}",
-            "Accept": "application/vnd.github.v3+json",
-        }
+            self.is_checking = True
+            result: Dict[str, Any] = {
+                "success": False,
+                "update_available": False,
+                "same_version_update": False,
+                "current_version": self.current_version,
+                "latest_version": self.current_version,
+                "current_build_number": self.current_build_number,
+                "current_build_commit": self.current_build_commit,
+                "latest_build_number": 0,
+                "latest_build_commit": "",
+                "update_key": self.current_version,
+                "installer_sha256": "",
+                "release_tag": f"v{self.current_version}",
+                "release_name": "",
+                "release_notes": "",
+                "release_highlights": [],
+                "release_summary": "",
+                "html_url": GITHUB_RELEASES_URL,
+                "download_url": "",
+                "published_at": "",
+                "assets": [],
+                "manual": manual,
+                "checked_at": datetime.datetime.now().isoformat(),
+                "status_message": "",
+                "error": None,
+            }
 
-        try:
-            resp = requests.get(f"{GITHUB_API_RELEASES}?per_page=20", headers=headers, timeout=timeout)
+            headers = {
+                "User-Agent": f"{APP_NAME}-AutoUpdater/{self.current_version}",
+                "Accept": "application/vnd.github.v3+json",
+            }
 
-            if resp.status_code == 200:
-                raw_data = resp.json()
-                data = None
-                if isinstance(raw_data, dict):
-                    data = raw_data
-                elif isinstance(raw_data, list):
-                    for rel in raw_data:
-                        if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
-                            continue
-                        rel_tag = str(rel.get("tag_name") or "").strip().lower()
-                        if not rel_tag.startswith("android-"):
-                            data = rel
-                            break
-                if not isinstance(data, dict):
+            try:
+                resp = requests.get(f"{GITHUB_API_RELEASES}?per_page=20", headers=headers, timeout=timeout)
+
+                if resp.status_code == 200:
+                    raw_data = resp.json()
+                    data = None
+                    if isinstance(raw_data, dict):
+                        data = raw_data
+                    elif isinstance(raw_data, list):
+                        for rel in raw_data:
+                            if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
+                                continue
+                            rel_tag = str(rel.get("tag_name") or "").strip().lower()
+                            if not rel_tag.startswith("android-"):
+                                data = rel
+                                break
+                    if not isinstance(data, dict):
+                        result.update({
+                            "success": True,
+                            "update_available": False,
+                            "status_message": "No public Windows releases found on GitHub repository.",
+                            "html_url": GITHUB_RELEASES_URL,
+                        })
+                        logger.info("No matching desktop release found in GitHub Releases API response.")
+                        return result
+
+                    tag_name = data.get("tag_name", "").strip()
+                    release_name = data.get("name", "") or tag_name
+                    html_url = data.get("html_url", GITHUB_RELEASES_URL)
+                    body = data.get("body", "")
+                    published_at = data.get("published_at", "")
+                    raw_assets = data.get("assets", [])
+
+                    assets_list: List[Dict[str, Any]] = []
+                    installer_download_url = ""
+                    installer_sha256 = ""
+
+                    for a in raw_assets:
+                        asset_info = {
+                            "name": a.get("name", ""),
+                            "size": a.get("size", 0),
+                            "digest": _normalize_sha256(a.get("digest", "")),
+                            "download_url": a.get("browser_download_url", ""),
+                            "download_count": a.get("download_count", 0),
+                        }
+                        assets_list.append(asset_info)
+                        name_lower = asset_info["name"].lower()
+                        if name_lower.endswith(".exe") or "setup" in name_lower:
+                            if not installer_download_url or "setup" in name_lower:
+                                installer_download_url = asset_info["download_url"]
+                                installer_sha256 = asset_info["digest"] or installer_sha256
+
+                    if not installer_download_url and assets_list:
+                        installer_download_url = assets_list[0].get("download_url", html_url)
+                    elif not installer_download_url:
+                        installer_download_url = html_url
+
+                    clean_latest_v = tag_name.lstrip("vV") if tag_name else self.current_version
+                    remote_meta = parse_build_marker(body)
+                    remote_build_number = int(remote_meta.get("build_number") or 0)
+                    remote_build_commit = str(remote_meta.get("commit") or "").strip()
+                    installer_sha256 = installer_sha256 or str(remote_meta.get("sha256") or "")
+
+                    has_semver_update = is_newer_version(tag_name, self.current_version)
+                    same_version_update = False
+                    if (
+                        not has_semver_update
+                        and compare_semver(clean_latest_v, self.current_version) == 0
+                        and remote_build_number > 0
+                        and self.current_build_number > 0
+                    ):
+                        commit_changed = (
+                            bool(remote_build_commit)
+                            and bool(self.current_build_commit)
+                            and remote_build_commit != self.current_build_commit
+                            and remote_build_number >= self.current_build_number
+                        )
+                        if remote_build_number > self.current_build_number or commit_changed:
+                            same_version_update = True
+
+                    has_update = has_semver_update or same_version_update
+                    update_key = (
+                        f"{clean_latest_v}-b{remote_build_number}"
+                        if (same_version_update and remote_build_number > 0)
+                        else clean_latest_v
+                    )
+                    if has_semver_update:
+                        status_msg = f"BeatVault v{clean_latest_v} is available!"
+                    elif same_version_update:
+                        status_msg = (
+                            f"New build update in BeatVault v{clean_latest_v} "
+                            f"(Build #{remote_build_number})!"
+                        )
+                    elif self.current_build_number > 0:
+                        status_msg = (
+                            f"You're running the latest build of BeatVault "
+                            f"(v{self.current_version} • Build #{self.current_build_number})."
+                        )
+                    else:
+                        status_msg = f"You're running the latest version of BeatVault (v{self.current_version})."
+
+                    highlights = extract_release_highlights(body)
+                    release_summary = build_release_summary(highlights, release_name=release_name)
+
+                    result.update({
+                        "success": True,
+                        "update_available": has_update,
+                        "same_version_update": same_version_update,
+                        "latest_version": clean_latest_v,
+                        "latest_build_number": remote_build_number,
+                        "latest_build_commit": remote_build_commit,
+                        "update_key": update_key,
+                        "installer_sha256": installer_sha256,
+                        "release_tag": tag_name,
+                        "release_name": release_name,
+                        "release_notes": body,
+                        "release_highlights": highlights,
+                        "release_summary": release_summary,
+                        "html_url": html_url,
+                        "download_url": installer_download_url,
+                        "published_at": published_at,
+                        "assets": assets_list,
+                        "status_message": status_msg,
+                    })
+                    logger.info(
+                        f"Update check completed. Has update: {has_update} (same_version={same_version_update}, "
+                        f"latest={tag_name}#{remote_build_number}, current={self.current_version}#{self.current_build_number})"
+                    )
+
+                elif resp.status_code == 404:
                     result.update({
                         "success": True,
                         "update_available": False,
-                        "status_message": "No public Windows releases found on GitHub repository.",
+                        "status_message": "No public releases found on GitHub repository.",
                         "html_url": GITHUB_RELEASES_URL,
                     })
-                    logger.info("No matching desktop release found in GitHub Releases API response.")
-                    return result
+                    logger.info("GitHub API returned 404: No releases yet.")
 
-                tag_name = data.get("tag_name", "").strip()
-                release_name = data.get("name", "") or tag_name
-                html_url = data.get("html_url", GITHUB_RELEASES_URL)
-                body = data.get("body", "")
-                published_at = data.get("published_at", "")
-                raw_assets = data.get("assets", [])
+                elif resp.status_code in (403, 429):
+                    result.update({
+                        "success": False,
+                        "update_available": False,
+                        "error": "rate_limited",
+                        "status_message": "GitHub API rate limit exceeded. Please check back later.",
+                        "html_url": GITHUB_RELEASES_URL,
+                    })
+                    logger.warning("GitHub API rate limit hit during update check.")
 
-                assets_list: List[Dict[str, Any]] = []
-                installer_download_url = ""
-                installer_sha256 = ""
-
-                for a in raw_assets:
-                    asset_info = {
-                        "name": a.get("name", ""),
-                        "size": a.get("size", 0),
-                        "digest": _normalize_sha256(a.get("digest", "")),
-                        "download_url": a.get("browser_download_url", ""),
-                        "download_count": a.get("download_count", 0),
-                    }
-                    assets_list.append(asset_info)
-                    name_lower = asset_info["name"].lower()
-                    if name_lower.endswith(".exe") or "setup" in name_lower:
-                        if not installer_download_url or "setup" in name_lower:
-                            installer_download_url = asset_info["download_url"]
-                            installer_sha256 = asset_info["digest"] or installer_sha256
-
-                if not installer_download_url and assets_list:
-                    installer_download_url = assets_list[0].get("download_url", html_url)
-                elif not installer_download_url:
-                    installer_download_url = html_url
-
-                clean_latest_v = tag_name.lstrip("vV") if tag_name else self.current_version
-                remote_meta = parse_build_marker(body)
-                remote_build_number = int(remote_meta.get("build_number") or 0)
-                remote_build_commit = str(remote_meta.get("commit") or "").strip()
-                installer_sha256 = installer_sha256 or str(remote_meta.get("sha256") or "")
-
-                has_semver_update = is_newer_version(tag_name, self.current_version)
-                same_version_update = False
-                if (
-                    not has_semver_update
-                    and compare_semver(clean_latest_v, self.current_version) == 0
-                    and remote_build_number > 0
-                    and self.current_build_number > 0
-                ):
-                    commit_changed = (
-                        bool(remote_build_commit)
-                        and bool(self.current_build_commit)
-                        and remote_build_commit != self.current_build_commit
-                        and remote_build_number >= self.current_build_number
-                    )
-                    if remote_build_number > self.current_build_number or commit_changed:
-                        same_version_update = True
-
-                has_update = has_semver_update or same_version_update
-                update_key = (
-                    f"{clean_latest_v}-b{remote_build_number}"
-                    if (same_version_update and remote_build_number > 0)
-                    else clean_latest_v
-                )
-                if has_semver_update:
-                    status_msg = f"BeatVault v{clean_latest_v} is available!"
-                elif same_version_update:
-                    status_msg = (
-                        f"New build update in BeatVault v{clean_latest_v} "
-                        f"(Build #{remote_build_number})!"
-                    )
-                elif self.current_build_number > 0:
-                    status_msg = (
-                        f"You're running the latest build of BeatVault "
-                        f"(v{self.current_version} • Build #{self.current_build_number})."
-                    )
                 else:
-                    status_msg = f"You're running the latest version of BeatVault (v{self.current_version})."
+                    result.update({
+                        "success": False,
+                        "update_available": False,
+                        "error": f"http_{resp.status_code}",
+                        "status_message": f"GitHub returned HTTP status {resp.status_code}.",
+                        "html_url": GITHUB_RELEASES_URL,
+                    })
+                    logger.warning(f"GitHub API update check returned HTTP {resp.status_code}")
 
-                highlights = extract_release_highlights(body)
-                release_summary = build_release_summary(highlights, release_name=release_name)
-
-                result.update({
-                    "success": True,
-                    "update_available": has_update,
-                    "same_version_update": same_version_update,
-                    "latest_version": clean_latest_v,
-                    "latest_build_number": remote_build_number,
-                    "latest_build_commit": remote_build_commit,
-                    "update_key": update_key,
-                    "installer_sha256": installer_sha256,
-                    "release_tag": tag_name,
-                    "release_name": release_name,
-                    "release_notes": body,
-                    "release_highlights": highlights,
-                    "release_summary": release_summary,
-                    "html_url": html_url,
-                    "download_url": installer_download_url,
-                    "published_at": published_at,
-                    "assets": assets_list,
-                    "status_message": status_msg,
-                })
-                logger.info(
-                    f"Update check completed. Has update: {has_update} (same_version={same_version_update}, "
-                    f"latest={tag_name}#{remote_build_number}, current={self.current_version}#{self.current_build_number})"
-                )
-
-            elif resp.status_code == 404:
-                result.update({
-                    "success": True,
-                    "update_available": False,
-                    "status_message": "No public releases found on GitHub repository.",
-                    "html_url": GITHUB_RELEASES_URL,
-                })
-                logger.info("GitHub API returned 404: No releases yet.")
-
-            elif resp.status_code in (403, 429):
+            except requests.exceptions.Timeout:
                 result.update({
                     "success": False,
                     "update_available": False,
-                    "error": "rate_limited",
-                    "status_message": "GitHub API rate limit exceeded. Please check back later.",
+                    "error": "timeout",
+                    "status_message": "Connection timed out while checking for updates.",
                     "html_url": GITHUB_RELEASES_URL,
                 })
-                logger.warning("GitHub API rate limit hit during update check.")
+                logger.info("Update check request timed out.")
 
-            else:
+            except requests.exceptions.RequestException as e:
                 result.update({
                     "success": False,
                     "update_available": False,
-                    "error": f"http_{resp.status_code}",
-                    "status_message": f"GitHub returned HTTP status {resp.status_code}.",
+                    "error": "network_error",
+                    "status_message": "Unable to connect to GitHub. Check your internet connection.",
                     "html_url": GITHUB_RELEASES_URL,
                 })
-                logger.warning(f"GitHub API update check returned HTTP {resp.status_code}")
+                logger.info(f"Network error during update check: {e}")
 
-        except requests.exceptions.Timeout:
-            result.update({
-                "success": False,
-                "update_available": False,
-                "error": "timeout",
-                "status_message": "Connection timed out while checking for updates.",
-                "html_url": GITHUB_RELEASES_URL,
-            })
-            logger.info("Update check request timed out.")
+            except Exception as e:
+                result.update({
+                    "success": False,
+                    "update_available": False,
+                    "error": "unexpected_error",
+                    "status_message": f"Unexpected error checking updates: {e}",
+                    "html_url": GITHUB_RELEASES_URL,
+                })
+                logger.error(f"Unexpected error in update check: {e}")
 
-        except requests.exceptions.RequestException as e:
-            result.update({
-                "success": False,
-                "update_available": False,
-                "error": "network_error",
-                "status_message": "Unable to connect to GitHub. Check your internet connection.",
-                "html_url": GITHUB_RELEASES_URL,
-            })
-            logger.info(f"Network error during update check: {e}")
+            finally:
+                self.is_checking = False
+                self.last_result = result
+                if result.get("success"):
+                    self._last_check_mono = time.monotonic()
 
-        except Exception as e:
-            result.update({
-                "success": False,
-                "update_available": False,
-                "error": "unexpected_error",
-                "status_message": f"Unexpected error checking updates: {e}",
-                "html_url": GITHUB_RELEASES_URL,
-            })
-            logger.error(f"Unexpected error in update check: {e}")
-
-        finally:
-            self.is_checking = False
-            self.last_result = result
-
-        return result
+            return result
 
     def check_for_updates_async(
         self,
@@ -506,10 +522,11 @@ def download_release_asset(
     download_url: str,
     dest_folder: Optional[str] = None,
     progress_callback: Optional[Callable[[int, int], None]] = None,
+    expected_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Downloads an installer or release asset file in chunks with progress reporting.
-    Returns destination file path on success.
+    Downloads an installer or release asset file in chunks with progress reporting
+    and optional SHA-256 verification. Returns destination file path on success.
     """
     if not download_url:
         return {"success": False, "error": "No download URL provided"}
@@ -522,6 +539,13 @@ def download_release_asset(
         filename = "BeatVault-Update.exe"
 
     target_path = os.path.join(target_dir, filename)
+    expected = ""
+    if expected_sha256 and isinstance(expected_sha256, str) and expected_sha256.strip():
+        expected = expected_sha256.strip().lower()
+        if expected.startswith("sha256:"):
+            expected = expected[len("sha256:"):].strip()
+
+    hasher = hashlib.sha256()
 
     try:
         with requests.get(download_url, stream=True, timeout=20) as r:
@@ -533,11 +557,37 @@ def download_release_asset(
                 for chunk in r.iter_content(chunk_size=65536):
                     if chunk:
                         f.write(chunk)
+                        hasher.update(chunk)
                         downloaded += len(chunk)
                         if progress_callback and total_size > 0:
                             progress_callback(downloaded, total_size)
 
-        return {"success": True, "file_path": target_path, "file_name": filename}
+        actual_sha256 = hasher.hexdigest().lower()
+        if expected and actual_sha256 != expected:
+            try:
+                if os.path.exists(target_path):
+                    os.remove(target_path)
+            except OSError:
+                pass
+            return {
+                "success": False,
+                "error": "SHA-256 checksum verification failed for downloaded update asset.",
+                "sha256": actual_sha256,
+                "expected_sha256": expected,
+            }
+
+        return {
+            "success": True,
+            "file_path": target_path,
+            "file_name": filename,
+            "sha256": actual_sha256,
+            "verified": bool(expected),
+        }
     except Exception as e:
+        try:
+            if os.path.exists(target_path):
+                os.remove(target_path)
+        except OSError:
+            pass
         logger.error(f"Error downloading update asset: {e}")
         return {"success": False, "error": str(e)}

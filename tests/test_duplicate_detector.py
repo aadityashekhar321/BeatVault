@@ -272,6 +272,68 @@ class TestDestinationFilenameTemplates(unittest.TestCase):
         _, name_track = self.detector.get_destination_filename("Riha", "Anuv Jain", track_index=3, template="track_title")
         self.assertEqual(name_track, "03. Riha - Anuv Jain.mp3")
 
+    def test_empty_id3_artist_does_not_false_positive_against_different_artist(self):
+        from mutagen.id3 import ID3, TIT2
+        mp3_path = os.path.join(self.test_dir, "Hello - Adele.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 420)
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="Hello"))
+        tags.save(mp3_path)
+
+        # Also a file with empty ID3 artist and no artist in filename
+        opaque_path = os.path.join(self.test_dir, "track99.mp3")
+        with open(opaque_path, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 420)
+        tags2 = ID3()
+        tags2.add(TIT2(encoding=3, text="Hello"))
+        tags2.save(opaque_path)
+
+        self.detector.refresh_cache()
+        self.assertIsNone(self.detector.check_duplicate("Hello", "Lionel Richie"))
+        dup_adele = self.detector.check_duplicate("Hello", "Adele")
+        self.assertIsNotNone(dup_adele)
+        self.assertEqual(dup_adele["existing_file_name"], "Hello - Adele.mp3")
+
+    def test_short_title_hello_vs_hello_world_and_othello_whole_word_match(self):
+        self.assertFalse(DuplicateDetector._contains_phrase("hello", "othello adele"))
+        self.assertTrue(DuplicateDetector._contains_phrase("hello", "hello adele"))
+
+        for fname in (
+            "Hello World - Adele.mp3",
+            "Hello World - Lionel Richie.mp3",
+            "Othello - Adele.mp3",
+        ):
+            with open(os.path.join(self.test_dir, fname), "wb") as f:
+                f.write(b"data")
+
+        self.detector.refresh_cache()
+        self.assertIsNone(self.detector.check_duplicate("Hello", "Adele"))
+        self.assertIsNone(self.detector.check_duplicate("Hello", "Lionel Richie"))
+
+    def test_incremental_cache_update_and_batch_performance(self):
+        import time
+        for i in range(300):
+            p = os.path.join(self.test_dir, f"Track Number {i} - Artist {i}.mp3")
+            with open(p, "wb") as f:
+                f.write(b"x")
+        self.detector.refresh_cache()
+
+        new_file = os.path.join(self.test_dir, "Midnight City - M83.mp3")
+        with open(new_file, "wb") as f:
+            f.write(b"x")
+        with patch.object(self.detector, "refresh_cache", wraps=self.detector.refresh_cache) as spy_refresh:
+            self.detector.update_file_in_cache(new_file)
+            dup = self.detector.check_duplicate("Midnight City", "M83")
+            self.assertIsNotNone(dup)
+            spy_refresh.assert_not_called()
+
+        t0 = time.perf_counter()
+        for i in range(300):
+            self.detector.check_duplicate(f"Unmatched Song {i}", f"Other Band {i}")
+        elapsed = time.perf_counter() - t0
+        self.assertLess(elapsed, 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

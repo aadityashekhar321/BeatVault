@@ -1,9 +1,15 @@
 import os
+import re
 import sys
+import json
+import queue
 import logging
 import argparse
+import mimetypes
+import posixpath
 import webbrowser
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, unquote
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import threading
 
 # Configure Logging
@@ -54,9 +60,6 @@ def run_desktop_app():
     )
 
     app_api.set_window(window)
-
-    # Start non-blocking background update check
-    app_api.start_background_update_check(delay_seconds=2.5)
 
     # Initialize System Tray and Global Media Keys
     icon_path = os.path.join(current_dir, "assets", "icon.png")
@@ -112,23 +115,138 @@ def run_desktop_app():
     try:
         webview.start(debug=False, private_mode=False, storage_path=webview_storage)
     finally:
+        if app_api.current_worker and getattr(app_api.current_worker, "stats", {}).get("is_active"):
+            app_api.cancel_download()
+            worker_thread = getattr(app_api, "_worker_thread", None)
+            if worker_thread and worker_thread.is_alive():
+                worker_thread.join(timeout=2.0)
         media_keys.stop()
         tray.stop()
 
-def run_browser_mode(port=8080):
-    """
-    Fallback server mode: runs a local server and opens the browser.
-    Useful for testing or if WebView2 is missing.
-    """
-    import json
-    from urllib.parse import urlparse, parse_qs
-    from http.server import BaseHTTPRequestHandler
 
-    app_api = AppAPI()
+def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
+    """Creates an HTTP request handler bound to app_api and event_queue for browser fallback mode."""
+    audio_mime_map = {
+        ".mp3": "audio/mpeg",
+        ".flac": "audio/flac",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+    }
 
     class RequestHandler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass  # suppress default log spam
+
+        def _serve_asset(self, raw_path: str):
+            norm_path = posixpath.normpath(unquote(raw_path or ""))
+            if not norm_path.startswith("/assets/"):
+                self.send_response(404)
+                self.end_headers()
+                return
+            rel_asset = norm_path[len("/assets/"):].lstrip("/")
+            assets_root = os.path.abspath(os.path.join(current_dir, "assets"))
+            target_asset = os.path.abspath(os.path.join(assets_root, rel_asset))
+            try:
+                in_assets = os.path.commonpath([assets_root, target_asset]) == assets_root
+            except ValueError:
+                in_assets = False
+            if not in_assets or not os.path.isfile(target_asset):
+                self.send_response(404)
+                self.end_headers()
+                return
+
+            ctype, _ = mimetypes.guess_type(target_asset)
+            with open(target_asset, "rb") as af:
+                data = af.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _handle_audio_stream(self, raw_file_path: str):
+            if not raw_file_path or not isinstance(raw_file_path, str):
+                self.send_response(400)
+                self.end_headers()
+                return
+
+            settings_folder = app_api.get_settings().get("settings", {}).get("destination_folder")
+            allowed_roots = [
+                os.path.abspath(settings_folder or app_api.get_default_folder()),
+                os.path.abspath(app_api.get_default_folder()),
+            ]
+            abs_target = os.path.abspath(raw_file_path)
+            in_allowed = False
+            for root in allowed_roots:
+                try:
+                    if os.path.commonpath([root, abs_target]) == root:
+                        in_allowed = True
+                        break
+                except ValueError:
+                    pass
+            if not in_allowed:
+                self.send_response(403)
+                self.end_headers()
+                return
+
+            ext = os.path.splitext(abs_target)[1].lower()
+            if ext not in audio_mime_map or not os.path.isfile(abs_target):
+                self.send_response(404)
+                self.end_headers()
+                return
+
+            total_size = os.path.getsize(abs_target)
+            mime_type = audio_mime_map[ext]
+            range_header = self.headers.get("Range")
+
+            start = 0
+            end = max(0, total_size - 1)
+            is_partial = False
+
+            if range_header:
+                m = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip())
+                if not m or (not m.group(1) and not m.group(2)):
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total_size}")
+                    self.end_headers()
+                    return
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = int(m.group(2)) if m.group(2) else max(0, total_size - 1)
+                else:
+                    suffix_len = int(m.group(2))
+                    start = max(0, total_size - suffix_len)
+                    end = max(0, total_size - 1)
+
+                if total_size == 0 or start >= total_size or end < start:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total_size}")
+                    self.end_headers()
+                    return
+                end = min(end, total_size - 1)
+                is_partial = True
+
+            length = (end - start + 1) if total_size > 0 else 0
+            self.send_response(206 if is_partial else 200)
+            self.send_header("Content-Type", mime_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(length))
+            if is_partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
+            self.end_headers()
+
+            if length > 0:
+                with open(abs_target, "rb") as f:
+                    f.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = f.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
 
         def do_GET(self):
             parsed = urlparse(self.path)
@@ -202,11 +320,11 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
-                      start_download: async (tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork) => {
+                      start_download: async (tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork, auto_skip_duplicates) => {
                         const r = await fetch('/api/start_download', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork})
+                          body: JSON.stringify({tracks, folder, title, quality, filename_template, embed_lyrics, save_lrc_file, concurrency, embed_artwork, auto_skip_duplicates})
                         });
                         return await r.json();
                       },
@@ -261,6 +379,14 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
+                      get_status: async () => {
+                        const r = await fetch('/api/get_status');
+                        return await r.json();
+                      },
+                      get_downloads: async () => {
+                        const r = await fetch('/api/get_downloads');
+                        return await r.json();
+                      },
                       minimize_to_tray: async () => {
                         const r = await fetch('/api/minimize_to_tray');
                         return await r.json();
@@ -289,11 +415,11 @@ def run_browser_mode(port=8080):
                         });
                         return await r.json();
                       },
-                      get_lyrics: async (title = '', artist = '', duration_sec = null, file_path = null) => {
+                      get_lyrics: async (title = '', artist = '', duration_sec = null, file_path = null, force_online = false) => {
                         const r = await fetch('/api/get_lyrics', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({title, artist, duration_sec, file_path})
+                          body: JSON.stringify({title, artist, duration_sec, file_path, force_online})
                         });
                         return await r.json();
                       },
@@ -354,6 +480,14 @@ def run_browser_mode(port=8080):
                 self.end_headers()
                 self.wfile.write(content.encode("utf-8"))
 
+            elif parsed.path.startswith("/assets/") or "/assets/" in posixpath.normpath(unquote(parsed.path)):
+                self._serve_asset(parsed.path)
+
+            elif parsed.path == "/api/stream":
+                qs = parse_qs(parsed.query)
+                raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
+                self._handle_audio_stream(raw_path)
+
             elif parsed.path == "/api/get_default_folder":
                 folder = app_api.get_default_folder()
                 self._send_json({"folder": folder})
@@ -385,6 +519,12 @@ def run_browser_mode(port=8080):
             elif parsed.path == "/api/cancel_download":
                 self._send_json(app_api.cancel_download())
 
+            elif parsed.path == "/api/get_status":
+                self._send_json(app_api.get_status())
+
+            elif parsed.path == "/api/get_downloads":
+                self._send_json(app_api.get_downloads())
+
             elif parsed.path == "/api/minimize_to_tray":
                 self._send_json(app_api.minimize_to_tray())
 
@@ -400,9 +540,22 @@ def run_browser_mode(port=8080):
 
         def do_POST(self):
             parsed = urlparse(self.path)
-            content_length = int(self.headers.get("Content-Length") or 0)
+            try:
+                content_length = max(0, int(self.headers.get("Content-Length") or 0))
+            except ValueError:
+                self._send_json({"success": False, "error": "Invalid Content-Length header"}, status_code=400)
+                return
+
             body = self.rfile.read(content_length) if content_length > 0 else b""
-            payload = json.loads(body.decode("utf-8")) if body else {}
+            try:
+                payload = json.loads(body.decode("utf-8")) if body else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_json({"success": False, "error": "Malformed JSON request body"}, status_code=400)
+                return
+
+            if not isinstance(payload, dict):
+                self._send_json({"success": False, "error": "Request body must be a JSON object"}, status_code=400)
+                return
 
             if parsed.path == "/api/load_playlist":
                 res = app_api.load_playlist(payload.get("url", ""))
@@ -438,7 +591,8 @@ def run_browser_mode(port=8080):
                     payload.get("embed_lyrics", True),
                     payload.get("save_lrc_file", True),
                     payload.get("concurrency", 2),
-                    payload.get("embed_artwork", None)
+                    payload.get("embed_artwork", None),
+                    payload.get("auto_skip_duplicates", None),
                 )
                 self._send_json(res)
 
@@ -482,7 +636,8 @@ def run_browser_mode(port=8080):
                     payload.get("title", ""),
                     payload.get("artist", ""),
                     payload.get("duration_sec", None),
-                    payload.get("file_path", None)
+                    payload.get("file_path", None),
+                    bool(payload.get("force_online", False)),
                 )
                 self._send_json(res)
 
@@ -498,24 +653,32 @@ def run_browser_mode(port=8080):
                 self.send_response(404)
                 self.end_headers()
 
-        def _send_json(self, data):
-            self.send_response(200)
+        def _send_json(self, data, status_code: int = 200):
+            self.send_response(status_code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(json.dumps(data).encode("utf-8"))
 
-    import queue
-    event_queue = queue.Queue()
+    return RequestHandler
+
+
+def run_browser_mode(port=8080):
+    """
+    Fallback server mode: runs a local server and opens the browser.
+    Useful for testing or if WebView2 is missing.
+    """
+    app_api = AppAPI()
+    event_queue: queue.Queue = queue.Queue()
 
     # Intercept pywebview send_event_to_frontend for browser mode
     def browser_event_sender(event_name, data):
         event_queue.put({"event": event_name, "data": data})
 
     app_api._send_event_to_frontend = browser_event_sender
-    app_api.start_background_update_check(delay_seconds=2.5)
+    handler_cls = _create_browser_request_handler(app_api, event_queue)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), RequestHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler_cls)
     url = f"http://127.0.0.1:{port}"
     print(f"\n==========================================")
     print(f"  {APP_TITLE} v{__version__} (Browser Mode)")
@@ -526,6 +689,13 @@ def run_browser_mode(port=8080):
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down server.")
+    finally:
+        if app_api.current_worker and getattr(app_api.current_worker, "stats", {}).get("is_active"):
+            app_api.cancel_download()
+            worker_thread = getattr(app_api, "_worker_thread", None)
+            if worker_thread and worker_thread.is_alive():
+                worker_thread.join(timeout=2.0)
+        server.server_close()
 
 def main():
     parser = argparse.ArgumentParser(description="BeatVault - Music & Lyrics Studio")

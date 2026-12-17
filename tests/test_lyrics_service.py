@@ -43,6 +43,10 @@ class TestLrcTimecodeParser(unittest.TestCase):
     def test_parse_timecode_zero_and_start(self):
         self.assertEqual(LyricsService.parse_timecode("[00:00.00]"), 0.0)
 
+    def test_parse_timecode_one_and_three_digit_minutes(self):
+        self.assertEqual(LyricsService.parse_timecode("[1:23.45]"), 83.45)
+        self.assertEqual(LyricsService.parse_timecode("[105:02.500]"), 6302.5)
+
     def test_parse_timecode_invalid_format(self):
         self.assertIsNone(LyricsService.parse_timecode("invalid"))
         self.assertIsNone(LyricsService.parse_timecode(""))
@@ -92,6 +96,13 @@ class TestLrcTimecodeParser(unittest.TestCase):
         self.assertEqual(LyricsService.parse_lrc(""), [])
         self.assertEqual(LyricsService.parse_lrc("Just plain lyrics without tags\nSecond line"), [])
         self.assertEqual(LyricsService.parse_lrc(None), [])
+
+    def test_parse_lrc_single_and_three_digit_minutes(self):
+        lrc_content = "[1:23.45]Short minute line\n[100:05.50]Long track line"
+        parsed = LyricsService.parse_lrc(lrc_content)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0], {"time": 83.45, "text": "Short minute line"})
+        self.assertEqual(parsed[1], {"time": 6005.5, "text": "Long track line"})
 
 
 class TestFetchLyrics(unittest.TestCase):
@@ -153,6 +164,54 @@ class TestFetchLyrics(unittest.TestCase):
     def test_fetch_lyrics_exception_handled_gracefully(self, mock_get):
         lyrics = LyricsService.fetch_lyrics("Any Song", "Any Artist")
         self.assertIsNone(lyrics)
+
+    @patch("requests.get")
+    def test_fetch_lyrics_parses_string_and_invalid_durations_safely(self, mock_get):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"plainLyrics": "Line", "syncedLyrics": "[0:05.00]Line"}
+        mock_get.return_value = mock_resp
+
+        LyricsService.fetch_lyrics("Song", "Artist", duration_sec="3:30")
+        self.assertEqual(mock_get.call_args.kwargs["params"]["duration"], 210)
+
+        LyricsService.fetch_lyrics("Song", "Artist", duration_sec="1:02:05")
+        self.assertEqual(mock_get.call_args.kwargs["params"]["duration"], 3725)
+
+        LyricsService.fetch_lyrics("Song", "Artist", duration_sec="215")
+        self.assertEqual(mock_get.call_args.kwargs["params"]["duration"], 215)
+
+        # Invalid duration string must not raise TypeError
+        LyricsService.fetch_lyrics("Song", "Artist", duration_sec="not-a-duration")
+        self.assertNotIn("duration", mock_get.call_args.kwargs["params"])
+
+    @patch("requests.get")
+    def test_fetch_lyrics_force_online_bypasses_local_lrc(self, mock_get):
+        tmp_dir = tempfile.mkdtemp(prefix="beatvault_force_lrc_")
+        try:
+            mp3_path = os.path.join(tmp_dir, "song.mp3")
+            lrc_path = os.path.join(tmp_dir, "song.lrc")
+            with open(mp3_path, "wb") as f:
+                f.write(b"\xff\xfb\x90\x00" + b"\x00" * 400)
+            with open(lrc_path, "w", encoding="utf-8") as f:
+                f.write("[1:23.45]Cached local line")
+
+            # Offline first works
+            cached = LyricsService.fetch_lyrics("Song", "Artist", file_path=mp3_path, force_online=False)
+            self.assertIn("Cached local line", cached["synced"])
+            mock_get.assert_not_called()
+
+            # force_online skips local cache
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            mock_resp.json.return_value = {"plainLyrics": "Fresh", "syncedLyrics": "[0:02.00]Fresh online"}
+            mock_get.return_value = mock_resp
+
+            online = LyricsService.fetch_lyrics("Song", "Artist", file_path=mp3_path, force_online=True)
+            self.assertEqual(online["synced"], "[0:02.00]Fresh online")
+            mock_get.assert_called_once()
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 class TestEmbedLyricsToMp3(unittest.TestCase):
@@ -256,6 +315,32 @@ class TestEmbedLyricsToMp3(unittest.TestCase):
         self.assertIsNotNone(local)
         self.assertEqual(local["synced"], "[00:01.00]Tagged synced verse")
         self.assertEqual(local["plain"], "Plain offline verse")
+
+    def test_load_local_lyrics_from_id3_sylt_and_short_minute_lrc(self):
+        from mutagen.id3 import ID3, SYLT
+        mp3_sylt = os.path.join(self.test_dir, "sylt_track.mp3")
+        with open(mp3_sylt, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 400)
+        tags = ID3()
+        tags.add(SYLT(encoding=3, lang="eng", format=2, type=1, desc="Sync", text=[("First SYLT", 1500), ("Second SYLT", 83450)]))
+        tags.save(mp3_sylt)
+
+        local = LyricsService.load_local_lyrics(mp3_sylt)
+        self.assertIsNotNone(local)
+        self.assertIn("[00:01.50]First SYLT", local["synced"])
+        self.assertIn("[01:23.45]Second SYLT", local["synced"])
+        self.assertIn("First SYLT", local["plain"])
+
+        lrc_short = os.path.join(self.test_dir, "short_min.lrc")
+        mp3_short = os.path.join(self.test_dir, "short_min.mp3")
+        with open(mp3_short, "wb") as f:
+            f.write(b"MOCK")
+        with open(lrc_short, "w", encoding="utf-8") as f:
+            f.write("[1:23.45]Single digit minute line")
+        local_short = LyricsService.load_local_lyrics(mp3_short)
+        self.assertIsNotNone(local_short)
+        self.assertEqual(local_short["synced"], "[1:23.45]Single digit minute line")
+        self.assertEqual(local_short["plain"], "Single digit minute line")
 
 
 if __name__ == "__main__":
