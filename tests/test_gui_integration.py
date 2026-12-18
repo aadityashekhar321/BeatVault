@@ -793,6 +793,8 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "forceOnline",
             "App.library.render()",
             "xl:block",
+            "_checkManualRequested",
+            "list.replaceChildren();",
             "v1.7.7",
         ):
             self.assertIn(token, gui_html, f"Expected v1.7.7 UI token missing: {token}")

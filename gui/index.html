@@ -5076,6 +5076,7 @@
 
         if (App.state.libraryTracks.length === 0) {
           App.state.filteredLibraryTracks = [];
+          list.replaceChildren();
           if (countBadge) countBadge.textContent = '0 Tracks • 0 MB Used';
           if (flacBadge) {
             flacBadge.innerHTML = `<span class="material-symbols-outlined text-[15px]">graphic_eq</span> 0% Lossless FLAC`;
@@ -8096,24 +8097,36 @@
       },
 
       async check(manual = false) {
-        if (this._isChecking) return;
-        this._isChecking = true;
         const text = document.getElementById('checkUpdatesText');
         const btnManual = document.getElementById('btnCheckUpdatesManual');
         const updIcon = document.getElementById('checkUpdatesIcon');
         const updEq = document.getElementById('checkUpdatesEq');
-        if (btnManual && manual) btnManual.disabled = true;
-        if (manual) {
+        const applyManualCheckUi = () => {
+          if (btnManual) btnManual.disabled = true;
           if (updIcon) updIcon.classList.add('hidden');
           if (updEq) updEq.classList.remove('hidden');
+          if (text) text.textContent = 'Checking...';
+        };
+        if (this._isChecking) {
+          if (manual && !this._checkManualRequested) {
+            this._checkManualRequested = true;
+            applyManualCheckUi();
+            this._updHandle = window.BeatVaultLoader
+              ? window.BeatVaultLoader.acquire('update-check', { deferMs: 0, minDwellMs: 300, liveText: 'Checking for updates...' })
+              : null;
+          }
+          return this._checkPromise;
         }
-        if (text) text.textContent = 'Checking...';
-        const updHandle = (manual && window.BeatVaultLoader)
+        this._isChecking = true;
+        this._checkManualRequested = Boolean(manual);
+        if (manual) applyManualCheckUi();
+        this._updHandle = (manual && window.BeatVaultLoader)
           ? window.BeatVaultLoader.acquire('update-check', { deferMs: 0, minDwellMs: 300, liveText: 'Checking for updates...' })
           : null;
 
+        this._checkPromise = (async () => {
         try {
-          if (!manual && App.ingest && typeof App.ingest.waitForBridgeReady === 'function') {
+          if (!this._checkManualRequested && App.ingest && typeof App.ingest.waitForBridgeReady === 'function') {
             await App.ingest.waitForBridgeReady(3500);
           }
           let res = null;
@@ -8121,10 +8134,11 @@
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
               res = { success: true, update_available: false, current_version: '1.7.7', latest_version: '1.7.7' };
             } else {
-              res = await window.pywebview.api.check_for_updates(manual);
+              res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
           } catch (e) { throw e; }
 
+          const isMan = Boolean(this._checkManualRequested);
           if (res && res.update_available) {
             this.latestRelease = res;
             const badge = document.getElementById('headerUpdateBadge');
@@ -8137,32 +8151,38 @@
                 : `v${res.latest_version} Ready`;
             }
             if (badge) badge.classList.remove('hidden');
-            if (manual) {
+            if (isMan) {
               this.showUpdateModal(res);
             } else {
               this.presentAutoUpdateModal(res);
             }
-          } else if (res && res.success === false && manual) {
+          } else if (res && res.success === false && isMan) {
             App.ui.showToast(res.error || 'Could not check for updates', 'error');
-          } else if (manual) {
+          } else if (isMan) {
             App.ui.showToast((res && res.status_message) || 'You are running the latest version of BeatVault', 'info');
           }
         } catch (e) {
           console.error('Update check error:', e);
-          if (manual) {
+          if (this._checkManualRequested) {
             App.ui.showToast('Unable to check for updates right now', 'error');
           }
         } finally {
+          const handleToFinish = this._updHandle;
+          this._updHandle = null;
           const restoreCheckUi = () => {
             this._isChecking = false;
+            this._checkManualRequested = false;
+            this._checkPromise = null;
             if (btnManual) btnManual.disabled = false;
             if (updEq) updEq.classList.add('hidden');
             if (updIcon) updIcon.classList.remove('hidden');
             if (text) text.textContent = 'Check Updates';
           };
-          if (updHandle) updHandle.finish(restoreCheckUi);
+          if (handleToFinish) handleToFinish.finish(restoreCheckUi);
           else restoreCheckUi();
         }
+        })();
+        return this._checkPromise;
       },
 
       presentAutoUpdateModal(info) {

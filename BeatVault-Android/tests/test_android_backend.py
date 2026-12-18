@@ -2071,6 +2071,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-secondary",
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
+                "_libLoadPromise",
                 "1.7.9",
             ):
                 self.assertIn(token, ui_html, f"Expected Android v1.7.9 UI token missing: {token}")

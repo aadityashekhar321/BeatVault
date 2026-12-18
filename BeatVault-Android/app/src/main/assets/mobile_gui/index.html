@@ -4802,6 +4802,7 @@
 
       /* Mobile Library & Storage */
       async function loadLibrary() {
+        if (App._libLoadPromise) return App._libLoadPromise;
         var listEl = el('libraryList');
         var emptyCard = el('libraryEmptyCard');
         var libLoader = null;
@@ -4817,6 +4818,7 @@
             }
           });
         }
+        App._libLoadPromise = (async function () {
         try {
           var res = await apiGet('/api/get_library_tracks');
           if (libLoader) {
@@ -4847,9 +4849,12 @@
         } catch (_) {
           if (libLoader && libLoader.isShown()) renderLibrary();
         } finally {
+          App._libLoadPromise = null;
           if (libLoader) libLoader.finish(null, true);
           if (listEl) listEl.removeAttribute('aria-busy');
         }
+        })();
+        return App._libLoadPromise;
       }
 
       function pickDestinationFolderOnPhone() {
