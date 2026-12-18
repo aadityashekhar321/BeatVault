@@ -2,6 +2,7 @@ import os
 import sys
 import subprocess
 import shutil
+from version import __version__
 
 def find_iscc() -> str:
     """Finds the Inno Setup Command-Line Compiler (ISCC.exe)."""
@@ -67,7 +68,7 @@ def main():
     print(f"[INFO] Compiling installer script: {iss_path}\n")
 
     # Step 3: Compile the installer
-    cmd = [iscc, iss_path]
+    cmd = [iscc, f"/DMyAppVersion={__version__}", iss_path]
     res = subprocess.run(cmd, cwd=os.path.join(project_dir, "installer"))
     if res.returncode == 0:
         installer_path = os.path.join(dist_dir, "BeatVault-Setup.exe")

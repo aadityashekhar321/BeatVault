@@ -335,9 +335,11 @@ class UpdateChecker:
                                 installer_sha256 = asset_info["digest"] or installer_sha256
 
                     if not installer_download_url and assets_list:
-                        installer_download_url = assets_list[0].get("download_url", html_url)
-                    elif not installer_download_url:
-                        installer_download_url = html_url
+                        first_dl = str(assets_list[0].get("download_url") or "")
+                        if first_dl.lower().endswith((".exe", ".msi")):
+                            installer_download_url = first_dl
+                    # Leave installer_download_url empty when no Windows installer binary is attached
+                    # so downloadUpdate() safely falls back to opening the release page instead of saving HTML.
 
                     clean_latest_v = tag_name.lstrip("vV") if tag_name else self.current_version
                     remote_meta = parse_build_marker(body)
@@ -550,6 +552,12 @@ def download_release_asset(
     try:
         with requests.get(download_url, stream=True, timeout=20) as r:
             r.raise_for_status()
+            ctype = str(r.headers.get("content-type", "") or "").lower()
+            if "text/html" in ctype or not filename.lower().endswith((".exe", ".msi")):
+                return {
+                    "success": False,
+                    "error": "No direct installer binary found; please download the installer from GitHub Releases.",
+                }
             total_size = int(r.headers.get("content-length", 0))
             downloaded = 0
 

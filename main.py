@@ -136,14 +136,28 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
     }
 
     class RequestHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, format, *args):
             pass  # suppress default log spam
+
+        def _safe_write_body(self, body_bytes: bytes) -> None:
+            try:
+                if body_bytes:
+                    self.wfile.write(body_bytes)
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, OSError):
+                pass
+
+        def _send_empty(self, status_code: int = 404) -> None:
+            self.send_response(status_code)
+            self.send_header("Content-Length", "0")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
 
         def _serve_asset(self, raw_path: str):
             norm_path = posixpath.normpath(unquote(raw_path or ""))
             if not norm_path.startswith("/assets/"):
-                self.send_response(404)
-                self.end_headers()
+                self._send_empty(404)
                 return
             rel_asset = norm_path[len("/assets/"):].lstrip("/")
             assets_root = os.path.abspath(os.path.join(current_dir, "assets"))
@@ -153,8 +167,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             except ValueError:
                 in_assets = False
             if not in_assets or not os.path.isfile(target_asset):
-                self.send_response(404)
-                self.end_headers()
+                self._send_empty(404)
                 return
 
             ctype, _ = mimetypes.guess_type(target_asset)
@@ -164,7 +177,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             self.send_header("Content-Type", ctype or "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            self._safe_write_body(data)
 
         def _handle_audio_stream(self, raw_file_path: str):
             if not raw_file_path or not isinstance(raw_file_path, str):
@@ -475,10 +488,12 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 </script>
                 """
                 content = content.replace("</head>", shim + "</head>")
+                encoded_html = content.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(encoded_html)))
                 self.end_headers()
-                self.wfile.write(content.encode("utf-8"))
+                self._safe_write_body(encoded_html)
 
             elif parsed.path.startswith("/assets/") or "/assets/" in posixpath.normpath(unquote(parsed.path)):
                 self._serve_asset(parsed.path)
@@ -534,9 +549,11 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             elif parsed.path == "/api/get_version_info":
                 self._send_json(app_api.get_version_info())
 
+            elif parsed.path == "/favicon.ico":
+                self._send_empty(204)
+
             else:
-                self.send_response(404)
-                self.end_headers()
+                self._send_empty(404)
 
         def do_POST(self):
             parsed = urlparse(self.path)
@@ -649,18 +666,28 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 res = app_api.clear_cache()
                 self._send_json(res)
 
+            elif parsed.path == "/favicon.ico":
+                self._send_empty(204)
+
             else:
-                self.send_response(404)
-                self.end_headers()
+                self._send_empty(404)
 
         def _send_json(self, data, status_code: int = 200):
+            encoded = json.dumps(data).encode("utf-8")
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write(json.dumps(data).encode("utf-8"))
+            self._safe_write_body(encoded)
 
     return RequestHandler
+
+
+class _ReuseThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    request_queue_size = 64
+    daemon_threads = True
 
 
 def run_browser_mode(port=8080):
@@ -678,7 +705,7 @@ def run_browser_mode(port=8080):
     app_api._send_event_to_frontend = browser_event_sender
     handler_cls = _create_browser_request_handler(app_api, event_queue)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler_cls)
+    server = _ReuseThreadingHTTPServer(("127.0.0.1", port), handler_cls)
     url = f"http://127.0.0.1:{port}"
     print(f"\n==========================================")
     print(f"  {APP_TITLE} v{__version__} (Browser Mode)")

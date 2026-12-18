@@ -31,6 +31,7 @@ class AppAPI:
         self._update_checker = UpdateChecker(current_version=__version__)
         self._last_update_check_mono = 0.0
         self._download_lock = threading.Lock()
+        self._settings_lock = threading.RLock()
 
     def set_window(self, window):
         self._window = window
@@ -136,23 +137,24 @@ class AppAPI:
             "theme_accent": "green",
             "target_quality": "mp3"
         }
-        saved: Dict[str, Any] = {}
-        config_file = self._get_config_path()
-        if os.path.exists(config_file):
-            try:
-                with open(config_file, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                    if isinstance(loaded, dict):
-                        saved = loaded
-            except Exception as e:
-                logger.warning(f"Error reading settings.json: {e}")
+        with self._settings_lock:
+            saved: Dict[str, Any] = {}
+            config_file = self._get_config_path()
+            if os.path.exists(config_file):
+                try:
+                    with open(config_file, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                        if isinstance(loaded, dict):
+                            saved = loaded
+                except Exception as e:
+                    logger.warning(f"Error reading settings.json: {e}")
 
-        # Ensure folder path is absolute and writable
-        merged = self._sync_setting_keys(saved, defaults)
-        folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
-        merged["destination_folder"] = folder
-        merged["destinationFolder"] = folder
-        return {"success": True, "settings": merged, "app_version": self.version}
+            # Ensure folder path is absolute and writable
+            merged = self._sync_setting_keys(saved, defaults)
+            folder = self._resolve_safe_folder(merged.get("destination_folder") or merged.get("destinationFolder"))
+            merged["destination_folder"] = folder
+            merged["destinationFolder"] = folder
+            return {"success": True, "settings": merged, "app_version": self.version}
 
     def save_settings(self, settings: Dict[str, Any]) -> Dict[str, Any]:
         """Saves user settings to persisted settings.json."""
@@ -160,19 +162,21 @@ class AppAPI:
             return {"success": False, "error": "Settings must be a dictionary"}
         config_file = self._get_config_path()
         try:
-            current_res = self.get_settings()
-            current = current_res.get("settings", {})
+            with self._settings_lock:
+                current_res = self.get_settings()
+                current = current_res.get("settings", {})
 
-            merged = self._sync_setting_keys(settings, current)
-            raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
-            folder = self._resolve_safe_folder(raw_folder)
-            merged["destination_folder"] = folder
-            merged["destinationFolder"] = folder
+                merged = self._sync_setting_keys(settings, current)
+                raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
+                folder = self._resolve_safe_folder(raw_folder)
+                merged["destination_folder"] = folder
+                merged["destinationFolder"] = folder
 
-            os.makedirs(os.path.dirname(config_file), exist_ok=True)
-            with open(config_file, "w", encoding="utf-8") as f:
-                json.dump(merged, f, indent=2, ensure_ascii=False)
-            return {"success": True, "settings": merged}
+                os.makedirs(folder, exist_ok=True)
+                os.makedirs(os.path.dirname(config_file), exist_ok=True)
+                with open(config_file, "w", encoding="utf-8") as f:
+                    json.dump(merged, f, indent=2, ensure_ascii=False)
+                return {"success": True, "settings": merged}
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
             return {"success": False, "error": str(e)}
@@ -274,8 +278,13 @@ class AppAPI:
 
     def open_folder(self, folder_path: str) -> bool:
         """Opens the selected folder in Windows File Explorer."""
-        if folder_path and os.path.isfile(folder_path):
-            folder_path = os.path.dirname(folder_path)
+        if folder_path and isinstance(folder_path, str):
+            raw = folder_path.strip().strip('"').strip("'")
+            audio_exts = (".mp3", ".flac", ".wav", ".m4a", ".ogg", ".opus")
+            if os.path.isfile(raw) or (not os.path.exists(raw) and raw.lower().endswith(audio_exts)):
+                parent = os.path.dirname(raw)
+                if parent and os.path.isdir(parent):
+                    folder_path = parent
         folder_path = self._resolve_safe_folder(folder_path)
         if not folder_path or not os.path.exists(folder_path):
             return False
@@ -888,6 +897,9 @@ class AppAPI:
                     self.current_worker.on_progress = None
                     self.current_worker.on_track_complete = None
                     self.current_worker.on_duplicate_detected = None
+                    self.current_worker.on_finished = None
+                    if hasattr(self.current_worker, "stats") and isinstance(self.current_worker.stats, dict):
+                        self.current_worker.stats["is_active"] = False
                     return {"success": True}
             return {"success": False, "error": "No active download"}
         except Exception as e:
