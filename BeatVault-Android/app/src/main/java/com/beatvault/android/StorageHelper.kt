@@ -24,6 +24,7 @@ object StorageHelper {
     private const val KEY_TREE_URI = "custom_tree_uri"
     private const val KEY_DISPLAY_PATH = "destination_display"
     private const val KEY_PUBLIC_SUBFOLDER = "public_subfolder"
+    private const val KEY_STORAGE_MODE = "storage_mode"
 
     fun sanitizeSubfolder(raw: String?): String {
         val cleaned = (raw ?: "BeatVault")
@@ -33,7 +34,10 @@ object StorageHelper {
             .trim('/')
             .replace(Regex("[:*?\"<>|]"), "")
             .replace(Regex("/+"), "/")
-        return if (cleaned.isEmpty()) "BeatVault" else cleaned
+        val segments = cleaned.split('/')
+            .map { it.trim() }
+            .filter { seg -> seg.isNotEmpty() && !seg.all { ch -> ch == '.' } }
+        return if (segments.isEmpty()) "BeatVault" else segments.joinToString("/")
     }
 
     fun getDefaultMusicDir(context: Context): File {
@@ -57,8 +61,19 @@ object StorageHelper {
         return sanitizeSubfolder(prefs.getString(KEY_PUBLIC_SUBFOLDER, "BeatVault"))
     }
 
+    fun getSavedStorageMode(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawMode = (prefs.getString(KEY_STORAGE_MODE, "") ?: "").lowercase()
+        if (rawMode == "private") return "private"
+        val treeUri = getSavedTreeUri(context)
+        return if (treeUri.isNotBlank()) "saf" else "mediastore"
+    }
+
     fun getSavedDisplayPath(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (getSavedStorageMode(context) == "private") {
+            return "Private App Vault"
+        }
         val treeUri = getSavedTreeUri(context)
         if (treeUri.isNotBlank()) {
             val savedLabel = prefs.getString(KEY_DISPLAY_PATH, "") ?: ""
@@ -68,14 +83,15 @@ object StorageHelper {
     }
 
     fun getStorageConfigJson(context: Context): String {
-        val treeUri = getSavedTreeUri(context)
+        val mode = getSavedStorageMode(context)
+        val treeUri = if (mode == "saf") getSavedTreeUri(context) else ""
         val sub = getSavedPublicSubfolder(context)
         val display = getSavedDisplayPath(context)
         return JSONObject().apply {
             put("custom_tree_uri", treeUri)
             put("public_subfolder", sub)
             put("destination_display", display)
-            put("mode", if (treeUri.isNotBlank()) "saf" else "mediastore")
+            put("mode", mode)
         }.toString()
     }
 
@@ -83,6 +99,7 @@ object StorageHelper {
         val label = describeTreeUri(treeUri)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
+            .putString(KEY_STORAGE_MODE, "saf")
             .putString(KEY_TREE_URI, treeUri.toString())
             .putString(KEY_DISPLAY_PATH, label)
             .apply()
@@ -94,8 +111,20 @@ object StorageHelper {
         val display = "Music/$sub"
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
+            .putString(KEY_STORAGE_MODE, "public")
             .remove(KEY_TREE_URI)
             .putString(KEY_PUBLIC_SUBFOLDER, sub)
+            .putString(KEY_DISPLAY_PATH, display)
+            .apply()
+        return display
+    }
+
+    fun savePrivateMode(context: Context): String {
+        val display = "Private App Vault"
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STORAGE_MODE, "private")
+            .remove(KEY_TREE_URI)
             .putString(KEY_DISPLAY_PATH, display)
             .apply()
         return display

@@ -646,11 +646,12 @@ class MainActivity : AppCompatActivity() {
                 val serverMod = py.getModule("mobile_server_bridge")
                 serverMod.callAttr("init_backend", appFilesDir, musicDir, "")
 
-                val treeUri = StorageHelper.getSavedTreeUri(applicationContext)
+                val mode = StorageHelper.getSavedStorageMode(applicationContext)
+                val treeUri = if (mode == "saf") StorageHelper.getSavedTreeUri(applicationContext) else ""
                 val display = StorageHelper.getSavedDisplayPath(applicationContext)
                 val sub = StorageHelper.getSavedPublicSubfolder(applicationContext)
                 val apiObj = serverMod.callAttr("get_api")
-                apiObj?.callAttr("sync_android_storage_config", treeUri, display, sub)
+                apiObj?.callAttr("sync_android_storage_config", treeUri, display, sub, mode)
 
                 runOnUiThread {
                     webView.loadUrl(APP_ENTRY_URL)
@@ -960,6 +961,19 @@ class MainActivity : AppCompatActivity() {
                 put("destination_display", display)
                 put("mode", "mediastore")
             }.toString()
+        }
+
+        @JavascriptInterface
+        fun setStorageMode(mode: String, subfolder: String = ""): String {
+            if (!trustedAppOriginLoaded) return "{}"
+            val cleanMode = mode.trim().lowercase()
+            if (cleanMode == "private") {
+                StorageHelper.savePrivateMode(applicationContext)
+            } else if (cleanMode == "public" || cleanMode == "mediastore") {
+                val targetSub = subfolder.ifBlank { StorageHelper.getSavedPublicSubfolder(applicationContext) }
+                StorageHelper.savePublicSubfolder(applicationContext, targetSub)
+            }
+            return StorageHelper.getStorageConfigJson(applicationContext)
         }
 
         @JavascriptInterface

@@ -172,8 +172,7 @@ class AndroidAppAPI:
         src["customTreeUri"] = custom_tree
 
         raw_sub = str(pick("public_subfolder", "publicSubfolder", "BeatVault") or "BeatVault")
-        clean_sub = re.sub(r'[:*?"<>|]', "", raw_sub.replace("\\", "/").replace("..", "")).strip().strip("/")
-        clean_sub = re.sub(r"/+", "/", clean_sub) or "BeatVault"
+        clean_sub = AndroidAppAPI._sanitize_subfolder(raw_sub)
         src["public_subfolder"] = clean_sub
         src["publicSubfolder"] = clean_sub
 
@@ -190,7 +189,13 @@ class AndroidAppAPI:
     def _sanitize_subfolder(subfolder: str = "BeatVault") -> str:
         raw = str(subfolder or "BeatVault").replace("\\", "/").replace("..", "").strip().strip("/")
         clean_sub = re.sub(r'[:*?"<>|]', "", raw)
-        return re.sub(r"/+", "/", clean_sub) or "BeatVault"
+        segments = []
+        for seg in clean_sub.split("/"):
+            s = seg.strip()
+            if not s or all(ch == "." for ch in s):
+                continue
+            segments.append(s)
+        return "/".join(segments) or "BeatVault"
 
     @staticmethod
     def _atomic_write_json(target_path: str, data: Any, indent: Optional[int] = None) -> None:
@@ -441,14 +446,32 @@ class AndroidAppAPI:
         tree_uri: str = "",
         display_path: str = "",
         public_subfolder: str = "BeatVault",
+        mode: str = "",
     ) -> Dict[str, Any]:
         """Synchronizes Android native storage config without overwriting Private Vault mode."""
         clean_uri = str(tree_uri or "").strip()
         clean_sub = self._sanitize_subfolder(public_subfolder)
+        norm_mode = str(mode or "").strip().lower()
         try:
             with self._settings_lock:
                 current = self._read_settings_unlocked()
-                if clean_uri:
+                if norm_mode == "private" or (not clean_uri and not current.get("export_public_music", True) and norm_mode == ""):
+                    if norm_mode == "private":
+                        patch = {
+                            "custom_tree_uri": "",
+                            "public_subfolder": clean_sub,
+                            "export_public_music": False,
+                            "destination_display": "Private App Vault",
+                        }
+                    else:
+                        preserved_export = bool(current.get("export_public_music", True))
+                        patch = {
+                            "custom_tree_uri": "",
+                            "public_subfolder": clean_sub,
+                            "export_public_music": preserved_export,
+                            "destination_display": f"Music/{clean_sub}" if preserved_export else "Private App Vault",
+                        }
+                elif clean_uri:
                     clean_disp = str(display_path or "").strip() or "Custom Phone Folder"
                     patch = {
                         "custom_tree_uri": clean_uri,
@@ -457,7 +480,7 @@ class AndroidAppAPI:
                         "export_public_music": True,
                     }
                 else:
-                    preserved_export = bool(current.get("export_public_music", True))
+                    preserved_export = True if norm_mode in ("public", "mediastore") else bool(current.get("export_public_music", True))
                     patch = {
                         "custom_tree_uri": "",
                         "public_subfolder": clean_sub,
@@ -1176,16 +1199,18 @@ class AndroidAppAPI:
             lrc_path = f"{os.path.splitext(abs_target)[0]}.lrc"
             if os.path.exists(lrc_path):
                 os.remove(lrc_path)
-            # Also delete matching public MediaStore copy and prune persistent metadata caches
+            # Delete matching public MediaStore copy only when operating in Public Music mode
+            export_pub = bool(settings.get("export_public_music", True)) and not str(settings.get("custom_tree_uri") or "").strip()
             subfolder = str(settings.get("public_subfolder") or "BeatVault")
             stored_uri = ""
             with self._meta_lock:
-                ms_map = self._load_json_cache("mediastore_uri_map.json")
-                entry = ms_map.pop(fname, None)
-                if isinstance(entry, dict):
-                    stored_uri = str(entry.get("uri") or "")
-                    subfolder = str(entry.get("subfolder") or subfolder)
-                    self._save_json_cache("mediastore_uri_map.json", ms_map)
+                if export_pub:
+                    ms_map = self._load_json_cache("mediastore_uri_map.json")
+                    entry = ms_map.pop(fname, None)
+                    if isinstance(entry, dict):
+                        stored_uri = str(entry.get("uri") or "")
+                        subfolder = str(entry.get("subfolder") or subfolder)
+                        self._save_json_cache("mediastore_uri_map.json", ms_map)
                 id3_map = self._load_json_cache("id3_meta_cache.json")
                 if id3_map:
                     removed_id3 = False
@@ -1195,7 +1220,8 @@ class AndroidAppAPI:
                             removed_id3 = True
                     if removed_id3:
                         self._save_json_cache("id3_meta_cache.json", id3_map)
-            ffmpeg_bridge.delete_mediastore_track(fname, subfolder, stored_uri)
+            if export_pub:
+                ffmpeg_bridge.delete_mediastore_track(fname, subfolder, stored_uri)
             self._delete_cached_cover(abs_target)
             if stored_uri:
                 self._delete_cached_cover(stored_uri)

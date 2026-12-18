@@ -279,7 +279,7 @@ class BeatVaultLocalRouter:
                 return (
                     200,
                     api.set_storage_mode(
-                        mode=payload.get("mode", "public"),
+                        mode=payload.get("mode") or payload.get("storage_mode") or "public",
                         subfolder=payload.get("subfolder") or payload.get("public_subfolder") or "",
                         tree_uri=payload.get("tree_uri") or payload.get("custom_tree_uri") or "",
                         display_path=payload.get("display_path") or payload.get("destination_display") or "",
