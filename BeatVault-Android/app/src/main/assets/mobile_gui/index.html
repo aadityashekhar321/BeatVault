@@ -459,21 +459,121 @@
       background: linear-gradient(135deg, var(--accent-soft), var(--bg-surface) 65%);
       cursor: pointer;
     }
-    .btn-spinner {
-      width: 16px;
-      height: 16px;
+    .btn-spinner,
+    .bv-eq {
+      display: inline-flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: var(--bv-eq-gap, 2px);
+      height: var(--bv-eq-h, 15px);
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+    .bv-eq--btn { --bv-eq-h: 14px; --bv-eq-gap: 2px; --bv-bar-w: 2.5px; }
+    .bv-eq--mini { --bv-eq-h: 14px; --bv-eq-gap: 2px; --bv-bar-w: 2px; }
+    .bv-eq--scan { --bv-eq-h: 12px; --bv-eq-gap: 1.5px; --bv-bar-w: 2px; }
+    .bv-eq--stage { --bv-eq-h: 36px; --bv-eq-gap: 4px; --bv-bar-w: 4px; padding: 4px 10px; }
+    .bv-eq-bar {
+      width: var(--bv-bar-w, 2.5px);
+      height: 100%;
       border-radius: 999px;
-      border: 2px solid rgba(3, 20, 13, 0.25);
-      border-top-color: #03140d;
+      background: currentColor;
+      transform-origin: bottom center;
+      transform: scaleY(var(--bv-rest, 0.45));
+      will-change: transform, opacity;
+      animation: bvEqCadence var(--bv-dur, 0.88s) var(--bv-eq-ease, cubic-bezier(0.22, 1, 0.36, 1)) var(--bv-delay, 0s) infinite;
+    }
+    .bv-eq--api .bv-eq-bar { animation-name: bvEqSweep; }
+    .bv-eq--dual .bv-eq-bar:nth-child(even) { background: #38bdf8; }
+    @keyframes bvEqCadence {
+      0%, 100% { transform: scaleY(0.28); opacity: 0.62; }
+      45% { transform: scaleY(1); opacity: 1; }
+      75% { transform: scaleY(0.54); opacity: 0.84; }
+    }
+    @keyframes bvEqSweep {
+      0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+      50% { transform: scaleY(0.95); opacity: 1; }
+    }
+    @keyframes bvSkelSweep {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
+    .bv-skel-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 62px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+    }
+    .bv-skel-bone {
+      position: relative;
+      overflow: hidden;
+      border-radius: 8px;
+      background: var(--bv-skel-base, #161b26);
       flex-shrink: 0;
     }
-    @media (prefers-reduced-motion: no-preference) {
-      .btn-spinner {
-        animation: bvSpin 0.75s linear infinite;
+    .bv-skel-bone::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, #262e40 50%, transparent 100%);
+      transform: translateX(-100%);
+      will-change: transform;
+      animation: bvSkelSweep 1.35s var(--bv-eq-ease, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+    }
+    @supports (color: color-mix(in oklab, white, black)) {
+      .bv-skel-bone::after {
+        background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, #252c3d 84%, var(--accent) 16%) 50%, transparent 100%);
       }
     }
-    @keyframes bvSpin {
-      to { transform: rotate(360deg); }
+    .bv-skel-art {
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
+    }
+    .bv-skel-lines {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .bv-skel-line {
+      height: 11px;
+      border-radius: 999px;
+    }
+    .bv-skel-line--sm {
+      height: 9px;
+    }
+    .bv-skel-badge {
+      width: 46px;
+      height: 22px;
+      border-radius: 999px;
+    }
+    .bv-stage-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 20px 14px;
+      text-align: center;
+      color: var(--accent);
+    }
+    .bv-stage-wrap .subtitle {
+      margin: 0;
+      text-align: center;
+    }
+    html.bv-motion-paused .bv-eq-bar,
+    html.bv-motion-paused .bv-skel-bone::after {
+      animation-play-state: paused !important;
+    }
+    @media (forced-colors: active) {
+      .bv-eq-bar, .progress-fill, .mini-progress-line { background: Highlight !important; }
+      .bv-skel-row { border: 1px solid CanvasText; }
     }
 
     .starter-chips-row {
@@ -625,6 +725,31 @@
     }
 
     .btn-ghost:active { transform: scale(0.97); }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-block-size: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      width: 100%;
+      transition: background-color 0.15s, border-color 0.15s, transform 0.12s;
+    }
+
+    .btn-secondary:active { transform: scale(0.98); }
+
+    .btn-compact {
+      min-block-size: 40px;
+      padding: 6px 12px;
+      font-size: 12px;
+    }
 
     .btn-primary {
       display: inline-flex;
@@ -840,6 +965,7 @@
       flex: 1;
       min-width: 0;
       min-block-size: 48px;
+      text-align: left;
       cursor: pointer;
     }
 
@@ -882,12 +1008,14 @@
     .track-meta {
       flex: 1;
       min-width: 0;
+      text-align: left;
     }
 
     .track-title {
       font-weight: 700;
       font-size: 14px;
       color: var(--text-primary);
+      text-align: left;
     }
 
     .track-sub {
@@ -922,7 +1050,7 @@
       flex-shrink: 0;
     }
 
-    /* Progress Bars */
+    /* Progress Bars (GPU scaleX compositor path) */
     .progress-track {
       width: 100%;
       height: 6px;
@@ -934,10 +1062,13 @@
 
     .progress-fill {
       height: 100%;
-      width: 0%;
+      width: 100%;
       background: var(--accent);
       border-radius: 999px;
-      transition: width 0.25s ease;
+      transform-origin: left center;
+      transform: scaleX(0);
+      will-change: transform;
+      transition: transform 0.25s var(--bv-eq-ease, cubic-bezier(0.22, 1, 0.36, 1));
     }
 
     /* Stats Grid */
@@ -1123,9 +1254,12 @@
       top: 0;
       left: 0;
       height: 2px;
-      width: 0%;
+      width: 100%;
       background: var(--accent);
-      transition: width 0.25s linear;
+      transform-origin: left center;
+      transform: scaleX(0);
+      will-change: transform;
+      transition: transform 0.25s linear;
     }
 
     /* Bottom Navigation */
@@ -1854,8 +1988,18 @@
       .vinyl-showcase.is-playing .vinyl-aura,
       .status-dot.busy,
       .btn-spinner,
+      .bv-eq-bar,
+      .bv-skel-bone::after,
       #npFavBtn.is-fav {
         animation: none;
+      }
+      .bv-eq-bar {
+        transform: scaleY(0.62);
+        opacity: 0.72;
+      }
+      .progress-fill,
+      .mini-progress-line {
+        transition: none;
       }
       .platform-tab,
       .btn-primary,
@@ -1897,7 +2041,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.8</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.9</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -1993,7 +2137,12 @@
           <p id="ingestInputHint" class="ingest-input-hint">Share links straight from Spotify or YouTube apps, or type a song &amp; artist name.</p>
 
           <button type="submit" id="ingestSubmitBtn" class="btn-primary btn-block" style="min-block-size:50px;">
-            <span id="ingestSubmitSpinner" class="btn-spinner hidden" aria-hidden="true"></span>
+            <span id="ingestSubmitSpinner" class="bv-eq bv-eq--btn bv-eq--api hidden" aria-hidden="true" style="color:#03140d;">
+              <span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.78s;"></span>
+              <span class="bv-eq-bar" style="--bv-delay:.12s;--bv-dur:.72s;"></span>
+              <span class="bv-eq-bar" style="--bv-delay:.24s;--bv-dur:.84s;"></span>
+              <span class="bv-eq-bar" style="--bv-delay:.18s;--bv-dur:.76s;"></span>
+            </span>
             <svg id="ingestSubmitIcon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             <span id="ingestSubmitLabel">Load Playlist / Search Song</span>
           </button>
@@ -2460,7 +2609,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.8 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.9 · Chaquopy Python 3.11 + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
@@ -2493,6 +2642,12 @@
         <div class="truncate" style="font-weight:700;font-size:13px;" id="miniTitle">No Track</div>
         <div class="truncate" style="font-size:11px;color:var(--text-secondary);" id="miniArtist">—</div>
       </div>
+      <span id="miniBufferEq" class="bv-eq bv-eq--mini hidden" style="color:var(--accent);" aria-hidden="true">
+        <span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.80s;"></span>
+        <span class="bv-eq-bar" style="--bv-delay:.14s;--bv-dur:.72s;"></span>
+        <span class="bv-eq-bar" style="--bv-delay:.26s;--bv-dur:.88s;"></span>
+        <span class="bv-eq-bar" style="--bv-delay:.10s;--bv-dur:.76s;"></span>
+      </span>
     </button>
     <button type="button" id="miniFavBtn" class="icon-btn" aria-label="Favorite track" aria-pressed="false">
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
@@ -2742,7 +2897,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.8</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.9</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -2892,9 +3047,179 @@
       function announce(msg, urgent) {
         var box = el(urgent ? 'liveAssertive' : 'livePolite');
         if (!box) return;
+        var clean = String(msg || '').trim();
         box.textContent = '';
-        window.setTimeout(function () { box.textContent = String(msg || ''); }, 30);
+        if (!clean) return;
+        window.setTimeout(function () {
+          box._bvToggle = !box._bvToggle;
+          box.textContent = clean + (box._bvToggle ? '\u00A0' : '');
+        }, 30);
       }
+
+      var BeatVaultLoader = (function () {
+        var zones = {};
+        var EQ_BARS = [
+          { dur: '0.84s', delay: '-0.12s', rest: '0.38' },
+          { dur: '0.72s', delay: '-0.34s', rest: '0.76' },
+          { dur: '0.94s', delay: '-0.56s', rest: '0.52' },
+          { dur: '0.78s', delay: '-0.22s', rest: '0.84' }
+        ];
+
+        function syncVisibilityMotion() {
+          document.documentElement.classList.toggle('bv-motion-paused', Boolean(document.hidden));
+        }
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', syncVisibilityMotion);
+        }
+
+        function createEq(variant) {
+          var wrap = document.createElement('span');
+          wrap.className = 'bv-eq' + (variant ? (' bv-eq--' + variant) : '');
+          wrap.setAttribute('aria-hidden', 'true');
+          EQ_BARS.forEach(function (cfg) {
+            var bar = document.createElement('span');
+            bar.className = 'bv-eq-bar';
+            bar.style.setProperty('--bv-dur', cfg.dur);
+            bar.style.setProperty('--bv-delay', cfg.delay);
+            bar.style.setProperty('--bv-rest', cfg.rest);
+            wrap.appendChild(bar);
+          });
+          return wrap;
+        }
+
+        function createTrackSkeletons(count) {
+          var frag = document.createDocumentFragment();
+          var n = Math.max(1, Number(count) || 5);
+          var widths = ['68%', '54%', '76%', '61%', '49%'];
+          var subWidths = ['46%', '38%', '52%', '41%', '34%'];
+          for (var i = 0; i < n; i++) {
+            var li = document.createElement('li');
+            li.className = 'bv-skel-row';
+            li.setAttribute('aria-hidden', 'true');
+
+            var art = document.createElement('div');
+            art.className = 'bv-skel-bone bv-skel-art';
+
+            var lines = document.createElement('div');
+            lines.className = 'bv-skel-lines';
+            var l1 = document.createElement('div');
+            l1.className = 'bv-skel-bone bv-skel-line';
+            l1.style.width = widths[i % widths.length];
+            var l2 = document.createElement('div');
+            l2.className = 'bv-skel-bone bv-skel-line bv-skel-line--sm';
+            l2.style.width = subWidths[i % subWidths.length];
+            lines.append(l1, l2);
+
+            var badge = document.createElement('div');
+            badge.className = 'bv-skel-bone bv-skel-badge';
+
+            li.append(art, lines, badge);
+            frag.appendChild(li);
+          }
+          return frag;
+        }
+
+        function renderStage(label, variant) {
+          var wrap = document.createElement('div');
+          wrap.className = 'bv-stage-wrap';
+          wrap.appendChild(createEq(variant || 'stage'));
+          if (label) {
+            var p = document.createElement('p');
+            p.className = 'subtitle';
+            p.textContent = label;
+            wrap.appendChild(p);
+          }
+          return wrap;
+        }
+
+        function setProgressFill(node, pct) {
+          if (!node) return;
+          var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+          node.style.transform = 'scaleX(' + (clamped / 100).toFixed(4) + ')';
+        }
+
+        function clearZoneTimers(state) {
+          if (!state) return;
+          if (state.showTimer) {
+            window.clearTimeout(state.showTimer);
+            state.showTimer = null;
+          }
+          if (state.hideTimer) {
+            window.clearTimeout(state.hideTimer);
+            state.hideTimer = null;
+          }
+        }
+
+        function acquire(zoneKey, opts) {
+          var cfg = opts || {};
+          var deferMs = cfg.deferMs !== undefined ? Number(cfg.deferMs) : 150;
+          var minDwellMs = cfg.minDwellMs !== undefined ? Number(cfg.minDwellMs) : 300;
+          var prev = zones[zoneKey];
+          if (prev) clearZoneTimers(prev);
+
+          var state = {
+            token: (prev ? prev.token : 0) + 1,
+            shownAt: 0,
+            finished: false,
+            showTimer: null,
+            hideTimer: null
+          };
+          zones[zoneKey] = state;
+
+          function doShow() {
+            if (state.finished || zones[zoneKey] !== state) return;
+            state.shownAt = Date.now();
+            if (typeof cfg.onShow === 'function') cfg.onShow();
+            if (cfg.liveText) announce(cfg.liveText, false);
+          }
+
+          if (deferMs <= 0) {
+            doShow();
+          } else {
+            state.showTimer = window.setTimeout(doShow, deferMs);
+          }
+
+          function finish(onDone, forceImmediate) {
+            if (state.finished) {
+              if (typeof onDone === 'function') onDone();
+              return;
+            }
+            state.finished = true;
+            if (state.showTimer) {
+              window.clearTimeout(state.showTimer);
+              state.showTimer = null;
+            }
+            if (zones[zoneKey] !== state || state.shownAt === 0 || forceImmediate) {
+              if (typeof onDone === 'function') onDone();
+              return;
+            }
+            var elapsed = Date.now() - state.shownAt;
+            var rem = Math.max(0, minDwellMs - elapsed);
+            if (rem <= 0) {
+              if (typeof onDone === 'function') onDone();
+            } else {
+              state.hideTimer = window.setTimeout(function () {
+                if (typeof onDone === 'function') onDone();
+              }, rem);
+            }
+          }
+
+          return {
+            token: state.token,
+            finish: finish,
+            isShown: function () { return state.shownAt > 0; }
+          };
+        }
+
+        return {
+          acquire: acquire,
+          createEq: createEq,
+          createTrackSkeletons: createTrackSkeletons,
+          renderStage: renderStage,
+          setProgressFill: setProgressFill
+        };
+      })();
+      window.BeatVaultLoader = BeatVaultLoader;
 
       function showToast(msg, urgent) {
         var t = el('toast');
@@ -3507,9 +3832,17 @@
         btn.disabled = true;
         btn.setAttribute('aria-busy', 'true');
         var prevText = lbl ? lbl.textContent : btn.textContent;
-        if (spinner) spinner.classList.remove('hidden');
-        if (icon) icon.classList.add('hidden');
-        setSubmitButtonLabel('Fetching tracks...');
+        var ingestLoader = BeatVaultLoader.acquire('ingest-submit', {
+          deferMs: 150,
+          minDwellMs: 300,
+          liveText: 'Fetching tracks...',
+          onShow: function () {
+            if (seq !== App.inspectSeq) return;
+            if (spinner) spinner.classList.remove('hidden');
+            if (icon) icon.classList.add('hidden');
+            setSubmitButtonLabel('Fetching tracks...');
+          }
+        });
 
         try {
           var mode = detectInputType(raw);
@@ -3583,12 +3916,18 @@
           showToast('Connection error: ' + err.message, true);
         } finally {
           if (seq === App.inspectSeq) {
-            btn.disabled = false;
-            btn.removeAttribute('aria-busy');
-            if (spinner) spinner.classList.add('hidden');
-            if (icon) icon.classList.remove('hidden');
-            detectInputType(el('ingestInput').value, { preserveError: true });
-            if (!el('ingestInput').value.trim()) setSubmitButtonLabel(prevText);
+            var currentPath = (el('view-inspector') && el('view-inspector').classList.contains('active'));
+            ingestLoader.finish(function () {
+              if (seq !== App.inspectSeq) return;
+              btn.disabled = false;
+              btn.removeAttribute('aria-busy');
+              if (spinner) spinner.classList.add('hidden');
+              if (icon) icon.classList.remove('hidden');
+              detectInputType(el('ingestInput').value, { preserveError: true });
+              if (!el('ingestInput').value.trim()) setSubmitButtonLabel(prevText);
+            }, currentPath);
+          } else {
+            ingestLoader.finish(null, true);
           }
         }
       }
@@ -3596,14 +3935,25 @@
       async function runDuplicateScan(expectedSeq) {
         if (!App.inspectedTracks.length) {
           App.isDuplicateScanning = false;
+          App._dupScanVisible = false;
           updateInspectorSelectionCount();
           return false;
         }
         var inspectSeq = typeof expectedSeq === 'number' ? expectedSeq : App.inspectSeq;
         var scanSeq = ++App.dupScanSeq;
         App.isDuplicateScanning = true;
+        App._dupScanVisible = false;
         updateInspectorCountBadge();
         updateInspectorSelectionCount();
+        var dupLoader = BeatVaultLoader.acquire('dup-scan', {
+          deferMs: 150,
+          minDwellMs: 300,
+          onShow: function () {
+            if (inspectSeq !== App.inspectSeq || scanSeq !== App.dupScanSeq) return;
+            App._dupScanVisible = true;
+            updateInspectorCountBadge();
+          }
+        });
         var changed = false;
         try {
           var minimalTracks = App.inspectedTracks.map(function (t) {
@@ -3647,7 +3997,9 @@
         } catch (_) {
           return false;
         } finally {
+          await new Promise(function (resolve) { dupLoader.finish(resolve); });
           if (inspectSeq === App.inspectSeq && scanSeq === App.dupScanSeq) {
+            App._dupScanVisible = false;
             App.isDuplicateScanning = false;
             updateInspectorCountBadge();
             updateInspectorSelectionCount();
@@ -3658,9 +4010,15 @@
       function updateInspectorCountBadge() {
         var badge = el('inspectorCountBadge');
         if (!badge) return;
-        badge.textContent = App.isDuplicateScanning
-          ? App.inspectedTracks.length + ' tracks · checking vault...'
-          : App.inspectedTracks.length + ' tracks';
+        badge.replaceChildren();
+        if (App.isDuplicateScanning && App._dupScanVisible) {
+          badge.appendChild(BeatVaultLoader.createEq('scan bv-eq--api'));
+          badge.appendChild(document.createTextNode(' ' + App.inspectedTracks.length + ' tracks · checking vault...'));
+        } else {
+          badge.textContent = App.isDuplicateScanning
+            ? App.inspectedTracks.length + ' tracks · checking vault...'
+            : App.inspectedTracks.length + ' tracks';
+        }
       }
 
       function updateInspectorRowDuplicateUI(li, t) {
@@ -3732,7 +4090,7 @@
         el('inspectorPlatformBadge').textContent = formatPlatformLabel(p.platform || 'AUDIO').toUpperCase();
         updateInspectorCountBadge();
         el('inspector-heading').textContent = p.title || 'Inspector';
-        el('inspectorAuthor').textContent = p.author || 'Mobile Vault Acquisition';
+        el('inspectorAuthor').textContent = p.author || p.owner || p.channel || 'BeatVault Acquisition';
 
         if (el('insClearSearchBtn')) {
           el('insClearSearchBtn').classList.toggle('hidden', !App.inspectorSearch.length);
@@ -4191,7 +4549,7 @@
         el('statFail').textContent = String(st.failed || 0);
         if (el('statCancel')) el('statCancel').textContent = String(st.cancelled || 0);
         el('statTotal').textContent = String(total);
-        el('overallProgressBar').style.width = pct + '%';
+        BeatVaultLoader.setProgressFill(el('overallProgressBar'), pct);
         el('overallPercentText').textContent = pct + '%';
 
         var activeWorking = App.queueActive.filter(function (i) {
@@ -4245,7 +4603,7 @@
             var speedLabel = speedTotalKbps > 0 ? (' · ' + el('globalSpeedBadge').textContent) : '';
             el('liveBannerMeta').textContent = (App.queuePaused ? 'Paused ' : '') + pct + '%' + speedLabel;
           }
-          el('liveBannerBar').style.width = pct + '%';
+          BeatVaultLoader.setProgressFill(el('liveBannerBar'), pct);
         } else {
           badge.classList.add('hidden');
           el('engineDot').classList.remove('busy');
@@ -4300,6 +4658,11 @@
             var parts = [item.status_message || item.status || 'Queued', pctVal + '%'];
             if (item.speed) parts.push(item.speed);
             if (item.eta) parts.push('ETA ' + item.eta);
+            if (item.status === 'converting') {
+              var convEq = BeatVaultLoader.createEq('mini bv-eq--dual');
+              convEq.style.color = 'var(--accent)';
+              s.appendChild(convEq);
+            }
             var progText = document.createElement('span');
             progText.className = 'truncate';
             progText.textContent = parts.join(' · ');
@@ -4326,7 +4689,7 @@
           barWrap.className = 'progress-track';
           var barFill = document.createElement('div');
           barFill.className = 'progress-fill';
-          barFill.style.width = pctVal + '%';
+          BeatVaultLoader.setProgressFill(barFill, pctVal);
           if (item.status === 'failed' || item.status === 'cancelled') barFill.style.background = 'var(--danger)';
           else if (item.status === 'skipped') barFill.style.background = 'var(--warn)';
           barWrap.appendChild(barFill);
@@ -4439,9 +4802,31 @@
 
       /* Mobile Library & Storage */
       async function loadLibrary() {
+        var listEl = el('libraryList');
+        var emptyCard = el('libraryEmptyCard');
+        var libLoader = null;
+        if (!App._libSyncedOnce && listEl && !App.libraryTracks.length) {
+          libLoader = BeatVaultLoader.acquire('lib-boot', {
+            deferMs: 150,
+            minDwellMs: 300,
+            liveText: 'Loading library...',
+            onShow: function () {
+              if (emptyCard) emptyCard.classList.add('hidden');
+              listEl.setAttribute('aria-busy', 'true');
+              listEl.replaceChildren(BeatVaultLoader.createTrackSkeletons(5));
+            }
+          });
+        }
         try {
           var res = await apiGet('/api/get_library_tracks');
-          if (!res || !res.success) return;
+          if (libLoader) {
+            await new Promise(function (resolve) { libLoader.finish(resolve); });
+          }
+          App._libSyncedOnce = true;
+          if (!res || !res.success) {
+            if (libLoader && libLoader.isShown()) renderLibrary();
+            return;
+          }
           App.libraryTracks = res.tracks || [];
           App.libraryStats = res.stats || null;
           syncLegacyFavoritesWithLibrary(App.libraryTracks);
@@ -4459,7 +4844,12 @@
           }
           renderLibrary();
           renderStorageStats();
-        } catch (_) {}
+        } catch (_) {
+          if (libLoader && libLoader.isShown()) renderLibrary();
+        } finally {
+          if (libLoader) libLoader.finish(null, true);
+          if (listEl) listEl.removeAttribute('aria-busy');
+        }
       }
 
       function pickDestinationFolderOnPhone() {
@@ -4488,8 +4878,12 @@
         }
 
         try {
-          if (cleanMode === 'public' && !options.skipAndroidSync && window.BeatVaultAndroid && typeof window.BeatVaultAndroid.setPublicMusicSubfolder === 'function') {
-            window.BeatVaultAndroid.setPublicMusicSubfolder(cleanSub);
+          if (!options.skipAndroidSync && window.BeatVaultAndroid) {
+            if (cleanMode === 'public' && typeof window.BeatVaultAndroid.setPublicMusicSubfolder === 'function') {
+              window.BeatVaultAndroid.setPublicMusicSubfolder(cleanSub);
+            } else if ((cleanMode === 'private' || cleanMode === 'public') && typeof window.BeatVaultAndroid.setStorageMode === 'function') {
+              window.BeatVaultAndroid.setStorageMode(cleanMode, cleanSub);
+            }
           }
           var apiRes = await apiPost('/api/set_storage_mode', payload);
           if (!apiRes || !apiRes.success) {
@@ -4699,6 +5093,15 @@
           qTag.className = 'badge-mini';
           qTag.textContent = track.quality || 'MP3';
           sub.appendChild(qTag);
+
+          if (track.has_lrc) {
+            var lrcBadge = document.createElement('span');
+            lrcBadge.className = 'badge-mini';
+            lrcBadge.style.borderColor = 'var(--accent-border)';
+            lrcBadge.style.color = 'var(--accent)';
+            lrcBadge.textContent = 'LRC';
+            sub.appendChild(lrcBadge);
+          }
 
           if (isTrackFavorite(track)) {
             var favBadge = document.createElement('span');
@@ -5244,11 +5647,15 @@
         btn.setAttribute('aria-pressed', String(mode !== 'off'));
         if (mode === '15' || mode === '30') {
           var remSec = Math.max(0, Math.ceil((App.player.sleepEndAt - Date.now()) / 1000));
-          btn.textContent = 'Sleep: ' + formatTime(remSec);
+          var remLabel = formatTime(remSec);
+          btn.textContent = 'Sleep: ' + remLabel;
+          btn.setAttribute('aria-label', 'Sleep timer: ' + remLabel + ' remaining');
         } else if (mode === 'end') {
           btn.textContent = 'Sleep: End';
+          btn.setAttribute('aria-label', 'Sleep timer: stop after this track');
         } else {
           btn.textContent = 'Sleep';
+          btn.setAttribute('aria-label', 'Sleep timer: off');
         }
       }
 
@@ -5408,7 +5815,7 @@
         audioEl.src = track.stream_url;
         el('npSeekSlider').value = '0';
         updateSeekSliderVisual(0);
-        el('miniProgressLine').style.width = '0%';
+        BeatVaultLoader.setProgressFill(el('miniProgressLine'), 0);
         el('npCurrentTime').textContent = options.resumeTime > 0 ? formatTime(options.resumeTime) : '0:00';
         el('npDuration').textContent = track.duration || '0:00';
 
@@ -5423,7 +5830,7 @@
               var pct = (clamped / dur) * 100;
               el('npSeekSlider').value = String(pct);
               updateSeekSliderVisual(pct);
-              el('miniProgressLine').style.width = pct + '%';
+              BeatVaultLoader.setProgressFill(el('miniProgressLine'), pct);
             }
           }, { once: true });
         }
@@ -5621,7 +6028,7 @@
         var out = [];
         if (lrcText && typeof lrcText === 'string') {
           var lines = lrcText.split(/\r?\n/);
-          var re = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+          var re = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
           lines.forEach(function (line) {
             var matches = [];
             var m;
@@ -5660,11 +6067,16 @@
           refetchBtn.textContent = 'Syncing...';
         }
         var box = el('lyricsContainer');
-        box.replaceChildren();
-        var loading = document.createElement('p');
-        loading.className = 'subtitle';
-        loading.textContent = 'Syncing lyrics from vault / LRCLIB...';
-        box.appendChild(loading);
+        box.setAttribute('aria-busy', 'true');
+        var lyrLoader = BeatVaultLoader.acquire('lyrics-fetch', {
+          deferMs: 150,
+          minDwellMs: 300,
+          liveText: 'Syncing lyrics...',
+          onShow: function () {
+            if (reqSeq !== App.player.lyricsFetchSeq) return;
+            box.replaceChildren(BeatVaultLoader.renderStage('Syncing lyrics from vault / LRCLIB...', 'stage'));
+          }
+        });
 
         try {
           var res = await apiPost('/api/get_lyrics', {
@@ -5674,6 +6086,8 @@
             file_path: track.file_path || null,
             force_online: Boolean(forceOnline)
           });
+          if (reqSeq !== App.player.lyricsFetchSeq) return;
+          await new Promise(function (resolve) { lyrLoader.finish(resolve); });
           if (reqSeq !== App.player.lyricsFetchSeq) return;
           if (!res || !res.success || !res.lyrics) {
             App.player.lyricsLines = [];
@@ -5697,17 +6111,31 @@
           syncPlayerUI();
         } catch (_) {
           if (reqSeq !== App.player.lyricsFetchSeq) return;
+          await new Promise(function (resolve) { lyrLoader.finish(resolve); });
+          if (reqSeq !== App.player.lyricsFetchSeq) return;
           App.player.lyricsLines = [];
           App.player.hasSyncedLyrics = false;
           syncLyricsToolbarUI();
           box.replaceChildren();
+          var errWrap = document.createElement('div');
+          errWrap.className = 'bv-stage-wrap';
           var errP = document.createElement('p');
           errP.className = 'subtitle';
-          errP.textContent = 'Could not sync lyrics right now. Tap Sync to retry.';
-          box.appendChild(errP);
+          errP.textContent = 'Could not sync lyrics right now. Tap Retry Sync to try again.';
+          var retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'btn-ghost btn-compact';
+          retryBtn.textContent = 'Retry Sync';
+          retryBtn.addEventListener('click', function () {
+            fetchLyricsForTrack(track, true);
+          });
+          errWrap.append(errP, retryBtn);
+          box.appendChild(errWrap);
           el('lyrSource').textContent = 'Offline';
           syncPlayerUI();
         } finally {
+          lyrLoader.finish(null, true);
+          box.removeAttribute('aria-busy');
           if (reqSeq === App.player.lyricsFetchSeq && refetchBtn) {
             refetchBtn.disabled = false;
             refetchBtn.removeAttribute('aria-busy');
@@ -5741,10 +6169,10 @@
       }
 
       function renderLyricsLines() {
-        var box = el('lyricsContainer');
-        box.replaceChildren();
         syncLyricsToolbarUI();
         if (!App.player.lyricsLines.length) return;
+        var box = el('lyricsContainer');
+        box.replaceChildren();
         App.player.lyricsLines.forEach(function (line, idx) {
           if (line.time !== null) {
             var btn = document.createElement('button');
@@ -5861,6 +6289,7 @@
           App.recentIngests = [];
           saveRecentLocal();
           renderRecentIngests();
+          showToast('Recent history cleared');
         });
 
         /* Inspector */
@@ -6231,11 +6660,15 @@
         });
         el('applySubfolderBtn').addEventListener('click', function () {
           var val = el('setSubfolderInput').value.trim();
-          if (!val) {
-            showToast('Enter a subfolder name like Hindi or Beats', true);
+          var cleanSegs = val.replace(/\\/g, '/').replace(/\.\./g, '').replace(/[:*?"<>|]/g, '').split('/')
+            .map(function (s) { return s.trim(); })
+            .filter(function (s) { return s && !/^\.+$/.test(s); });
+          if (!val || !cleanSegs.length) {
+            el('setSubfolderInput').value = App.settings.publicSubfolder || 'BeatVault';
+            showToast(val ? 'Use letters or numbers (dots-only subfolder names are ignored)' : 'Enter a subfolder name like Hindi or Beats', true);
             return;
           }
-          setStorageMode('public', { publicSubfolder: val });
+          setStorageMode('public', { publicSubfolder: cleanSegs.join('/') });
         });
         el('setTargetMp3').addEventListener('click', function () { persistSettings({ targetQuality: 'mp3' }); });
         el('setTargetFlac').addEventListener('click', function () { persistSettings({ targetQuality: 'flac' }); });
@@ -6411,7 +6844,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.7.8';
+          var curVer = res.current_version || '1.7.9';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -6465,10 +6898,23 @@
         function checkForUpdatesUnified(isManual) {
           if (App.updateCheckInFlight) return App.updateCheckInFlight;
           var checkBtn = el('checkUpdateBtn');
+          var updLoader = null;
           if (checkBtn) {
             checkBtn.disabled = true;
             checkBtn.setAttribute('aria-busy', 'true');
-            if (isManual) checkBtn.textContent = 'Checking...';
+            if (isManual) {
+              updLoader = BeatVaultLoader.acquire('upd-check', {
+                deferMs: 150,
+                minDwellMs: 300,
+                liveText: 'Checking GitHub releases...',
+                onShow: function () {
+                  checkBtn.replaceChildren(
+                    BeatVaultLoader.createEq('btn bv-eq--api'),
+                    document.createTextNode(' Checking...')
+                  );
+                }
+              });
+            }
           }
           if (isManual) el('updateStatusLine').textContent = 'Checking GitHub releases...';
           var dlBtn = el('apkDownloadBtn');
@@ -6535,7 +6981,7 @@
                 if (previewBox) previewBox.classList.add('hidden');
                 if (isManual) {
                   var curB = Number(res.current_build_number || App.buildNumber || 0);
-                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.8') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.9') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                   if (res.apk_download_url) {
                     dlBtn.textContent = 'Re-download APK from GitHub Release';
                     dlBtn.classList.remove('hidden');
@@ -6549,6 +6995,9 @@
               if (isManual) el('updateStatusLine').textContent = 'Update check failed.';
             } finally {
               App.updateCheckInFlight = null;
+              if (updLoader) {
+                await new Promise(function (resolve) { updLoader.finish(resolve); });
+              }
               if (checkBtn) {
                 checkBtn.disabled = false;
                 checkBtn.removeAttribute('aria-busy');
@@ -6835,12 +7284,39 @@
           }
         });
 
+        var audioBufLoader = null;
+        function startAudioBufferLoader() {
+          var eq = el('miniBufferEq');
+          if (!eq) return;
+          audioBufLoader = BeatVaultLoader.acquire('audio-buf', {
+            deferMs: 150,
+            minDwellMs: 300,
+            onShow: function () {
+              eq.classList.remove('hidden');
+            }
+          });
+        }
+        function clearAudioBufferLoader() {
+          var eq = el('miniBufferEq');
+          var h = audioBufLoader;
+          audioBufLoader = null;
+          if (h) {
+            h.finish(function () { if (!audioBufLoader && eq) eq.classList.add('hidden'); });
+          } else if (eq) {
+            eq.classList.add('hidden');
+          }
+        }
+        audioEl.addEventListener('loadstart', startAudioBufferLoader);
+        audioEl.addEventListener('waiting', startAudioBufferLoader);
+        audioEl.addEventListener('stalled', startAudioBufferLoader);
+        audioEl.addEventListener('canplay', clearAudioBufferLoader);
+
         var lastMediaPosSec = -1;
         audioEl.addEventListener('timeupdate', function () {
           var dur = audioEl.duration || 0;
           var cur = audioEl.currentTime || 0;
           var pct = dur > 0 ? (cur / dur) * 100 : 0;
-          el('miniProgressLine').style.width = pct + '%';
+          BeatVaultLoader.setProgressFill(el('miniProgressLine'), pct);
           if (!App.player.isSeeking) {
             el('npSeekSlider').value = String(pct);
             updateSeekSliderVisual(pct);
@@ -6854,14 +7330,16 @@
             syncMediaPositionState();
           }
         });
-        audioEl.addEventListener('play', function () { App.player.playing = true; syncPlayerUI(); });
-        audioEl.addEventListener('pause', function () { App.player.playing = false; syncPlayerUI(); });
+        audioEl.addEventListener('play', function () { clearAudioBufferLoader(); App.player.playing = true; syncPlayerUI(); });
+        audioEl.addEventListener('playing', clearAudioBufferLoader);
+        audioEl.addEventListener('pause', function () { clearAudioBufferLoader(); App.player.playing = false; syncPlayerUI(); });
         audioEl.addEventListener('error', function () {
+          clearAudioBufferLoader();
           App.player.playing = false;
           syncPlayerUI();
           showToast('Unable to play this audio stream', true);
         });
-        audioEl.addEventListener('ended', function () { nextTrack(false); });
+        audioEl.addEventListener('ended', function () { clearAudioBufferLoader(); nextTrack(false); });
       }
 
       function openNowPlaying(tab) {
@@ -6954,7 +7432,10 @@
             if (st.stats && st.stats.is_active) {
               App.queueStats = getEffectiveQueueStats(st.stats);
               App.queuePaused = Boolean(st.stats.is_paused);
-              App.queueActive = (st.stats.active_tracks || []).map(function (t) {
+              var resumeTracks = (Array.isArray(st.stats.queue) && st.stats.queue.length)
+                ? st.stats.queue
+                : (st.stats.active_tracks || []);
+              App.queueActive = resumeTracks.map(function (t) {
                 return Object.assign({ raw: t }, t);
               });
               renderQueue();
