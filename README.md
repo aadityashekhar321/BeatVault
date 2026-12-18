@@ -7,10 +7,10 @@
 **Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
 
 [![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
-[![Windows Release](https://img.shields.io/badge/Windows-v1.7.6-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.6)
-[![Android Release](https://img.shields.io/badge/Android-v1.7.8-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.8)
+[![Windows Release](https://img.shields.io/badge/Windows-v1.7.7-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.7)
+[![Android Release](https://img.shields.io/badge/Android-v1.7.9-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.9)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-228%2F228%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-232%2F232%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -32,7 +32,8 @@
 - **Studio Audio & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 on Desktop; MP3 & FLAC lossless on Android), writing ID3v2.3 / FLAC tags (`TIT2`, `TPE1`, accurate album `TALB`, `.lrc` / `SYLT` / `TXXX:LYRICS`) and embedded cover artwork via Mutagen.
 - **Artwork Showcase & Synced Lyrics:** Rotating vinyl artwork view with audio-reactive halo, HiDPI canvas visualizer (`Studio Bars` / `Mirror Wave` / `Vinyl Halo`) supporting HTTP loopback streams, slide-over Up Next Queue drawer, Sleep Timer, Open File Location shortcut, Spotlight Focus karaoke mode, crisp un-blurred plain lyrics fallback, and `-0.5s` / `+0.5s` LRC sync offset controls.
 - **Queue, Library & Duplicate Protection:** Parallel downloads (`1x–4x`), live bandwidth & ETA, unified Pause/Resume & per-track cancel controls, Auto-Skip Duplicates forwarding, **Favorites / Lossless FLAC / Synced Lyrics** Library filters, and cached whole-word + ID3 fuzzy duplicate detection.
-- **Single-Source Settings & Themes:** Unified audio format, bitrate, folder location (3-mode **Public Music / Custom SAF Folder / Private App Vault** on Android), naming template, cache cleanup, SHA-256 verified auto-updates (`v*` / `android-v*`), and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Velvet Violet**, **Sunset Amber**) persist reliably across restarts.
+- **Single-Source Settings & Themes:** Unified audio format, bitrate, folder location (`os.makedirs` creation on save + Enter-to-commit on Desktop; persistent 3-mode **Public Music / Custom SAF Folder / Private App Vault** on Android), naming template, cache cleanup, SHA-256 verified auto-updates (`v*` / `android-v*`), and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Neon Purple**, **Sunset Amber**) persist reliably across restarts.
+- **Context-Aware Loading System (`BV-HEQ`):** Unified **Harmonic Equalizer** micro-bars (Ingest fetch, vault duplicate scan, update check, audio buffering, dual-accent FFmpeg transcoding) paired with **OKLab Semantic Track Skeletons**, GPU-composited `scaleX` progress rails, `150ms` defer / `300ms` min-dwell anti-flicker hysteresis, `visibilitychange` power throttling, `prefers-reduced-motion`, and live ARIA announcements across Desktop & Android.
 - **Native Android `.apk` (`BeatVault-Android/`):** Offline-capable WebView UI backed by Chaquopy Python 3.11 + `ffmpeg-kit-audio` JNI, persistent Play Protect-compliant Release signing (`com.beatvault.android`), multi-client HTTP `403` download recovery, dynamic Wi-Fi-only download guard, native Android clipboard paste bridge, sticky bottom Download CTA & whole-row selection in Inspect, MediaSession lockscreen playback, share-link ingest (`ACTION_SEND`), and in-app update alerts.
 
 ---
@@ -40,7 +41,7 @@
 ## Quick Start
 
 ### Windows Desktop
-Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.7.6`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.6) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
+Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.7.7`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.7) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
 
 ```powershell
 git clone https://github.com/aadityashekhar321/BeatVault.git
@@ -59,7 +60,7 @@ Pass `python main.py --browser --port 8080` to launch in browser fallback mode, 
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.8-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.8`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.6`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
+- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.9-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.9`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.7`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **3-Mode Save Location in Settings:** Choose **Public Music Folder (`Music/` presets)**, **Custom Phone / SD Folder (`ACTION_OPEN_DOCUMENT_TREE` SAF)**, or **Private App Vault Only** centrally inside **Settings** (persisted cleanly across restarts).
 
@@ -96,7 +97,7 @@ BeatVault/
 ├── lyrics_service.py               # LRCLIB synced lyrics (.lrc & ID3 USLT)
 ├── tray_and_media_service.py       # Windows system tray & global media keys
 ├── updater.py                      # GitHub release check (semver + CI build marker) & downloader
-├── version.py                      # Central release metadata (v1.7.6)
+├── version.py                      # Central release metadata (v1.7.7)
 ├── gui/index.html                  # Desktop Obsidian Sonic GUI
 ├── BeatVault-Android/              # Standalone native Android (.apk) project
 ├── .github/workflows/              # CI release (.exe) & Android APK build workflows
@@ -120,10 +121,10 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_duplicate_detector.py` | 33 | Multi-format scanning, indexed cache lookup, ID3 inspection, whole-word fuzzy matching |
 | `test_lyrics_service.py` | 26 | LRCLIB client, `"mm:ss"` duration parsing, 1–3 digit `.lrc`, ID3 `SYLT`/`USLT` & `force_online` |
 | `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
-| `test_updater.py` | 16 | Semver, SHA-256 asset verification, deduplicated checks & Windows GitHub release check |
-| `test_gui_integration.py` | 49 | Desktop GUI, unified Settings, Favorites/Lyrics tabs, queue retry & backend IPC checks |
-| `test_android_backend.py` | 21 | Android Chaquopy API, 3-mode storage persistence, SAF isolation, FFmpegKit, HTTP 206 & update checks |
-| **Total** | **228** | **100% Passing** |
+| `test_updater.py` | 18 | Semver, SHA-256 asset verification, HTML rejection, deduplicated checks & Windows GitHub release check |
+| `test_gui_integration.py` | 50 | Desktop GUI, BV-HEQ loader, folder persistence, Favorites/Lyrics tabs, queue retry & backend IPC checks |
+| `test_android_backend.py` | 22 | Android Chaquopy API, 3-mode storage persistence, SAF isolation, FFmpegKit, HTTP 206 & update checks |
+| **Total** | **232** | **100% Passing** |
 
 ---
 

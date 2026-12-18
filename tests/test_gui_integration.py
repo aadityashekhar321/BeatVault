@@ -418,14 +418,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.6")
+        self.assertEqual(__version__, "1.7.7")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.6-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.6</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.6</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.6</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.7-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.7</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.7</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.7</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -770,6 +770,56 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         self.assertIn("ThreadingHTTPServer", main_src)
         self.assertIn("respond_duplicate: async (...args)", main_src)
         self.assertIn("/api/launch_update_installer", main_src)
+
+    def test_v177_qa_fixes_bv_heq_loader_and_folder_persistence(self):
+        """Verify v1.7.7 BV-HEQ loader, UI alignment/UX fixes, folder creation on save, open_folder fallback, and HTTP/1.1 server."""
+        import tempfile, shutil
+        from unittest.mock import patch
+
+        icon_192_path = os.path.join(PROJECT_ROOT, "assets", "icon_192.png")
+        self.assertTrue(os.path.isfile(icon_192_path), "192x192 app thumbnail assets/icon_192.png must exist")
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            "BeatVaultLoader",
+            "createEq",
+            "createTrackSkeletons",
+            "bv-motion-paused",
+            "bvLiveStatus",
+            "icon_192.png",
+            "e.key === 'Enter'",
+            "forceOnline",
+            "App.library.render()",
+            "xl:block",
+            "v1.7.7",
+        ):
+            self.assertIn(token, gui_html, f"Expected v1.7.7 UI token missing: {token}")
+
+        main_py_path = os.path.join(PROJECT_ROOT, "main.py")
+        with open(main_py_path, "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        for token in ('protocol_version = "HTTP/1.1"', "_ReuseThreadingHTTPServer", "request_queue_size = 64", "_safe_write_body"):
+            self.assertIn(token, main_src, f"Expected main.py HTTP resilience token missing: {token}")
+
+        tmp_root = tempfile.mkdtemp(prefix="bv_v177_qa_")
+        try:
+            fake_cfg = os.path.join(tmp_root, "cfg", "settings.json")
+            new_dest = os.path.join(tmp_root, "NewMusicVault", "Sub")
+            deleted_mp3 = os.path.join(tmp_root, "MissingSong - Artist.mp3")
+            with patch.object(self.api, "_get_config_path", return_value=fake_cfg):
+                save_res = self.api.save_settings({"destination_folder": new_dest})
+            self.assertTrue(save_res.get("success"), save_res)
+            self.assertTrue(os.path.isdir(new_dest), "save_settings must create missing destination_folder on disk")
+
+            opened = []
+            with patch("api.os.startfile", side_effect=lambda p: opened.append(p)):
+                ok_open = self.api.open_folder(deleted_mp3)
+            self.assertTrue(ok_open)
+            self.assertEqual(os.path.abspath(opened[0]), os.path.abspath(tmp_root))
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 if __name__ == "__main__":

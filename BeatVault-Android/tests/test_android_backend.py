@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.8")
+        self.assertEqual(initial["app_version"], "1.7.9")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.8")
+                self.assertEqual(health["version"], "1.7.9")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.7.8",
+            "ANDROID v1.7.9",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2032,6 +2032,58 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertEqual(w_late.stats["completed"], 0)
         self.assertEqual(t_late["status"], "cancelled")
         self.assertFalse(os.path.exists(os.path.join(self.music_dir, "LateCancel - Art.mp3")))
+
+    def test_v179_storage_mode_alias_dots_sanitizer_and_bv_heq_loader(self):
+        """Verify /api/set_storage_mode accepts storage_mode alias, rejects dot-only subfolders, and mobile_gui wires BV-HEQ."""
+        tmp_dir = tempfile.mkdtemp(prefix="bv_v179_qa_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            status, res = router.dispatch_api(
+                "POST",
+                "/api/set_storage_mode",
+                json.dumps({"storage_mode": "private"}),
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(res.get("success"), res)
+            self.assertFalse(res["settings"]["export_public_music"])
+            self.assertEqual(res["settings"]["destination_display"], "Private App Vault")
+
+            self.assertEqual(api._sanitize_subfolder("."), "BeatVault")
+            self.assertEqual(api._sanitize_subfolder(".."), "BeatVault")
+            self.assertEqual(api._sanitize_subfolder(".../../MyTunes"), "MyTunes")
+
+            with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+                ui_html = fh.read()
+            for token in (
+                "BeatVaultLoader",
+                "createTrackSkeletons",
+                "setProgressFill",
+                "bv-eq--dual",
+                "bv-skel-row",
+                "bv-motion-paused",
+                "text-align: left;",
+                ".btn-secondary",
+                ".btn-compact",
+                "BeatVaultAndroid.setStorageMode",
+                "1.7.9",
+            ):
+                self.assertIn(token, ui_html, f"Expected Android v1.7.9 UI token missing: {token}")
+
+            kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
+            with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
+                kt_main = kf.read()
+            self.assertIn("fun setStorageMode", kt_main)
+            with open(os.path.join(kotlin_dir, "StorageHelper.kt"), encoding="utf-8") as sf:
+                kt_storage = sf.read()
+            self.assertIn("KEY_STORAGE_MODE", kt_storage)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.6)'
+        description: 'Target GitHub Release Tag (defaults to android-v<versionName>, e.g. android-v1.7.9)'
         required: false
         default: ''
       release_notes:
@@ -56,7 +56,7 @@ jobs:
           "$PY_BIN" --version
           echo "CHAQUOPY_BUILD_PYTHON=$PY_BIN" >> "$GITHUB_ENV"
           APP_VER="$(grep -oE 'versionName\s*=\s*"[^"]+"' BeatVault-Android/app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
-          APP_VER="${APP_VER:-1.7.6}"
+          APP_VER="${APP_VER:-1.7.9}"
           echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
           "$PY_BIN" -m pip install --upgrade pip
           "$PY_BIN" -m pip install yt-dlp mutagen requests

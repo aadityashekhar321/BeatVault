@@ -313,8 +313,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.6")
-        self.assertEqual(info["version"], "1.7.6")
+        self.assertEqual(__version__, "1.7.7")
+        self.assertEqual(info["version"], "1.7.7")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 
@@ -460,6 +460,56 @@ class TestVersionInfo(unittest.TestCase):
         self.assertEqual(len(results), 3)
         self.assertTrue(all(r["update_available"] for r in results))
         self.assertEqual(mock_get.call_count, 1)
+
+    @patch("updater.requests.get")
+    def test_download_release_asset_rejects_html_and_non_installer(self, mock_get):
+        """download_release_asset must reject HTML pages and non-.exe/.msi URLs instead of saving bogus installers."""
+        import tempfile, shutil
+        from updater import download_release_asset
+
+        html_resp = MagicMock()
+        html_resp.headers = {"content-type": "text/html; charset=utf-8"}
+        html_resp.raise_for_status = MagicMock()
+        html_resp.__enter__ = MagicMock(return_value=html_resp)
+        html_resp.__exit__ = MagicMock(return_value=False)
+        mock_get.return_value = html_resp
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_upd_html_")
+        try:
+            res_html = download_release_asset("https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.9.0", dest_folder=tmp_dir)
+            self.assertFalse(res_html["success"])
+            self.assertIn("No direct installer", res_html.get("error", ""))
+
+            bin_resp = MagicMock()
+            bin_resp.headers = {"content-type": "application/octet-stream", "content-length": "12"}
+            bin_resp.raise_for_status = MagicMock()
+            bin_resp.__enter__ = MagicMock(return_value=bin_resp)
+            bin_resp.__exit__ = MagicMock(return_value=False)
+            mock_get.return_value = bin_resp
+
+            res_zip = download_release_asset("https://example.com/BeatVault.zip", dest_folder=tmp_dir)
+            self.assertFalse(res_zip["success"])
+            self.assertIn("No direct installer", res_zip.get("error", ""))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @patch("updater.requests.get")
+    def test_apk_only_release_leaves_desktop_download_url_empty(self, mock_get):
+        """Release with no .exe/.msi binary must leave download_url empty instead of falling back to html_url."""
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = [
+            {
+                "tag_name": "android-v1.9.0",
+                "name": "BeatVault v1.9.0",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.9.0",
+                "assets": [{"name": "BeatVault-Android.apk", "browser_download_url": "https://example.com/app.apk", "size": 100}],
+            }
+        ]
+        mock_get.return_value = r
+        checker = UpdateChecker(current_version="1.7.7")
+        info = checker.check_for_updates(manual=True)
+        self.assertEqual(info["download_url"], "")
 
 
 if __name__ == "__main__":
