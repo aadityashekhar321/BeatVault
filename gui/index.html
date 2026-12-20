@@ -596,7 +596,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.7</span>
+          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.8</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -1139,7 +1139,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.7-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.8-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, and worker concurrency.</p>
@@ -1414,7 +1414,7 @@
                 <div class="flex flex-col">
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.7</span>
+                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.8</span>
                   </div>
                   <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
                 </div>
@@ -1956,11 +1956,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.7</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.8</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.7</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.8</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -3483,6 +3483,7 @@
           const isSelected = t.selected !== false;
           const isDup = t.is_duplicate || t.duplicate_info;
           const hasPreview = Boolean(t.preview_url || t.audio_preview);
+          const canStream = Boolean(t.title || hasPreview || t.url || t.direct_source_url || t.file_path);
           const isPlaying = Boolean(currentlyPlaying && App.player && App.player.isSameTrack && App.player.isSameTrack(currentlyPlaying, t) && App.player.isPlaying);
           const safeTitle = esc(t.title || 'Unknown Title');
           const safeArtist = esc(t.artist || 'Unknown Artist');
@@ -3499,11 +3500,11 @@
                </span>`
             : '';
 
-          const previewBtn = hasPreview
-            ? `<button type="button" class="w-7 h-7 rounded-full ${isPlaying ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container hover:bg-surface-bright text-primary'} flex items-center justify-center transition-all shrink-0 cursor-pointer" title="${isPlaying ? 'Playing Preview' : 'Play 30s Preview'}" aria-label="Preview ${safeTitle}" onclick="App.player.playTrack(${idx})">
+          const previewBtn = canStream
+            ? `<button type="button" class="w-7 h-7 rounded-full ${isPlaying ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container hover:bg-surface-bright text-primary'} flex items-center justify-center transition-all shrink-0 cursor-pointer" title="${isPlaying ? 'Playing Full Track' : 'Stream Full Track'}" aria-label="Play ${safeTitle}" onclick="App.player.playTrack(${idx})">
                  <span class="material-symbols-outlined text-[16px]">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
                </button>`
-            : `<button type="button" disabled class="w-7 h-7 rounded-full bg-surface-container/50 text-on-surface-variant/35 flex items-center justify-center opacity-50 cursor-not-allowed shrink-0" title="No audio preview available from source" aria-label="No audio preview available for ${safeTitle}">
+            : `<button type="button" disabled class="w-7 h-7 rounded-full bg-surface-container/50 text-on-surface-variant/35 flex items-center justify-center opacity-50 cursor-not-allowed shrink-0" title="No playable stream info available" aria-label="No playable stream available for ${safeTitle}">
                  <span class="material-symbols-outlined text-[15px]">volume_off</span>
                </button>`;
 
@@ -3517,7 +3518,7 @@
                 <img src="${safeCover}" alt="" loading="lazy" decoding="async" class="${coverClass}" onerror="App.ui.fallbackImage(this)"/>
                 <div class="flex min-w-0 flex-1 flex-col">
                   <div class="flex items-center gap-2 min-w-0 flex-wrap sm:flex-nowrap">
-                    ${hasPreview
+                    ${canStream
                       ? `<button type="button" class="text-left text-xs font-bold text-on-surface truncate hover:text-primary cursor-pointer min-w-0 flex-1" onclick="App.player.playTrack(${idx})">${safeTitle}</button>`
                       : `<span class="text-xs font-bold text-on-surface truncate min-w-0 flex-1">${safeTitle}</span>`
                     }
@@ -6151,6 +6152,22 @@
           this.playNext();
         });
 
+        this.audio.addEventListener('error', () => {
+          const cur = App.state.currentPlayback;
+          const fallbackPreview = cur && (cur.preview_url || cur.audio_preview);
+          if (cur && cur._resolvedStreamUrl && fallbackPreview && !cur._previewFallbackUsed && this.audio.src !== fallbackPreview) {
+            cur._previewFallbackUsed = true;
+            cur._resolvedStreamUrl = null;
+            this.audio.src = fallbackPreview;
+            this.audio.play().catch(() => {});
+            App.ui.showToast('Stream error — fell back to 30s preview', 'info');
+            return;
+          }
+          this.isPlaying = false;
+          this.updatePlayIcon(false);
+          App.visualizer.stop();
+        });
+
         // Controls
         const btnPlay = document.getElementById('btnPlayerPlay');
         if (btnPlay) btnPlay.addEventListener('click', () => this.togglePlay());
@@ -6369,7 +6386,10 @@
           this.applyCoverImage(document.getElementById('artworkVinylLabel'), '', 'p-4');
         } else {
           const songCover = track.cover_data_url || track.cover_url || track.cover || track.thumbnail || (App.state.currentPlaylist && App.state.currentPlaylist.cover_url) || '';
-          const resolvedQuality = (this.playbackContext === 'inspector' ? currentQuality : (track.quality || currentQuality));
+          const isOnlineFullStream = Boolean(!track.file_path && !track.filePath && track._resolvedStreamUrl);
+          const resolvedQuality = isOnlineFullStream
+            ? 'Online HQ'
+            : (this.playbackContext === 'inspector' ? currentQuality : (track.quality || currentQuality));
           const contextLabel = this.playbackContext === 'inspector'
             ? ((App.state.currentPlaylist && App.state.currentPlaylist.title) || 'Inspector Playlist')
             : (this.playbackContext === 'completed' ? 'Completed Queue' : (track.album || 'Offline Vault'));
@@ -6749,6 +6769,7 @@
         // Set source
         const filePath = track.file_path || track.filePath || track.destination_file;
         let audioSrcSet = false;
+        let usedOnlineFullStream = false;
 
         if (filePath && window.pywebview && window.pywebview.api && window.pywebview.api.get_audio_data) {
           try {
@@ -6772,10 +6793,89 @@
 
         if (loadToken !== this._loadSeq) return;
 
+        // Online zero-download full-length stream resolution (cached 25m client-side & 30m backend)
+        const cachedFresh = Boolean(
+          !audioSrcSet &&
+          !filePath &&
+          track._resolvedStreamUrl &&
+          track._resolvedAt &&
+          (Date.now() - track._resolvedAt) < 25 * 60 * 1000
+        );
+        if (cachedFresh) {
+          this.audio.src = track._resolvedStreamUrl;
+          audioSrcSet = true;
+          usedOnlineFullStream = true;
+        } else if (
+          !audioSrcSet &&
+          !filePath &&
+          window.pywebview &&
+          window.pywebview.api &&
+          typeof window.pywebview.api.get_online_stream_url === 'function'
+        ) {
+          const setResolveIndicator = (active) => {
+            const bufEq = document.getElementById('playerBufferEq');
+            if (bufEq) bufEq.classList.toggle('hidden', !active);
+            const stateBadge = document.getElementById('artworkPlaybackStateBadge');
+            if (stateBadge) {
+              if (active && window.BeatVaultLoader) {
+                const eq = window.BeatVaultLoader.createEq({ bars: 3, variant: 'mini' });
+                stateBadge.replaceChildren(eq, document.createTextNode(' Resolving Stream'));
+              } else {
+                this.updatePlayIcon(this.isPlaying);
+              }
+            }
+          };
+          const resolveHandle = window.BeatVaultLoader
+            ? window.BeatVaultLoader.acquire('player-resolve', {
+                deferMs: 120,
+                minDwellMs: 250,
+                onShow: () => setResolveIndicator(true)
+              })
+            : null;
+          try {
+            const streamRes = await window.pywebview.api.get_online_stream_url(
+              track.title || '',
+              track.artist || '',
+              track.id || '',
+              track.url || track.direct_source_url || ''
+            );
+            if (loadToken !== this._loadSeq) return;
+            if (streamRes && streamRes.success && streamRes.stream_url) {
+              track._resolvedStreamUrl = streamRes.stream_url;
+              track._resolvedAt = Date.now();
+              if (streamRes.duration && streamRes.duration > 0) {
+                track.duration_sec = streamRes.duration;
+                track.duration_ms = streamRes.duration * 1000;
+                const fmtDur = streamRes.duration_formatted || this.formatTime(streamRes.duration);
+                track.duration = fmtDur;
+                track.duration_formatted = fmtDur;
+                this.resetScrubberUI(track);
+              }
+              this.audio.src = streamRes.stream_url;
+              audioSrcSet = true;
+              usedOnlineFullStream = true;
+            }
+          } catch (e) {
+            if (loadToken !== this._loadSeq) return;
+            console.warn('get_online_stream_url warning:', e);
+          } finally {
+            if (resolveHandle) {
+              resolveHandle.finish(() => setResolveIndicator(false));
+            } else {
+              setResolveIndicator(false);
+            }
+          }
+        }
+
+        if (loadToken !== this._loadSeq) return;
+
         if (!audioSrcSet) {
           if (track.preview_url || track.audio_preview) {
             this.audio.src = track.preview_url || track.audio_preview;
             audioSrcSet = true;
+            if (!filePath && window.pywebview && !window.__beatvaultMockPywebview) {
+              App.ui.showToast('Playing 30s preview (full stream unavailable)', 'info');
+            }
           } else {
             this.audio.pause();
             this.audio.removeAttribute('src');
@@ -6795,9 +6895,36 @@
         }
 
         if (audioSrcSet) {
+          if (usedOnlineFullStream && format) {
+            format.textContent = 'ONLINE HQ';
+          }
           this.audio.play().catch(() => {});
           if (App.visualizer && typeof App.visualizer.analyzeAudioSource === 'function') {
             App.visualizer.analyzeAudioSource(this.audio.src);
+          }
+          // Silently prefetch next upcoming online track so Next transitions instantaneously
+          if (
+            !filePath &&
+            window.pywebview &&
+            window.pywebview.api &&
+            typeof window.pywebview.api.get_online_stream_url === 'function'
+          ) {
+            const upEntries = this.getUpcomingQueueEntries();
+            const upNext = upEntries && upEntries[0] && upEntries[0].track;
+            const upHasFresh = upNext && upNext._resolvedStreamUrl && upNext._resolvedAt && (Date.now() - upNext._resolvedAt) < 25 * 60 * 1000;
+            if (upNext && !upNext.file_path && !upNext.filePath && !upHasFresh) {
+              window.pywebview.api.get_online_stream_url(
+                upNext.title || '',
+                upNext.artist || '',
+                upNext.id || '',
+                upNext.url || upNext.direct_source_url || ''
+              ).then((preRes) => {
+                if (preRes && preRes.success && preRes.stream_url) {
+                  upNext._resolvedStreamUrl = preRes.stream_url;
+                  upNext._resolvedAt = Date.now();
+                }
+              }).catch(() => {});
+            }
           }
         }
         App.lyrics.loadForTrack(track);
@@ -8132,7 +8259,7 @@
           let res = null;
           try {
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
-              res = { success: true, update_available: false, current_version: '1.7.7', latest_version: '1.7.7' };
+              res = { success: true, update_available: false, current_version: '1.7.8', latest_version: '1.7.8' };
             } else {
               res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
@@ -8317,7 +8444,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.7'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.7.8'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -9153,10 +9280,11 @@
           async clear_cache() { return { success: true, freed_bytes: 0, freed_mb: 0 }; },
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
+          async get_online_stream_url(title, artist, track_id, url) { return { success: false, stream_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.7' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.8' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.7' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.8' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

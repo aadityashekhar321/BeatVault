@@ -2086,6 +2086,57 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def test_v179_same_version_online_full_stream_resolution(self):
+        """Verify Android v1.7.9 stays on version 1.7.9 and supports online full-length stream resolution & UI wiring."""
+        from version import __version__
+        self.assertEqual(__version__, "1.7.9")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            with patch.object(
+                api._stream_resolver,
+                "resolve",
+                return_value={
+                    "success": True,
+                    "stream_url": "https://cdn.example.com/android_full.m4a",
+                    "ext": "m4a",
+                    "duration": 225,
+                    "duration_formatted": "3:45",
+                    "cached": False,
+                },
+            ):
+                status, res = router.dispatch_api(
+                    "POST",
+                    "/api/get_online_stream_url",
+                    json.dumps({"title": "Levitating", "artist": "Dua Lipa", "track_id": "t99"}),
+                )
+            self.assertEqual(status, 200)
+            self.assertTrue(res["success"])
+            self.assertEqual(res["stream_url"], "https://cdn.example.com/android_full.m4a")
+            self.assertEqual(res["duration"], 225)
+
+            with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+                ui_html = fh.read()
+            for token in (
+                "/api/get_online_stream_url",
+                "prefetchOnlineStream",
+                "isLocalDecodableStream",
+                "_fullStreamResolved",
+                "Playing 30s preview (full stream unavailable)",
+                "App.player.loadSeq",
+                "audio-resolve",
+            ):
+                self.assertIn(token, ui_html, f"Expected Android full-stream UI token missing: {token}")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

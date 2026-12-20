@@ -35,6 +35,7 @@ hiddenimports = [
     'PIL',
     'PIL.Image',
     'platform_service',
+    'stream_resolver',
     'tray_and_media_service',
     'version',
     'updater',

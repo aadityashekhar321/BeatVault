@@ -202,6 +202,16 @@ class BeatVaultLocalRouter:
                 return (200, api.load_playlist(payload.get("url", "")))
             if route == "/api/search_single_song":
                 return (200, api.search_single_song(payload.get("query", "")))
+            if route == "/api/get_online_stream_url":
+                return (
+                    200,
+                    api.get_online_stream_url(
+                        payload.get("title", ""),
+                        payload.get("artist", ""),
+                        payload.get("track_id", ""),
+                        payload.get("url", ""),
+                    ),
+                )
             if route == "/api/scan_duplicates":
                 return (200, api.scan_duplicates(payload.get("tracks", []), payload.get("folder", "")))
             if route == "/api/start_download":

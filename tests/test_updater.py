@@ -313,8 +313,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.7.7")
-        self.assertEqual(info["version"], "1.7.7")
+        self.assertEqual(__version__, "1.7.8")
+        self.assertEqual(info["version"], "1.7.8")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 
@@ -507,7 +507,7 @@ class TestVersionInfo(unittest.TestCase):
             }
         ]
         mock_get.return_value = r
-        checker = UpdateChecker(current_version="1.7.7")
+        checker = UpdateChecker(current_version="1.7.8")
         info = checker.check_for_updates(manual=True)
         self.assertEqual(info["download_url"], "")
 

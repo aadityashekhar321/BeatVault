@@ -325,6 +325,14 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
+                      get_online_stream_url: async (title = '', artist = '', track_id = '', url = '') => {
+                        const r = await fetch('/api/get_online_stream_url', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({title, artist, track_id, url})
+                        });
+                        return await r.json();
+                      },
                       get_audio_data: async (file_path) => {
                         const r = await fetch('/api/get_audio_data', {
                           method: 'POST',
@@ -592,6 +600,15 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/search_single_song":
                 res = app_api.search_single_song(payload.get("query", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_online_stream_url":
+                res = app_api.get_online_stream_url(
+                    payload.get("title", ""),
+                    payload.get("artist", ""),
+                    payload.get("track_id", ""),
+                    payload.get("url", ""),
+                )
                 self._send_json(res)
 
             elif parsed.path == "/api/get_audio_data":

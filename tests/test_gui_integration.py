@@ -418,14 +418,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.7")
+        self.assertEqual(__version__, "1.7.8")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.7-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.7</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.7</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.7</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.8-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.8</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.8</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.8</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -795,9 +795,9 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.7.7",
+            "v1.7.8",
         ):
-            self.assertIn(token, gui_html, f"Expected v1.7.7 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected v1.7.8 UI token missing: {token}")
 
         main_py_path = os.path.join(PROJECT_ROOT, "main.py")
         with open(main_py_path, "r", encoding="utf-8") as mf:

@@ -4152,28 +4152,35 @@
           li.appendChild(rowLabel);
           updateInspectorRowDuplicateUI(li, t);
 
-          if (t.audio_preview) {
+          var canStream = Boolean(t.title || t.audio_preview || t.url || t.direct_source_url || (t.duplicate_info && t.duplicate_info.existing_file_path));
+          if (canStream) {
             var prevBtn = document.createElement('button');
             prevBtn.type = 'button';
             prevBtn.className = 'icon-btn';
-            prevBtn.setAttribute('aria-label', 'Preview ' + (t.title || 'track'));
+            prevBtn.setAttribute('aria-label', 'Play ' + (t.title || 'track'));
             prevBtn.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
             prevBtn.addEventListener('click', function () {
-              var durMs = Number(t.duration_ms || 0);
-              var durSec = Number(t.duration_sec || (durMs > 0 ? Math.round(durMs / 1000) : 0));
-              playPreviewTrack({
-                id: t.id,
-                title: t.title,
-                artist: t.artist,
-                album: t.album || 'Preview',
-                quality: 'Preview',
-                duration_ms: durMs,
-                duration_sec: durSec,
-                duration: t.duration_formatted || t.duration || (durSec ? formatTime(durSec) : '0:30'),
-                stream_url: t.audio_preview,
-                cover_url: t.cover_url || 'assets/icon-192.png',
-                isPreview: true
+              var queueTracks = App.inspectedTracks.map(function (item) {
+                var itemDurMs = Number(item.duration_ms || 0);
+                var itemDurSec = Number(item.duration_sec || (itemDurMs > 0 ? Math.round(itemDurMs / 1000) : 0));
+                var localFp = (item.duplicate_info && item.duplicate_info.existing_file_path) ? item.duplicate_info.existing_file_path : '';
+                return {
+                  id: item.id,
+                  title: item.title,
+                  artist: item.artist,
+                  album: item.album || (p && p.title) || 'BeatVault Online',
+                  quality: localFp ? 'Vault Local' : 'Online Stream',
+                  duration_ms: itemDurMs,
+                  duration_sec: itemDurSec,
+                  duration: item.duration_formatted || item.duration || (itemDurSec ? formatTime(itemDurSec) : '0:00'),
+                  file_path: localFp,
+                  stream_url: localFp ? ('/api/stream?path=' + encodeURIComponent(localFp)) : '',
+                  audio_preview: item.audio_preview || '',
+                  source_url: item.url || item.direct_source_url || '',
+                  cover_url: item.cover_url || 'assets/icon-192.png'
+                };
               });
+              playTrackList(queueTracks, origIdx >= 0 ? origIdx : 0);
             });
             li.appendChild(prevBtn);
           }
@@ -5241,8 +5248,19 @@
         }
       }
 
+      function isLocalDecodableStream(streamUrl) {
+        if (!streamUrl || typeof streamUrl !== 'string') return false;
+        if (streamUrl.startsWith('/') || streamUrl.startsWith('blob:') || streamUrl.startsWith('data:')) return true;
+        try {
+          var parsed = new URL(streamUrl, window.location.href);
+          return parsed.origin === window.location.origin;
+        } catch (_) {
+          return false;
+        }
+      }
+
       async function analyzeAudioSource(streamUrl) {
-        if (!streamUrl || SPECTRUM_CACHE[streamUrl]) return;
+        if (!isLocalDecodableStream(streamUrl) || SPECTRUM_CACHE[streamUrl]) return;
         if (SPECTRUM_ABORT) {
           try { SPECTRUM_ABORT.abort(); } catch (_) {}
         }
@@ -5811,18 +5829,115 @@
         analyzeAudioSource(track.stream_url);
       }
 
-      function loadAndPlayCurrent(opts) {
+      async function prefetchOnlineStream(track) {
+        if (!track || track.file_path) return;
+        if (track._fullStreamResolved && track.stream_url && track._resolvedAt && (Date.now() - track._resolvedAt) < 25 * 60 * 1000) {
+          return;
+        }
+        try {
+          var preRes = await apiPost('/api/get_online_stream_url', {
+            title: track.title || '',
+            artist: track.artist || '',
+            track_id: track.id || '',
+            url: track.source_url || track.url || ''
+          });
+          if (preRes && preRes.success && preRes.stream_url) {
+            track.stream_url = preRes.stream_url;
+            track._fullStreamResolved = true;
+            track._resolvedAt = Date.now();
+            track.isPreview = false;
+            track.quality = 'Online Stream';
+            if (preRes.duration && preRes.duration > 0) {
+              track.duration_sec = preRes.duration;
+              track.duration_ms = preRes.duration * 1000;
+              track.duration = preRes.duration_formatted || formatTime(preRes.duration);
+            }
+          }
+        } catch (_) {}
+      }
+
+      async function loadAndPlayCurrent(opts) {
+        var mySeq = (App.player.loadSeq = (App.player.loadSeq || 0) + 1);
         var options = opts || {};
         var track = App.player.queue[App.player.index];
-        if (!track || !track.stream_url) return;
+        if (!track) return;
 
-        initSpectrumAudioContext();
-        audioEl.src = track.stream_url;
+        audioEl.pause();
         el('npSeekSlider').value = '0';
         updateSeekSliderVisual(0);
         BeatVaultLoader.setProgressFill(el('miniProgressLine'), 0);
         el('npCurrentTime').textContent = options.resumeTime > 0 ? formatTime(options.resumeTime) : '0:00';
         el('npDuration').textContent = track.duration || '0:00';
+        App.player.playing = false;
+        syncPlayerUI();
+        updateMediaSession(track);
+        fetchLyricsForTrack(track, false);
+        renderLibrary();
+
+        var isLocal = Boolean(track.file_path || (track.stream_url && (track.stream_url.startsWith('/api/stream') || track.stream_url.startsWith('blob:') || track.stream_url.startsWith('data:'))));
+        var hasFreshOnline = Boolean(track._fullStreamResolved && track.stream_url && track._resolvedAt && (Date.now() - track._resolvedAt) < 25 * 60 * 1000);
+
+        if (!isLocal && !hasFreshOnline) {
+          var eqEl = el('miniBufferEq');
+          var resHandle = BeatVaultLoader.acquire('audio-resolve', {
+            deferMs: 120,
+            minDwellMs: 250,
+            onShow: function () { if (eqEl) eqEl.classList.remove('hidden'); }
+          });
+          var resolvedOk = false;
+          try {
+            var streamRes = await apiPost('/api/get_online_stream_url', {
+              title: track.title || '',
+              artist: track.artist || '',
+              track_id: track.id || '',
+              url: track.source_url || track.url || ''
+            });
+            if (mySeq !== App.player.loadSeq) return;
+            if (streamRes && streamRes.success && streamRes.stream_url) {
+              track.stream_url = streamRes.stream_url;
+              track._fullStreamResolved = true;
+              track._resolvedAt = Date.now();
+              track.isPreview = false;
+              track.quality = 'Online Stream';
+              if (streamRes.duration && streamRes.duration > 0) {
+                track.duration_sec = streamRes.duration;
+                track.duration_ms = streamRes.duration * 1000;
+                track.duration = streamRes.duration_formatted || formatTime(streamRes.duration);
+                el('npDuration').textContent = track.duration;
+              }
+              resolvedOk = true;
+            }
+          } catch (_) {
+            if (mySeq !== App.player.loadSeq) return;
+          } finally {
+            if (resHandle) {
+              resHandle.finish(function () {
+                if (mySeq === App.player.loadSeq && eqEl) eqEl.classList.add('hidden');
+              });
+            }
+          }
+
+          if (mySeq !== App.player.loadSeq) return;
+
+          if (!resolvedOk) {
+            if (track.audio_preview || track.stream_url) {
+              track.stream_url = track.audio_preview || track.stream_url;
+              track.isPreview = Boolean(track.audio_preview && !track._fullStreamResolved);
+              track.quality = track.isPreview ? '30s Preview' : (track.quality || 'Online Stream');
+              showToast('Playing 30s preview (full stream unavailable)');
+            } else {
+              App.player.playing = false;
+              syncPlayerUI();
+              showToast('Online stream unavailable for this track', true);
+              return;
+            }
+          }
+        }
+
+        if (mySeq !== App.player.loadSeq || !track.stream_url) return;
+
+        initSpectrumAudioContext();
+        audioEl.src = track.stream_url;
 
         if (options.resumeTime > 0) {
           var targetSec = Number(options.resumeTime);
@@ -5845,20 +5960,25 @@
         if (options.autoplay === false) {
           audioEl.load();
           App.player.playing = false;
+          syncPlayerUI();
         } else {
           audioEl.play().then(function () {
+            if (mySeq !== App.player.loadSeq) return;
             App.player.playing = true;
             syncPlayerUI();
+            var upInfo = getUpNextInfo();
+            if (upInfo && upInfo.track && !upInfo.isLoopOne) {
+              prefetchOnlineStream(upInfo.track);
+            }
           }).catch(function () {
+            if (mySeq !== App.player.loadSeq) return;
             App.player.playing = false;
             syncPlayerUI();
           });
         }
 
         updateMediaSession(track);
-        fetchLyricsForTrack(track, false);
         syncPlayerUI();
-        renderLibrary();
       }
 
       function togglePlay() {
@@ -7340,6 +7460,19 @@
         audioEl.addEventListener('pause', function () { clearAudioBufferLoader(); App.player.playing = false; syncPlayerUI(); });
         audioEl.addEventListener('error', function () {
           clearAudioBufferLoader();
+          var curTrack = App.player.queue[App.player.index];
+          if (curTrack && !curTrack.file_path && curTrack.audio_preview && !curTrack._previewFallbackUsed && audioEl.src !== curTrack.audio_preview) {
+            curTrack._previewFallbackUsed = true;
+            curTrack.stream_url = curTrack.audio_preview;
+            curTrack._fullStreamResolved = false;
+            curTrack.isPreview = true;
+            curTrack.quality = '30s Preview';
+            audioEl.src = curTrack.audio_preview;
+            audioEl.play().catch(function () {});
+            showToast('Stream error — playing 30s preview');
+            syncPlayerUI();
+            return;
+          }
           App.player.playing = false;
           syncPlayerUI();
           showToast('Unable to play this audio stream', true);

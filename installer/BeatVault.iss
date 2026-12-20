@@ -5,7 +5,7 @@
 
 #define MyAppName "BeatVault"
 #ifndef MyAppVersion
-#define MyAppVersion "1.7.7"
+#define MyAppVersion "1.7.8"
 #endif
 #define MyAppPublisher "Aaditya Shekhar"
 #define MyAppURL "https://github.com/aadityashekhar321/BeatVault"

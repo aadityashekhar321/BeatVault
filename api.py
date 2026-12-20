@@ -15,6 +15,7 @@ from typing import Dict, Any, List, Optional
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from downloader import DownloadWorker
+from stream_resolver import OnlineStreamResolver
 from version import __version__, get_version_info
 from updater import UpdateChecker, open_release_page, download_release_asset
 
@@ -25,6 +26,7 @@ class AppAPI:
         self._window = window
         self.version = __version__
         self._platform_service = PlatformService()
+        self._stream_resolver = OnlineStreamResolver()
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
         self._tray_service = None
@@ -663,6 +665,11 @@ class AppAPI:
             except Exception as e:
                 logger.debug(f"Skipped cache path {p}: {e}")
 
+        try:
+            self._stream_resolver.clear_cache()
+        except Exception:
+            pass
+
         return {
             "success": True,
             "freed_bytes": freed_bytes,
@@ -1125,6 +1132,19 @@ class AppAPI:
     def get_downloads(self) -> Dict[str, Any]:
         """Alias returning active downloads/status."""
         return self.get_status()
+
+    def get_online_stream_url(self, title: str = "", artist: str = "", track_id: str = "", url: str = "") -> Dict[str, Any]:
+        """Resolves a direct progressive audio stream URL on demand with TTL caching and zero disk writes."""
+        try:
+            return self._stream_resolver.resolve(
+                title=title,
+                artist=artist,
+                track_id=track_id,
+                url=url,
+            )
+        except Exception as e:
+            logger.error(f"Online stream resolution error: {e}")
+            return {"success": False, "error": str(e)}
 
 
 # Module-level alias

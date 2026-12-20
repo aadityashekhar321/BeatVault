@@ -21,6 +21,7 @@ from duplicate_detector import DuplicateDetector
 from lyrics_service import LyricsService
 from downloader import DownloadWorker
 from updater import UpdateChecker
+from stream_resolver import OnlineStreamResolver
 import ffmpeg_bridge
 
 logger = logging.getLogger("android_api")
@@ -43,6 +44,7 @@ class AndroidAppAPI:
             default_music_dir or os.path.join(os.path.expanduser("~"), "Music", "BeatVault")
         )
         self._platform_service = PlatformService()
+        self._stream_resolver = OnlineStreamResolver()
         self._update_checker = UpdateChecker(current_version=__version__)
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
@@ -1249,6 +1251,10 @@ class AndroidAppAPI:
         with self._detector_cache_lock:
             self._cached_detector = None
             self._cached_saf_sig = None
+        try:
+            self._stream_resolver.clear_cache()
+        except Exception:
+            pass
         return {
             "success": True,
             "freed_bytes": freed_bytes,
@@ -1512,6 +1518,19 @@ class AndroidAppAPI:
 
     def get_version_info(self) -> Dict[str, Any]:
         return {"success": True, "info": get_version_info()}
+
+    def get_online_stream_url(self, title: str = "", artist: str = "", track_id: str = "", url: str = "") -> Dict[str, Any]:
+        """Resolves a direct progressive audio stream URL on demand with TTL caching and zero disk writes."""
+        try:
+            return self._stream_resolver.resolve(
+                title=title,
+                artist=artist,
+                track_id=track_id,
+                url=url,
+            )
+        except Exception as e:
+            logger.error(f"Online stream resolution error: {e}")
+            return {"success": False, "error": str(e)}
 
     def _purge_legacy_apk_cache(self) -> int:
         """Removes stale internal APK caches from older builds cleanly."""
