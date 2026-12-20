@@ -34,7 +34,7 @@ try:
 except Exception as e:
     logger.warning(f"Static FFmpeg path init warning: {e}")
 
-from api import AppAPI
+from api import AppAPI, stream_proxy_request
 from version import __version__, APP_NAME, APP_TITLE
 from tray_and_media_service import SystemTrayService, GlobalMediaKeyService
 
@@ -325,11 +325,11 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
-                      get_online_stream_url: async (title = '', artist = '', track_id = '', url = '') => {
+                      get_online_stream_url: async (title = '', artist = '', track_id = '', url = '', force_refresh = false) => {
                         const r = await fetch('/api/get_online_stream_url', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({title, artist, track_id, url})
+                          body: JSON.stringify({title, artist, track_id, url, force_refresh})
                         });
                         return await r.json();
                       },
@@ -511,6 +511,9 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
                 self._handle_audio_stream(raw_path)
 
+            elif parsed.path == "/api/online_stream":
+                stream_proxy_request(self, app_api, parsed.query, head_only=False)
+
             elif parsed.path == "/api/get_default_folder":
                 folder = app_api.get_default_folder()
                 self._send_json({"folder": folder})
@@ -563,6 +566,13 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             else:
                 self._send_empty(404)
 
+        def do_HEAD(self):
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/online_stream":
+                stream_proxy_request(self, app_api, parsed.query, head_only=True)
+            else:
+                self._send_empty(404)
+
         def do_POST(self):
             parsed = urlparse(self.path)
             try:
@@ -608,6 +618,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("artist", ""),
                     payload.get("track_id", ""),
                     payload.get("url", ""),
+                    bool(payload.get("force_refresh", False)),
                 )
                 self._send_json(res)
 
@@ -740,6 +751,7 @@ def run_browser_mode(port=8080):
             if worker_thread and worker_thread.is_alive():
                 worker_thread.join(timeout=2.0)
         server.server_close()
+        app_api.close_stream_proxy()
 
 def main():
     parser = argparse.ArgumentParser(description="BeatVault - Music & Lyrics Studio")

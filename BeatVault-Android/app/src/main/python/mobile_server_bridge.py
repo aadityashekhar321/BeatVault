@@ -210,6 +210,7 @@ class BeatVaultLocalRouter:
                         payload.get("artist", ""),
                         payload.get("track_id", ""),
                         payload.get("url", ""),
+                        bool(payload.get("force_refresh", False)),
                     ),
                 )
             if route == "/api/scan_duplicates":
@@ -347,3 +348,14 @@ def get_cover_payload_json(raw_path: str) -> str:
             "b64": base64.b64encode(img_bytes).decode("ascii"),
         })
     return json.dumps({"found": False})
+
+
+def get_online_stream_target_json(stream_key: str, force_refresh: bool = False) -> str:
+    router = _router_instance
+    if router is None:
+        return json.dumps({"found": False})
+    resolver = getattr(router.api, "_stream_resolver", None)
+    if resolver is None:
+        return json.dumps({"found": False})
+    target = resolver.get_stream_target(stream_key, force_refresh=bool(force_refresh))
+    return json.dumps(target)

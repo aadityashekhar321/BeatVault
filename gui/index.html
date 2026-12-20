@@ -3484,7 +3484,8 @@
           const isDup = t.is_duplicate || t.duplicate_info;
           const hasPreview = Boolean(t.preview_url || t.audio_preview);
           const canStream = Boolean(t.title || hasPreview || t.url || t.direct_source_url || t.file_path);
-          const isPlaying = Boolean(currentlyPlaying && App.player && App.player.isSameTrack && App.player.isSameTrack(currentlyPlaying, t) && App.player.isPlaying);
+          const isLoadingRow = Boolean(App.player && App.player.loadingTrack && App.player.isSameTrack && App.player.isSameTrack(App.player.loadingTrack, t));
+          const isPlaying = Boolean(!isLoadingRow && currentlyPlaying && App.player && App.player.isSameTrack && App.player.isSameTrack(currentlyPlaying, t) && App.player.isPlaying);
           const safeTitle = esc(t.title || 'Unknown Title');
           const safeArtist = esc(t.artist || 'Unknown Artist');
           const safeAlbum = esc(t.album || 'Single');
@@ -3501,8 +3502,10 @@
             : '';
 
           const previewBtn = canStream
-            ? `<button type="button" class="w-7 h-7 rounded-full ${isPlaying ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container hover:bg-surface-bright text-primary'} flex items-center justify-center transition-all shrink-0 cursor-pointer" title="${isPlaying ? 'Playing Full Track' : 'Stream Full Track'}" aria-label="Play ${safeTitle}" onclick="App.player.playTrack(${idx})">
-                 <span class="material-symbols-outlined text-[16px]">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+            ? `<button type="button" data-track-play-idx="${idx}" class="w-7 h-7 rounded-full ${isLoadingRow ? 'bg-primary/20 text-primary ring-1 ring-primary/40' : (isPlaying ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container hover:bg-surface-bright text-primary')} flex items-center justify-center transition-all shrink-0 cursor-pointer" title="${isLoadingRow ? 'Loading Full Stream...' : (isPlaying ? 'Playing Full Track' : 'Stream Full Track')}" aria-label="Play ${safeTitle}" onclick="App.player.playTrack(${idx})">
+                 ${isLoadingRow
+                   ? '<span class="bv-eq bv-eq--mini text-primary" aria-hidden="true"><span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.75s;"></span><span class="bv-eq-bar" style="--bv-delay:.14s;--bv-dur:.68s;"></span><span class="bv-eq-bar" style="--bv-delay:.26s;--bv-dur:.82s;"></span></span>'
+                   : `<span class="material-symbols-outlined text-[16px]">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>`}
                </button>`
             : `<button type="button" disabled class="w-7 h-7 rounded-full bg-surface-container/50 text-on-surface-variant/35 flex items-center justify-center opacity-50 cursor-not-allowed shrink-0" title="No playable stream info available" aria-label="No playable stream available for ${safeTitle}">
                  <span class="material-symbols-outlined text-[15px]">volume_off</span>
@@ -6000,9 +6003,36 @@
       unplayedIndices: [],
       playHistory: [],
       playbackContext: 'library', // 'library' | 'inspector' | 'completed'
+      loadingTrack: null,
       _loadSeq: 0,
+      _mediaEventsSeq: 0,
       _shuffleInitialized: false,
       _drawerLastFocus: null,
+
+      syncRowIndicators() {
+        const list = document.getElementById('inspectorTrackList');
+        if (!list) return;
+        const tracks = App.state.loadedTracks || [];
+        const currentlyPlaying = App.state.currentPlayback;
+        list.querySelectorAll('[data-track-play-idx]').forEach((btn) => {
+          const idx = Number(btn.getAttribute('data-track-play-idx'));
+          const t = tracks[idx];
+          if (!t) return;
+          const isLoadingRow = Boolean(this.loadingTrack && this.isSameTrack(this.loadingTrack, t));
+          const isPlayingRow = Boolean(!isLoadingRow && currentlyPlaying && this.isSameTrack(currentlyPlaying, t) && this.isPlaying);
+          btn.className = `w-7 h-7 rounded-full ${isLoadingRow ? 'bg-primary/20 text-primary ring-1 ring-primary/40' : (isPlayingRow ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container hover:bg-surface-bright text-primary')} flex items-center justify-center transition-all shrink-0 cursor-pointer`;
+          btn.title = isLoadingRow ? 'Loading Full Stream...' : (isPlayingRow ? 'Playing Full Track' : 'Stream Full Track');
+          if (isLoadingRow) {
+            if (window.BeatVaultLoader) {
+              btn.replaceChildren(window.BeatVaultLoader.createEq({ bars: 3, variant: 'mini' }));
+            } else {
+              btn.innerHTML = '<span class="bv-eq bv-eq--mini text-primary" aria-hidden="true"><span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.75s;"></span><span class="bv-eq-bar" style="--bv-delay:.14s;--bv-dur:.68s;"></span><span class="bv-eq-bar" style="--bv-delay:.26s;--bv-dur:.82s;"></span></span>';
+            }
+          } else {
+            btn.innerHTML = `<span class="material-symbols-outlined text-[16px]">${isPlayingRow ? 'graphic_eq' : 'play_arrow'}</span>`;
+          }
+        });
+      },
 
       syncPlaybackQueue(sourceList) {
         App.state.playbackQueue = Array.isArray(sourceList) ? [...sourceList] : [];
@@ -6070,52 +6100,75 @@
           App.lyrics.sync(cur);
         });
 
-        const setBufferingUI = (active) => {
+        const setBufferingUI = (active, badgeLabel = 'Buffering') => {
           const bufEq = document.getElementById('playerBufferEq');
           if (bufEq) bufEq.classList.toggle('hidden', !active);
           const stateBadge = document.getElementById('artworkPlaybackStateBadge');
           if (stateBadge) {
             if (active && window.BeatVaultLoader) {
               const eq = window.BeatVaultLoader.createEq({ bars: 3, variant: 'mini' });
-              stateBadge.replaceChildren(eq, document.createTextNode(' Buffering'));
-            } else {
+              stateBadge.replaceChildren(eq, document.createTextNode(' ' + badgeLabel));
+            } else if (!active) {
               this.updatePlayIcon(this.isPlaying);
             }
           }
         };
         let audioBufferHandle = null;
-        const beginBuffering = () => {
-          if (!this.audio || !this.audio.src) return;
+        const beginBuffering = (immediate = false) => {
+          if (this._mediaEventsSeq !== this._loadSeq) return;
+          if (!this.audio || (!this.audio.src && !this.loadingTrack)) return;
+          const useImmediate = Boolean(immediate || this.loadingTrack || (this.audio.src && this.audio.src.includes('/api/online_stream')));
+          if (useImmediate) {
+            setBufferingUI(true, this.loadingTrack ? 'Loading Stream' : 'Buffering');
+          }
           if (window.BeatVaultLoader) {
             audioBufferHandle = window.BeatVaultLoader.acquire('player-buffer', {
-              deferMs: 150,
-              minDwellMs: 300,
-              onShow: () => setBufferingUI(true)
+              deferMs: useImmediate ? 0 : 120,
+              minDwellMs: 280,
+              onShow: () => setBufferingUI(true, this.loadingTrack ? 'Loading Stream' : 'Buffering')
             });
           } else {
-            setBufferingUI(true);
+            setBufferingUI(true, this.loadingTrack ? 'Loading Stream' : 'Buffering');
           }
         };
-        const endBuffering = () => {
+        const endBuffering = (evName = '') => {
+          if (this._mediaEventsSeq !== this._loadSeq) return;
+          const isTerminal = evName === 'canplay' || evName === 'playing' || evName === 'ended' || evName === 'error' || evName === '';
+          if (isTerminal && this.loadingTrack) {
+            this.loadingTrack = null;
+            this.syncRowIndicators();
+          }
+          if (!isTerminal && this.loadingTrack) {
+            return;
+          }
           if (audioBufferHandle) {
             const h = audioBufferHandle;
             audioBufferHandle = null;
-            h.finish(() => setBufferingUI(false));
-          } else {
+            h.finish(() => {
+              if (!this.loadingTrack) setBufferingUI(false);
+            });
+          } else if (!this.loadingTrack) {
             setBufferingUI(false);
           }
         };
+        this._setBufferingUI = setBufferingUI;
+        this._beginBuffering = beginBuffering;
+        this._endBuffering = endBuffering;
         ['loadstart', 'waiting', 'stalled'].forEach(ev => {
-          this.audio.addEventListener(ev, beginBuffering);
+          this.audio.addEventListener(ev, () => beginBuffering(ev === 'loadstart'));
         });
         ['canplay', 'playing', 'pause', 'ended', 'error', 'emptied'].forEach(ev => {
-          this.audio.addEventListener(ev, endBuffering);
+          this.audio.addEventListener(ev, () => endBuffering(ev));
         });
 
         this.audio.addEventListener('play', () => {
-          endBuffering();
+          if (this._mediaEventsSeq !== this._loadSeq) return;
           this.isPlaying = true;
-          this.updatePlayIcon(true);
+          if (!this.loadingTrack) {
+            this.updatePlayIcon(true);
+          } else {
+            this.syncRowIndicators();
+          }
           App.visualizer.start();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
@@ -6123,8 +6176,9 @@
         });
 
         this.audio.addEventListener('pause', () => {
+          if (this._mediaEventsSeq !== this._loadSeq) return;
           this.isPlaying = false;
-          this.updatePlayIcon(false);
+          if (!this.loadingTrack) this.updatePlayIcon(false);
           App.visualizer.stop();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
@@ -6132,6 +6186,7 @@
         });
 
         this.audio.addEventListener('ended', () => {
+          if (this._mediaEventsSeq !== this._loadSeq) return;
           this.isPlaying = false;
           this.updatePlayIcon(false);
           App.visualizer.stop();
@@ -6152,20 +6207,63 @@
           this.playNext();
         });
 
-        this.audio.addEventListener('error', () => {
+        this.audio.addEventListener('error', async () => {
+          if (this._mediaEventsSeq !== this._loadSeq || !this.audio.getAttribute('src')) return;
           const cur = App.state.currentPlayback;
+          const seqAtError = this._loadSeq;
+          if (
+            cur &&
+            !cur.file_path &&
+            !cur.filePath &&
+            cur._resolvedStreamUrl &&
+            !cur._streamRetryAttempted &&
+            window.pywebview &&
+            window.pywebview.api &&
+            typeof window.pywebview.api.get_online_stream_url === 'function'
+          ) {
+            cur._streamRetryAttempted = true;
+            cur._resolvedStreamUrl = null;
+            cur._resolvedAt = 0;
+            this.loadingTrack = cur;
+            this.syncRowIndicators();
+            if (typeof this._setBufferingUI === 'function') this._setBufferingUI(true, 'Refreshing Stream');
+            try {
+              const retryRes = await window.pywebview.api.get_online_stream_url(
+                cur.title || '',
+                cur.artist || '',
+                cur.id || '',
+                cur.url || cur.direct_source_url || '',
+                true
+              );
+              if (seqAtError !== this._loadSeq || App.state.currentPlayback !== cur) return;
+              if (retryRes && retryRes.success && retryRes.stream_url) {
+                cur._resolvedStreamUrl = retryRes.stream_url;
+                cur._resolvedAt = Date.now();
+                this._mediaEventsSeq = seqAtError;
+                this.audio.src = retryRes.stream_url;
+                this.audio.play().catch(() => {});
+                return;
+              }
+            } catch (_) {
+              if (seqAtError !== this._loadSeq) return;
+            }
+          }
           const fallbackPreview = cur && (cur.preview_url || cur.audio_preview);
-          if (cur && cur._resolvedStreamUrl && fallbackPreview && !cur._previewFallbackUsed && this.audio.src !== fallbackPreview) {
+          if (cur && !cur.file_path && !cur.filePath && fallbackPreview && !cur._previewFallbackUsed && this.audio.src !== fallbackPreview) {
             cur._previewFallbackUsed = true;
             cur._resolvedStreamUrl = null;
+            this._mediaEventsSeq = seqAtError;
             this.audio.src = fallbackPreview;
             this.audio.play().catch(() => {});
             App.ui.showToast('Stream error — fell back to 30s preview', 'info');
             return;
           }
+          this.loadingTrack = null;
           this.isPlaying = false;
+          if (typeof this._setBufferingUI === 'function') this._setBufferingUI(false);
           this.updatePlayIcon(false);
           App.visualizer.stop();
+          App.ui.showToast('Unable to play audio stream for this track', 'error');
         });
 
         // Controls
@@ -6725,6 +6823,8 @@
       async loadAndPlay(track) {
         if (!track) return;
         const loadToken = ++this._loadSeq;
+        track._streamRetryAttempted = false;
+        track._previewFallbackUsed = false;
         const context = arguments.length > 1 ? arguments[1] : null;
         const options = arguments.length > 2 ? (arguments[2] || {}) : {};
         if (context) this.playbackContext = context;
@@ -6740,8 +6840,12 @@
 
         if (this.audio) {
           this.audio.pause();
-          this.audio.currentTime = 0;
+          this.audio.removeAttribute('src');
+          this.audio.load();
         }
+        this.isPlaying = false;
+        this.loadingTrack = track;
+        this.syncRowIndicators();
         this.resetScrubberUI(track);
 
         // Update player bar elements
@@ -6776,6 +6880,7 @@
             const res = await window.pywebview.api.get_audio_data(filePath);
             if (loadToken !== this._loadSeq) return;
             if (res && res.success && res.data_url) {
+              this._mediaEventsSeq = loadToken;
               this.audio.src = res.data_url;
               audioSrcSet = true;
               if (res.cover_data_url) {
@@ -6802,6 +6907,10 @@
           (Date.now() - track._resolvedAt) < 25 * 60 * 1000
         );
         if (cachedFresh) {
+          this._mediaEventsSeq = loadToken;
+          if (typeof this._beginBuffering === 'function') {
+            this._beginBuffering(true);
+          }
           this.audio.src = track._resolvedStreamUrl;
           audioSrcSet = true;
           usedOnlineFullStream = true;
@@ -6813,22 +6922,18 @@
           typeof window.pywebview.api.get_online_stream_url === 'function'
         ) {
           const setResolveIndicator = (active) => {
+            if (typeof this._setBufferingUI === 'function') {
+              this._setBufferingUI(active, 'Resolving Stream');
+              return;
+            }
             const bufEq = document.getElementById('playerBufferEq');
             if (bufEq) bufEq.classList.toggle('hidden', !active);
-            const stateBadge = document.getElementById('artworkPlaybackStateBadge');
-            if (stateBadge) {
-              if (active && window.BeatVaultLoader) {
-                const eq = window.BeatVaultLoader.createEq({ bars: 3, variant: 'mini' });
-                stateBadge.replaceChildren(eq, document.createTextNode(' Resolving Stream'));
-              } else {
-                this.updatePlayIcon(this.isPlaying);
-              }
-            }
           };
+          setResolveIndicator(true);
           const resolveHandle = window.BeatVaultLoader
             ? window.BeatVaultLoader.acquire('player-resolve', {
-                deferMs: 120,
-                minDwellMs: 250,
+                deferMs: 0,
+                minDwellMs: 280,
                 onShow: () => setResolveIndicator(true)
               })
             : null;
@@ -6851,6 +6956,10 @@
                 track.duration_formatted = fmtDur;
                 this.resetScrubberUI(track);
               }
+              this._mediaEventsSeq = loadToken;
+              if (typeof this._beginBuffering === 'function') {
+                this._beginBuffering(true);
+              }
               this.audio.src = streamRes.stream_url;
               audioSrcSet = true;
               usedOnlineFullStream = true;
@@ -6860,8 +6969,12 @@
             console.warn('get_online_stream_url warning:', e);
           } finally {
             if (resolveHandle) {
-              resolveHandle.finish(() => setResolveIndicator(false));
-            } else {
+              resolveHandle.finish(() => {
+                if (loadToken === this._loadSeq && !audioSrcSet) {
+                  setResolveIndicator(false);
+                }
+              });
+            } else if (!audioSrcSet) {
               setResolveIndicator(false);
             }
           }
@@ -6871,12 +6984,19 @@
 
         if (!audioSrcSet) {
           if (track.preview_url || track.audio_preview) {
+            this._mediaEventsSeq = loadToken;
+            if (typeof this._beginBuffering === 'function') {
+              this._beginBuffering(true);
+            }
             this.audio.src = track.preview_url || track.audio_preview;
             audioSrcSet = true;
             if (!filePath && window.pywebview && !window.__beatvaultMockPywebview) {
               App.ui.showToast('Playing 30s preview (full stream unavailable)', 'info');
             }
           } else {
+            this.loadingTrack = null;
+            this.syncRowIndicators();
+            if (typeof this._setBufferingUI === 'function') this._setBufferingUI(false);
             this.audio.pause();
             this.audio.removeAttribute('src');
             this.audio.load();
@@ -6898,33 +7018,35 @@
           if (usedOnlineFullStream && format) {
             format.textContent = 'ONLINE HQ';
           }
-          this.audio.play().catch(() => {});
+          const triggerUpcomingPrefetch = () => {
+            if (loadToken !== this._loadSeq) return;
+            if (
+              !filePath &&
+              window.pywebview &&
+              window.pywebview.api &&
+              typeof window.pywebview.api.get_online_stream_url === 'function'
+            ) {
+              const upEntries = this.getUpcomingQueueEntries();
+              const upNext = upEntries && upEntries[0] && upEntries[0].track;
+              const upHasFresh = upNext && upNext._resolvedStreamUrl && upNext._resolvedAt && (Date.now() - upNext._resolvedAt) < 25 * 60 * 1000;
+              if (upNext && !upNext.file_path && !upNext.filePath && !upHasFresh) {
+                window.pywebview.api.get_online_stream_url(
+                  upNext.title || '',
+                  upNext.artist || '',
+                  upNext.id || '',
+                  upNext.url || upNext.direct_source_url || ''
+                ).then((preRes) => {
+                  if (preRes && preRes.success && preRes.stream_url) {
+                    upNext._resolvedStreamUrl = preRes.stream_url;
+                    upNext._resolvedAt = Date.now();
+                  }
+                }).catch(() => {});
+              }
+            }
+          };
+          this.audio.play().then(triggerUpcomingPrefetch).catch(() => {});
           if (App.visualizer && typeof App.visualizer.analyzeAudioSource === 'function') {
             App.visualizer.analyzeAudioSource(this.audio.src);
-          }
-          // Silently prefetch next upcoming online track so Next transitions instantaneously
-          if (
-            !filePath &&
-            window.pywebview &&
-            window.pywebview.api &&
-            typeof window.pywebview.api.get_online_stream_url === 'function'
-          ) {
-            const upEntries = this.getUpcomingQueueEntries();
-            const upNext = upEntries && upEntries[0] && upEntries[0].track;
-            const upHasFresh = upNext && upNext._resolvedStreamUrl && upNext._resolvedAt && (Date.now() - upNext._resolvedAt) < 25 * 60 * 1000;
-            if (upNext && !upNext.file_path && !upNext.filePath && !upHasFresh) {
-              window.pywebview.api.get_online_stream_url(
-                upNext.title || '',
-                upNext.artist || '',
-                upNext.id || '',
-                upNext.url || upNext.direct_source_url || ''
-              ).then((preRes) => {
-                if (preRes && preRes.success && preRes.stream_url) {
-                  upNext._resolvedStreamUrl = preRes.stream_url;
-                  upNext._resolvedAt = Date.now();
-                }
-              }).catch(() => {});
-            }
           }
         }
         App.lyrics.loadForTrack(track);
@@ -7221,6 +7343,7 @@
             stateBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary"></span><span>Standby</span>';
           }
         }
+        this.syncRowIndicators();
       },
 
       toggleMute() {
@@ -7925,6 +8048,7 @@
 
       isDecodableSource(src) {
         if (!src || typeof src !== 'string') return false;
+        if (src.includes('/api/online_stream')) return false;
         if (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) return true;
         try {
           const parsed = new URL(src, window.location.href);

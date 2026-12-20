@@ -1519,15 +1519,30 @@ class AndroidAppAPI:
     def get_version_info(self) -> Dict[str, Any]:
         return {"success": True, "info": get_version_info()}
 
-    def get_online_stream_url(self, title: str = "", artist: str = "", track_id: str = "", url: str = "") -> Dict[str, Any]:
-        """Resolves a direct progressive audio stream URL on demand with TTL caching and zero disk writes."""
+    def get_online_stream_url(
+        self,
+        title: str = "",
+        artist: str = "",
+        track_id: str = "",
+        url: str = "",
+        force_refresh: bool = False,
+    ) -> Dict[str, Any]:
+        """Resolves a direct progressive audio stream URL on demand and exposes an in-process proxy path."""
         try:
-            return self._stream_resolver.resolve(
+            res = self._stream_resolver.resolve(
                 title=title,
                 artist=artist,
                 track_id=track_id,
                 url=url,
+                force_refresh=bool(force_refresh),
             )
+            if res.get("success") and res.get("stream_key"):
+                cdn_url = str(res.get("stream_url") or "")
+                res = dict(res)
+                if cdn_url.startswith(("http://", "https://")):
+                    res["cdn_url"] = cdn_url
+                res["stream_url"] = f"/api/online_stream?key={res['stream_key']}"
+            return res
         except Exception as e:
             logger.error(f"Online stream resolution error: {e}")
             return {"success": False, "error": str(e)}

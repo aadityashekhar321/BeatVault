@@ -88,7 +88,7 @@ class TestOnlineStreamResolver(unittest.TestCase):
 
         resolver = OnlineStreamResolver(verify_range=True)
         with patch.object(resolver, "_quick_youtube_video_url", return_value=None), \
-             patch.object(resolver, "_probe_stream_url", side_effect=lambda u: "good206" in u):
+             patch.object(resolver, "_probe_stream_url", side_effect=lambda u, *_: "good206" in u):
             res = resolver.resolve("Runaway", "AURORA", ydl_factory=lambda o: FakeYDL(o, handler))
 
         self.assertTrue(res["success"])
@@ -121,44 +121,50 @@ class TestOnlineStreamResolver(unittest.TestCase):
 
     def test_api_browser_route_and_desktop_gui_integration(self):
         api = AppAPI()
-        with patch.object(
-            api._stream_resolver,
-            "resolve",
-            return_value={
-                "success": True,
-                "stream_url": "https://cdn.example.com/full.m4a",
-                "ext": "m4a",
-                "duration": 240,
-                "duration_formatted": "4:00",
-                "cached": False,
-            },
-        ) as mocked_resolve:
-            direct = api.get_online_stream_url("Runaway", "AURORA", "tr1", "https://youtube.com/watch?v=d_HlPboLRL8")
-            self.assertTrue(direct["success"])
-            self.assertEqual(direct["stream_url"], "https://cdn.example.com/full.m4a")
-            mocked_resolve.assert_called_once()
+        try:
+            with patch.object(
+                api._stream_resolver,
+                "resolve",
+                return_value={
+                    "success": True,
+                    "stream_url": "https://cdn.example.com/full.m4a",
+                    "stream_key": "k_desktop_1",
+                    "ext": "m4a",
+                    "duration": 240,
+                    "duration_formatted": "4:00",
+                    "cached": False,
+                },
+            ) as mocked_resolve:
+                direct = api.get_online_stream_url("Runaway", "AURORA", "tr1", "https://youtube.com/watch?v=d_HlPboLRL8")
+                self.assertTrue(direct["success"])
+                self.assertIn("/api/online_stream?key=k_desktop_1", direct["stream_url"])
+                self.assertEqual(direct["cdn_url"], "https://cdn.example.com/full.m4a")
+                mocked_resolve.assert_called_once()
 
-            import queue
-            handler_cls = beatvault_main._create_browser_request_handler(api, queue.Queue())
-            server = beatvault_main._ReuseThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
-            port = server.server_address[1]
-            srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
-            srv_thread.start()
-            try:
-                req = urllib.request.Request(
-                    f"http://127.0.0.1:{port}/api/get_online_stream_url",
-                    data=json.dumps({"title": "Runaway", "artist": "AURORA", "track_id": "tr1"}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual(resp.status, 200)
-                self.assertTrue(body["success"])
-                self.assertEqual(body["stream_url"], "https://cdn.example.com/full.m4a")
-            finally:
-                server.shutdown()
-                server.server_close()
+                import queue
+                handler_cls = beatvault_main._create_browser_request_handler(api, queue.Queue())
+                server = beatvault_main._ReuseThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                port = server.server_address[1]
+                srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+                srv_thread.start()
+                try:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/get_online_stream_url",
+                        data=json.dumps({"title": "Runaway", "artist": "AURORA", "track_id": "tr1", "force_refresh": True}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        body = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(body["success"])
+                    self.assertIn("/api/online_stream?key=k_desktop_1", body["stream_url"])
+                    self.assertTrue(mocked_resolve.call_args.kwargs.get("force_refresh"))
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        finally:
+            api.close_stream_proxy()
 
         gui_path = os.path.join(PROJECT_ROOT, "gui", "index.html")
         with open(gui_path, "r", encoding="utf-8") as gf:
@@ -170,10 +176,108 @@ class TestOnlineStreamResolver(unittest.TestCase):
             "Playing 30s preview (full stream unavailable)",
             "getUpcomingQueueEntries",
             "ONLINE HQ",
+            "/api/online_stream",
+            "_streamRetryAttempted",
+            "syncRowIndicators",
+            "data-track-play-idx",
         ):
             self.assertIn(token, gui_html, f"Expected Desktop streaming token missing: {token}")
         self.assertIn("_loadSeq", gui_html)
         self.assertIn("Stream Full Track", gui_html)
+
+    def test_loopback_proxy_range_headers_and_403_auto_refresh(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        audio_blob = b"ID3-BEATVAULT-TEST-AUDIO-" * 128
+        state = {"generation": 1}
+
+        class FakeUpstreamHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                ua = self.headers.get("User-Agent", "")
+                if ua != "CustomYtDlpAgent/1.0":
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                if f"gen={state['generation']}" not in self.path:
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                rng = self.headers.get("Range", "")
+                if rng.startswith("bytes="):
+                    part = rng[6:].split("-", 1)
+                    start = int(part[0] or 0)
+                    end = int(part[1]) if part[1] else len(audio_blob) - 1
+                    end = min(end, len(audio_blob) - 1)
+                    chunk = audio_blob[start:end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Type", "audio/mp4")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(audio_blob)}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mp4")
+                self.send_header("Content-Length", str(len(audio_blob)))
+                self.send_header("Accept-Ranges", "bytes")
+                self.end_headers()
+                self.wfile.write(audio_blob)
+
+        cdn = ThreadingHTTPServer(("127.0.0.1", 0), FakeUpstreamHandler)
+        cdn_port = cdn.server_address[1]
+        threading.Thread(target=cdn.serve_forever, daemon=True).start()
+
+        api = AppAPI()
+        api._stream_resolver = OnlineStreamResolver(verify_range=True)
+        calls = {"n": 0}
+
+        def fake_ydl_handler(target, opts, download):
+            calls["n"] += 1
+            return {
+                "duration": 245,
+                "http_headers": {"User-Agent": "CustomYtDlpAgent/1.0"},
+                "formats": [
+                    {
+                        "url": f"http://127.0.0.1:{cdn_port}/audio.m4a?gen={state['generation']}",
+                        "protocol": "https",
+                        "acodec": "mp4a.40.2",
+                        "vcodec": "none",
+                        "ext": "m4a",
+                        "abr": 192,
+                    }
+                ],
+            }
+
+        try:
+            with patch.object(api._stream_resolver, "_quick_youtube_video_url", return_value="https://www.youtube.com/watch?v=test1234567"), \
+                 patch("stream_resolver.yt_dlp.YoutubeDL", side_effect=lambda o: FakeYDL(o, fake_ydl_handler)):
+                res = api.get_online_stream_url("Feel Tunes", "Bhojpuri", "trk6")
+                self.assertTrue(res["success"])
+                proxy_url = res["stream_url"]
+                self.assertIn("http://127.0.0.1:", proxy_url)
+                self.assertIn("/api/online_stream?key=", proxy_url)
+
+                # Initial 206 Range request with matched headers forwarded through proxy
+                r1 = urllib.request.Request(proxy_url, headers={"Range": "bytes=0-31", "User-Agent": "WrongBrowserUA"})
+                with urllib.request.urlopen(r1, timeout=5) as resp1:
+                    self.assertEqual(resp1.status, 206)
+                    self.assertEqual(resp1.read(), audio_blob[:32])
+
+                # Simulate upstream CDN token expiry (403 on gen=1), proxy auto-refreshes to gen=2 seamlessly
+                state["generation"] = 2
+                r2 = urllib.request.Request(proxy_url, headers={"Range": "bytes=32-63"})
+                with urllib.request.urlopen(r2, timeout=5) as resp2:
+                    self.assertEqual(resp2.status, 206)
+                    self.assertEqual(resp2.read(), audio_blob[32:64])
+                self.assertGreaterEqual(calls["n"], 2)
+        finally:
+            api.close_stream_proxy()
+            cdn.shutdown()
+            cdn.server_close()
 
 
 if __name__ == "__main__":

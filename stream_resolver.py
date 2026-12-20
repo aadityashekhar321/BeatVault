@@ -1,5 +1,6 @@
 """Fast zero-download progressive audio stream resolver for BeatVault."""
 
+import hashlib
 import logging
 import re
 import threading
@@ -49,6 +50,7 @@ class OnlineStreamResolver:
         self.max_cache_entries = max(16, int(max_cache_entries))
         self.verify_range = bool(verify_range)
         self._cache: Dict[str, Dict[str, Any]] = {}
+        self._targets: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._inflight: Dict[str, threading.Event] = {}
         self._session = requests.Session()
@@ -95,17 +97,39 @@ class OnlineStreamResolver:
         return "m3u8" in proto or ".m3u8" in low_url
 
     @classmethod
-    def pick_progressive_audio(cls, info: Dict[str, Any]) -> Tuple[Optional[str], str, int]:
-        """Selects the best non-HLS progressive HTTPS audio URL from extracted yt-dlp info."""
+    def make_stream_key(cls, cache_key: str) -> str:
+        return hashlib.sha1(str(cache_key or "").encode("utf-8")).hexdigest()[:16]
+
+    @staticmethod
+    def mime_for_ext(ext: str) -> str:
+        low = str(ext or "").lower().lstrip(".")
+        if low in ("m4a", "mp4", "aac"):
+            return "audio/mp4"
+        if low in ("webm", "opus"):
+            return "audio/webm"
+        if low == "ogg":
+            return "audio/ogg"
+        if low == "flac":
+            return "audio/flac"
+        return "audio/mpeg"
+
+    @classmethod
+    def pick_progressive_audio_details(cls, info: Dict[str, Any]) -> Tuple[Optional[str], str, int, Dict[str, str]]:
+        """Selects the best non-HLS progressive HTTPS audio URL, extension, duration, and matched headers."""
         if not isinstance(info, dict):
-            return (None, "", 0)
+            return (None, "", 0, {})
 
         entry = info["entries"][0] if info.get("entries") else info
         if not isinstance(entry, dict):
-            return (None, "", 0)
+            return (None, "", 0, {})
 
         duration = int(entry.get("duration") or 0)
-        candidates: List[Tuple[Tuple[int, int, int, float], str, str]] = []
+        entry_headers = {
+            str(k): str(v)
+            for k, v in (entry.get("http_headers") or {}).items()
+            if k and v is not None
+        }
+        candidates: List[Tuple[Tuple[int, int, int, float], str, str, Dict[str, str]]] = []
 
         for fmt in entry.get("formats") or []:
             if not isinstance(fmt, dict):
@@ -123,20 +147,30 @@ class OnlineStreamResolver:
             ext_rank = 2 if ext == "m4a" else (1 if ext == "webm" else 0)
             is_https = 1 if str(f_url).lower().startswith("http") else 0
             bitrate = float(fmt.get("abr") or fmt.get("tbr") or 0.0)
-            candidates.append(((is_https, is_audio_only, ext_rank, bitrate), f_url, ext))
+            fmt_headers = {
+                **entry_headers,
+                **{str(k): str(v) for k, v in (fmt.get("http_headers") or {}).items() if k and v is not None},
+            }
+            candidates.append(((is_https, is_audio_only, ext_rank, bitrate), f_url, ext, fmt_headers))
 
         if candidates:
             candidates.sort(key=lambda item: item[0], reverse=True)
-            _, best_url, best_ext = candidates[0]
-            return (best_url, best_ext, duration)
+            _, best_url, best_ext, best_headers = candidates[0]
+            return (best_url, best_ext, duration, best_headers)
 
         top_url = entry.get("url")
         top_proto = str(entry.get("protocol") or "")
         top_ext = str(entry.get("ext") or "m4a").lower()
         if top_url and not cls.is_hls_stream(top_url, top_proto):
-            return (top_url, top_ext, duration)
+            return (top_url, top_ext, duration, entry_headers)
 
-        return (None, "", duration)
+        return (None, "", duration, {})
+
+    @classmethod
+    def pick_progressive_audio(cls, info: Dict[str, Any]) -> Tuple[Optional[str], str, int]:
+        """Selects the best non-HLS progressive HTTPS audio URL from extracted yt-dlp info."""
+        best_url, best_ext, duration, _ = cls.pick_progressive_audio_details(info)
+        return (best_url, best_ext, duration)
 
     def _quick_youtube_video_url(self, search_query: str) -> Optional[str]:
         try:
@@ -154,15 +188,16 @@ class OnlineStreamResolver:
             pass
         return None
 
-    def _probe_stream_url(self, url: str) -> bool:
+    def _probe_stream_url(self, url: str, headers: Optional[Dict[str, str]] = None) -> bool:
         if not self.verify_range:
             return True
         if not str(url).startswith(("http://", "https://")):
             return True
         try:
+            req_headers = {**(headers or {}), "Range": "bytes=0-0"}
             resp = self._session.get(
                 url,
-                headers={"Range": "bytes=0-0"},
+                headers=req_headers,
                 timeout=3.5,
                 stream=True,
             )
@@ -187,18 +222,62 @@ class OnlineStreamResolver:
                 self._cache.pop(cache_key, None)
         return None
 
-    def _write_cache(self, cache_key: str, payload: Dict[str, Any]) -> None:
+    def _write_cache(self, cache_key: str, stream_key: str, target_meta: Dict[str, Any], payload: Dict[str, Any]) -> None:
         with self._lock:
+            now = time.time()
             if len(self._cache) >= self.max_cache_entries:
                 oldest_key = min(self._cache, key=lambda k: self._cache[k]["ts"])
                 self._cache.pop(oldest_key, None)
-            self._cache[cache_key] = {"ts": time.time(), "payload": dict(payload)}
+            if len(self._targets) >= self.max_cache_entries:
+                oldest_tgt = min(self._targets, key=lambda k: self._targets[k]["ts"])
+                self._targets.pop(oldest_tgt, None)
+            self._cache[cache_key] = {"ts": now, "payload": dict(payload)}
+            self._targets[stream_key] = {**target_meta, "ts": now}
 
     def clear_cache(self) -> int:
         with self._lock:
             count = len(self._cache)
             self._cache.clear()
+            self._targets.clear()
             return count
+
+    def get_stream_target(self, stream_key: str, force_refresh: bool = False) -> Dict[str, Any]:
+        clean_key = str(stream_key or "").strip()
+        if not clean_key:
+            return {"found": False}
+        with self._lock:
+            entry = dict(self._targets.get(clean_key) or {})
+        if not entry:
+            return {"found": False}
+
+        expired = (time.time() - float(entry.get("ts") or 0.0)) >= self.cache_ttl_sec
+        if not force_refresh and not expired and entry.get("url"):
+            return {
+                "found": True,
+                "url": entry["url"],
+                "headers": dict(entry.get("headers") or {}),
+                "mime": entry.get("mime") or "audio/mp4",
+            }
+
+        res = self.resolve(
+            title=entry.get("title", ""),
+            artist=entry.get("artist", ""),
+            track_id=entry.get("track_id", ""),
+            url=entry.get("direct_url", ""),
+            force_refresh=True,
+        )
+        if not res.get("success"):
+            return {"found": False}
+        with self._lock:
+            refreshed = dict(self._targets.get(clean_key) or {})
+        if not refreshed.get("url"):
+            return {"found": False}
+        return {
+            "found": True,
+            "url": refreshed["url"],
+            "headers": dict(refreshed.get("headers") or {}),
+            "mime": refreshed.get("mime") or "audio/mp4",
+        }
 
     def resolve(
         self,
@@ -207,6 +286,7 @@ class OnlineStreamResolver:
         track_id: str = "",
         url: str = "",
         ydl_factory: Optional[Callable[[Dict[str, Any]], Any]] = None,
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         direct_url = url.strip() if self.is_direct_media_url(url) else ""
         clean_title = self.clean_text(title)
@@ -216,16 +296,22 @@ class OnlineStreamResolver:
             return {"success": False, "error": "Missing track title or media URL"}
 
         cache_key = self.build_cache_key(clean_title, clean_artist, track_id, direct_url)
-        hit = self._read_cache(cache_key)
-        if hit:
-            return {**hit, "cached": True}
+        stream_key = self.make_stream_key(cache_key)
+        if force_refresh:
+            with self._lock:
+                self._cache.pop(cache_key, None)
+        else:
+            hit = self._read_cache(cache_key)
+            if hit:
+                return {**hit, "cached": True}
 
         wait_event: Optional[threading.Event] = None
         own_event: Optional[threading.Event] = None
         with self._lock:
-            cached_again = self._cache.get(cache_key)
-            if cached_again and (time.time() - cached_again["ts"]) < self.cache_ttl_sec:
-                return {**cached_again["payload"], "cached": True}
+            if not force_refresh:
+                cached_again = self._cache.get(cache_key)
+                if cached_again and (time.time() - cached_again["ts"]) < self.cache_ttl_sec:
+                    return {**cached_again["payload"], "cached": True}
             if cache_key in self._inflight:
                 wait_event = self._inflight[cache_key]
             else:
@@ -239,14 +325,17 @@ class OnlineStreamResolver:
                 return {**after_wait, "cached": True}
 
         try:
-            payload = self._resolve_uncached(
+            payload, target_meta = self._resolve_uncached(
                 clean_title=clean_title,
                 clean_artist=clean_artist,
+                track_id=track_id,
                 direct_url=direct_url,
+                cache_key=cache_key,
+                stream_key=stream_key,
                 ydl_factory=ydl_factory or yt_dlp.YoutubeDL,
             )
             if payload.get("success"):
-                self._write_cache(cache_key, payload)
+                self._write_cache(cache_key, stream_key, target_meta, payload)
                 return {**payload, "cached": False}
             return payload
         finally:
@@ -281,9 +370,12 @@ class OnlineStreamResolver:
         self,
         clean_title: str,
         clean_artist: str,
+        track_id: str,
         direct_url: str,
+        cache_key: str,
+        stream_key: str,
         ydl_factory: Callable[[Dict[str, Any]], Any],
-    ) -> Dict[str, Any]:
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         last_error = "Could not extract a playable progressive audio stream"
         attempts = self._build_attempts(clean_title, clean_artist, direct_url)
         base_opts: Dict[str, Any] = {
@@ -293,9 +385,9 @@ class OnlineStreamResolver:
             "skip_download": True,
             "noplaylist": True,
             "extract_flat": False,
-            "retries": 1,
-            "extractor_retries": 1,
-            "socket_timeout": 6,
+            "retries": 0,
+            "extractor_retries": 0,
+            "socket_timeout": 5,
             "cachedir": False,
         }
 
@@ -304,22 +396,36 @@ class OnlineStreamResolver:
             try:
                 with ydl_factory(opts) as ydl:
                     info = ydl.extract_info(target, download=False)
-                stream_url, ext, duration = self.pick_progressive_audio(info)
+                stream_url, ext, duration, http_headers = self.pick_progressive_audio_details(info)
                 if not stream_url:
                     continue
-                if not self._probe_stream_url(stream_url):
+                if not self._probe_stream_url(stream_url, http_headers):
                     last_error = "Resolved stream returned HTTP 403/410; fallback exhausted"
                     continue
                 dur_fmt = f"{duration // 60}:{duration % 60:02d}" if duration > 0 else ""
-                return {
+                mime = self.mime_for_ext(ext or "m4a")
+                payload = {
                     "success": True,
                     "stream_url": stream_url,
+                    "stream_key": stream_key,
+                    "mime": mime,
                     "ext": ext or "m4a",
                     "duration": duration,
                     "duration_formatted": dur_fmt,
                 }
+                target_meta = {
+                    "url": stream_url,
+                    "headers": http_headers,
+                    "mime": mime,
+                    "title": clean_title,
+                    "artist": clean_artist,
+                    "track_id": track_id,
+                    "direct_url": direct_url,
+                    "cache_key": cache_key,
+                }
+                return (payload, target_meta)
             except Exception as exc:
                 last_error = str(exc)
                 logger.debug(f"Stream attempt failed ({target[:40]}): {exc}")
 
-        return {"success": False, "error": last_error}
+        return ({"success": False, "error": last_error}, {})

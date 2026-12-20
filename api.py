@@ -11,6 +11,8 @@ import logging
 import tempfile
 import threading
 import requests
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
 from typing import Dict, Any, List, Optional
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
@@ -34,6 +36,10 @@ class AppAPI:
         self._last_update_check_mono = 0.0
         self._download_lock = threading.Lock()
         self._settings_lock = threading.RLock()
+        self._stream_proxy_lock = threading.Lock()
+        self._stream_proxy_server = None
+        self._stream_proxy_thread: Optional[threading.Thread] = None
+        self._stream_proxy_base_url = ""
 
     def set_window(self, window):
         self._window = window
@@ -1133,18 +1139,206 @@ class AppAPI:
         """Alias returning active downloads/status."""
         return self.get_status()
 
-    def get_online_stream_url(self, title: str = "", artist: str = "", track_id: str = "", url: str = "") -> Dict[str, Any]:
-        """Resolves a direct progressive audio stream URL on demand with TTL caching and zero disk writes."""
+    def _get_stream_proxy_base_url(self) -> str:
+        """Lazy-starts a local loopback HTTP Range proxy for PyWebView and browser playback."""
+        with self._stream_proxy_lock:
+            if self._stream_proxy_base_url and self._stream_proxy_server is not None:
+                return self._stream_proxy_base_url
+            parent_api = self
+
+            class _StreamProxyServer(ThreadingHTTPServer):
+                allow_reuse_address = True
+                daemon_threads = True
+
+            class _StreamProxyHandler(BaseHTTPRequestHandler):
+                protocol_version = "HTTP/1.1"
+
+                def log_message(self, format, *args):
+                    return
+
+                def do_OPTIONS(self):
+                    self.send_response(204)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                def do_HEAD(self):
+                    parsed = urlparse(self.path)
+                    if parsed.path == "/api/online_stream":
+                        stream_proxy_request(self, parent_api, parsed.query, head_only=True)
+                    else:
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+
+                def do_GET(self):
+                    parsed = urlparse(self.path)
+                    if parsed.path == "/api/online_stream":
+                        stream_proxy_request(self, parent_api, parsed.query, head_only=False)
+                    else:
+                        self.send_response(404)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+
+            server = _StreamProxyServer(("127.0.0.1", 0), _StreamProxyHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, name="BeatVaultStreamProxy", daemon=True)
+            thread.start()
+            self._stream_proxy_server = server
+            self._stream_proxy_thread = thread
+            self._stream_proxy_base_url = f"http://127.0.0.1:{port}"
+            return self._stream_proxy_base_url
+
+    def close_stream_proxy(self) -> None:
+        """Shuts down the loopback online stream proxy server cleanly if running."""
+        with self._stream_proxy_lock:
+            server = self._stream_proxy_server
+            self._stream_proxy_server = None
+            self._stream_proxy_base_url = ""
+        if server is not None:
+            try:
+                server.shutdown()
+                server.server_close()
+            except Exception:
+                pass
+
+    def get_online_stream_url(
+        self,
+        title: str = "",
+        artist: str = "",
+        track_id: str = "",
+        url: str = "",
+        force_refresh: bool = False,
+    ) -> Dict[str, Any]:
+        """Resolves a direct progressive audio stream URL on demand and exposes it via local Range proxy."""
         try:
-            return self._stream_resolver.resolve(
+            res = self._stream_resolver.resolve(
                 title=title,
                 artist=artist,
                 track_id=track_id,
                 url=url,
+                force_refresh=bool(force_refresh),
             )
+            if res.get("success") and res.get("stream_key"):
+                cdn_url = str(res.get("stream_url") or "")
+                res = dict(res)
+                if cdn_url.startswith(("http://", "https://")):
+                    res["cdn_url"] = cdn_url
+                try:
+                    proxy_base = self._get_stream_proxy_base_url()
+                    if proxy_base:
+                        res["stream_url"] = f"{proxy_base}/api/online_stream?key={res['stream_key']}"
+                except Exception as proxy_exc:
+                    logger.debug(f"Loopback proxy unavailable, using direct URL: {proxy_exc}")
+            return res
         except Exception as e:
             logger.error(f"Online stream resolution error: {e}")
             return {"success": False, "error": str(e)}
+
+
+def _build_upstream_stream_headers(target_headers: Dict[str, Any], range_header: str = "") -> Dict[str, str]:
+    """Filters hop-by-hop headers from yt-dlp metadata and preserves client Range requests."""
+    cleaned: Dict[str, str] = {}
+    skip_lower = {"range", "host", "connection", "accept-encoding", "content-length"}
+    for key, val in (target_headers or {}).items():
+        if not key or val is None:
+            continue
+        if str(key).strip().lower() in skip_lower:
+            continue
+        cleaned[str(key)] = str(val)
+    cleaned["Accept-Encoding"] = "identity"
+    if range_header:
+        cleaned["Range"] = range_header
+    return cleaned
+
+
+def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query_string: str, head_only: bool = False) -> None:
+    """Streams resolved upstream audio through localhost HTTP with Range (206) support and auto-refresh on 403."""
+    def send_error_status(code: int, content_range: str = "") -> None:
+        try:
+            handler.send_response(code)
+            handler.send_header("Accept-Ranges", "bytes")
+            if content_range:
+                handler.send_header("Content-Range", content_range)
+            handler.send_header("Access-Control-Allow-Origin", "*")
+            handler.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+            handler.send_header("Connection", "close")
+            handler.send_header("Content-Length", "0")
+            handler.end_headers()
+        except OSError:
+            pass
+
+    qs = parse_qs(query_string or "")
+    stream_key = (qs.get("key") or [""])[0].strip()
+    if not stream_key:
+        send_error_status(400)
+        return
+
+    target = app_api._stream_resolver.get_stream_target(stream_key, force_refresh=False)
+    if not target.get("found") or not target.get("url"):
+        send_error_status(404)
+        return
+
+    range_header = (handler.headers.get("Range") or "").strip()
+    headers_sent = False
+    resp = None
+    try:
+        upstream_hdrs = _build_upstream_stream_headers(target.get("headers") or {}, range_header)
+        resp = requests.get(target["url"], headers=upstream_hdrs, stream=True, timeout=(6, 15))
+        if resp.status_code in (403, 410):
+            resp.close()
+            resp = None
+            refreshed = app_api._stream_resolver.get_stream_target(stream_key, force_refresh=True)
+            if refreshed.get("found") and refreshed.get("url"):
+                target = refreshed
+                upstream_hdrs = _build_upstream_stream_headers(target.get("headers") or {}, range_header)
+                resp = requests.get(target["url"], headers=upstream_hdrs, stream=True, timeout=(6, 15))
+            else:
+                send_error_status(502)
+                return
+
+        if resp.status_code >= 400:
+            code = 416 if resp.status_code == 416 else 502
+            send_error_status(code, content_range=resp.headers.get("Content-Range", "") if code == 416 else "")
+            return
+
+        headers_sent = True
+        handler.send_response(resp.status_code)
+        content_type = resp.headers.get("Content-Type") or target.get("mime") or "audio/mp4"
+        handler.send_header("Content-Type", content_type)
+        if resp.headers.get("Content-Length"):
+            handler.send_header("Content-Length", resp.headers["Content-Length"])
+        if resp.headers.get("Content-Range"):
+            handler.send_header("Content-Range", resp.headers["Content-Range"])
+        handler.send_header("Accept-Ranges", resp.headers.get("Accept-Ranges") or "bytes")
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+
+        if not head_only:
+            try:
+                for chunk in resp.iter_content(chunk_size=16384):
+                    if chunk:
+                        handler.wfile.write(chunk)
+                        handler.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+                pass
+    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+        pass
+    except Exception as exc:
+        logger.debug(f"Online stream proxy error ({stream_key[:8]}): {exc}")
+        if not headers_sent:
+            send_error_status(502)
+    finally:
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
 
 
 # Module-level alias

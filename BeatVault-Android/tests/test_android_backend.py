@@ -2087,8 +2087,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def test_v179_same_version_online_full_stream_resolution(self):
-        """Verify Android v1.7.9 stays on version 1.7.9 and supports online full-length stream resolution & UI wiring."""
+        """Verify Android v1.7.9 stays on version 1.7.9 and routes online audio through in-process HTTPS proxy."""
         from version import __version__
+        import mobile_server_bridge
         self.assertEqual(__version__, "1.7.9")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
@@ -2106,34 +2107,76 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 return_value={
                     "success": True,
                     "stream_url": "https://cdn.example.com/android_full.m4a",
+                    "stream_key": "k_android_1",
                     "ext": "m4a",
                     "duration": 225,
                     "duration_formatted": "3:45",
                     "cached": False,
                 },
-            ):
+            ) as mocked_resolve:
                 status, res = router.dispatch_api(
                     "POST",
                     "/api/get_online_stream_url",
-                    json.dumps({"title": "Levitating", "artist": "Dua Lipa", "track_id": "t99"}),
+                    json.dumps({"title": "Levitating", "artist": "Dua Lipa", "track_id": "t99", "force_refresh": True}),
                 )
-            self.assertEqual(status, 200)
-            self.assertTrue(res["success"])
-            self.assertEqual(res["stream_url"], "https://cdn.example.com/android_full.m4a")
-            self.assertEqual(res["duration"], 225)
+                self.assertEqual(status, 200)
+                self.assertTrue(res["success"])
+                self.assertEqual(res["stream_url"], "/api/online_stream?key=k_android_1")
+                self.assertEqual(res["cdn_url"], "https://cdn.example.com/android_full.m4a")
+                self.assertEqual(res["duration"], 225)
+                self.assertTrue(mocked_resolve.call_args.kwargs.get("force_refresh"))
+
+            # Verify Chaquopy target lookup & force_refresh bridge helper
+            mobile_server_bridge._router_instance = router
+            try:
+                api._stream_resolver._targets["k_android_1"] = {
+                    "url": "https://cdn.example.com/android_full.m4a",
+                    "headers": {"User-Agent": "TestYDL/1.0"},
+                    "mime": "audio/mp4",
+                    "title": "Levitating",
+                    "artist": "Dua Lipa",
+                    "track_id": "t99",
+                    "direct_url": "",
+                    "cache_key": "ck1",
+                    "ts": 9e12,
+                }
+                tgt = json.loads(mobile_server_bridge.get_online_stream_target_json("k_android_1", False))
+                self.assertTrue(tgt["found"])
+                self.assertEqual(tgt["url"], "https://cdn.example.com/android_full.m4a")
+                self.assertEqual(tgt["headers"]["User-Agent"], "TestYDL/1.0")
+            finally:
+                mobile_server_bridge._router_instance = None
 
             with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
                 ui_html = fh.read()
             for token in (
                 "/api/get_online_stream_url",
+                "/api/online_stream",
                 "prefetchOnlineStream",
                 "isLocalDecodableStream",
+                "syncInspectorRowPlayStates",
+                "getTrackStableKey",
+                "_streamRetryAttempted",
                 "_fullStreamResolved",
                 "Playing 30s preview (full stream unavailable)",
                 "App.player.loadSeq",
                 "audio-resolve",
             ):
                 self.assertIn(token, ui_html, f"Expected Android full-stream UI token missing: {token}")
+
+            kotlin_main = os.path.join(
+                ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"
+            )
+            with open(kotlin_main, encoding="utf-8") as kf:
+                kt_text = kf.read()
+            for kt_token in (
+                "/api/online_stream",
+                "serveOnlineStreamResponse",
+                "openHttpsUpstreamConnection",
+                "get_online_stream_target_json",
+                """startsWith("https://", ignoreCase = true)""",
+            ):
+                self.assertIn(kt_token, kt_text, f"Expected MainActivity.kt streaming token missing: {kt_token}")
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
