@@ -1348,11 +1348,25 @@ def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query
         handler.end_headers()
 
         if not head_only:
+            expected_len = None
+            try:
+                raw_cl = resp.headers.get("Content-Length")
+                content_enc = (resp.headers.get("Content-Encoding") or "").strip().lower()
+                if raw_cl is not None and (not content_enc or content_enc == "identity") and resp.status_code in (200, 206):
+                    expected_len = int(raw_cl)
+            except (TypeError, ValueError):
+                expected_len = None
+            bytes_written = 0
             try:
                 for chunk in resp.iter_content(chunk_size=16384):
                     if chunk:
                         handler.wfile.write(chunk)
                         handler.wfile.flush()
+                        bytes_written += len(chunk)
+                if expected_len is not None and expected_len > 0 and bytes_written < expected_len:
+                    logger.debug(
+                        f"Online stream proxy truncated ({bytes_written}/{expected_len} bytes) for {stream_key[:8]}"
+                    )
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
                 pass
     except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):

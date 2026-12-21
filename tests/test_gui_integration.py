@@ -163,6 +163,11 @@ class TestDesktopGUIFixesAndParity(unittest.TestCase):
         self.assertIn("track.file_path", self.html)
         self.assertIn("res.data_url", self.html)
 
+    def test_missing_local_file_does_not_fallback_to_preview(self):
+        """Missing downloaded local file should show local-file error instead of silently playing a 30s preview."""
+        self.assertIn("if (!filePath && (track.preview_url || track.audio_preview))", self.html)
+        self.assertIn("Local audio file not found on disk. Verify your download folder or re-download.", self.html)
+
     def test_single_track_download_isolated(self):
         """2. Verify downloadSingleTrack isolates the single track without starting batch playlist download."""
         self.assertIn("downloadSingleTrack", self.html)

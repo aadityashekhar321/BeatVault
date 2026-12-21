@@ -7271,7 +7271,7 @@
         if (loadToken !== this._loadSeq) return;
 
         if (!audioSrcSet) {
-          if (track.preview_url || track.audio_preview) {
+          if (!filePath && (track.preview_url || track.audio_preview)) {
             this._mediaEventsSeq = loadToken;
             if (typeof this._beginBuffering === 'function') {
               this._beginBuffering(true);
