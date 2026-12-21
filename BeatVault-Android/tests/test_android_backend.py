@@ -2380,17 +2380,15 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             outside_path = os.path.join(os.path.abspath(os.sep), "bv_outside_untrusted", "outside.mp3")
             self.assertFalse(mobile_server_bridge._is_path_allowed(api, outside_path))
 
-            old_sub = api._default_music_dir
-            try:
-                api._default_music_dir = "/storage/emulated/0/Music/BeatVault"
+            from unittest.mock import patch
+
+            with patch.object(api, "get_default_folder", return_value="/storage/emulated/0/Music/BeatVault"):
                 self.assertTrue(
                     mobile_server_bridge._is_path_allowed(api, "/storage/emulated/0/Music/Hindi/Old.mp3")
                 )
                 self.assertFalse(
                     mobile_server_bridge._is_path_allowed(api, "/storage/emulated/0/Music/Hindi/secret.txt")
                 )
-            finally:
-                api._default_music_dir = old_sub
         finally:
             ffmpeg_bridge._saf_lister = prev_saf_lister
             ffmpeg_bridge._saf_materializer = prev_materializer
