@@ -315,6 +315,13 @@ object StorageHelper {
                 if (!publicDir.exists()) publicDir.mkdirs()
                 val destFile = File(publicDir, srcFile.name)
                 srcFile.copyTo(destFile, overwrite = true)
+                val lrcSrc = File(srcFile.parentFile, "${srcFile.nameWithoutExtension}.lrc")
+                if (lrcSrc.exists() && lrcSrc.length() > 0L) {
+                    try {
+                        lrcSrc.copyTo(File(publicDir, lrcSrc.name), overwrite = true)
+                    } catch (_: Exception) {
+                    }
+                }
                 MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
                 Uri.fromFile(destFile).toString()
             }
@@ -535,6 +542,10 @@ object StorageHelper {
                 )
                 if (publicFile.exists() && publicFile.delete()) {
                     deletedAny = true
+                    val publicLrc = File(publicFile.parentFile, "${publicFile.nameWithoutExtension}.lrc")
+                    if (publicLrc.exists()) {
+                        try { publicLrc.delete() } catch (_: Exception) {}
+                    }
                     MediaScannerConnection.scanFile(context, arrayOf(publicFile.absolutePath), null, null)
                 }
             }

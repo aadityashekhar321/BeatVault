@@ -706,8 +706,9 @@ class DownloadWorker:
                     return [fallback_query, topic_fallback]
 
                 title_lower = title.lower()
-                unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction"]
+                unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction", "nightcore", "sped up", "karaoke", "cover"]
                 active_filter = [w for w in unwanted_tags if w not in title_lower]
+                video_penalties = ("official video", "music video", "lyric video", "lyrics video", "teaser", "trailer", "shorts")
 
                 ranked_matches = []
                 untimed_matches = []
@@ -726,7 +727,11 @@ class DownloadWorker:
                     if cand_dur > 0:
                         diff = abs(cand_dur - target_duration)
                         if diff <= 12:
-                            ranked_matches.append((diff, cand_url))
+                            channel = str(entry.get("channel") or entry.get("uploader") or "").lower()
+                            meta_blob = f"{cand_title} {channel}"
+                            studio_bonus = -2.5 if ("topic" in meta_blob or "official audio" in meta_blob or "provided to youtube" in meta_blob) else 0.0
+                            video_pen = 4.0 if (any(vp in cand_title for vp in video_penalties) and "video" not in title_lower) else 0.0
+                            ranked_matches.append((diff + studio_bonus + video_pen, cand_url))
                     else:
                         untimed_matches.append(cand_url)
 
@@ -992,38 +997,17 @@ class DownloadWorker:
                 track["status_message"] = "Syncing LRCLIB lyrics..."
                 self._emit_progress(track, 96.0)
                 try:
-                    if not is_flac:
-                        LyricsService.embed_lyrics_to_mp3(
-                            final_output_path,
-                            title,
-                            artist,
-                            duration_sec=int(target_duration) if target_duration > 0 else None,
-                            save_lrc_file=self.save_lrc_file,
-                            embed_tags=self.embed_lyrics,
-                        )
-                    else:
-                        lyrics = LyricsService.fetch_lyrics(
-                            title, artist, duration_sec=int(target_duration) if target_duration > 0 else None
-                        )
-                        if lyrics:
-                            synced_text = (lyrics.get("synced") or "").strip()
-                            plain_text = (lyrics.get("plain") or "").strip()
-                            if self.embed_lyrics and (plain_text or synced_text):
-                                flac_audio = FLAC(final_output_path)
-                                derived_plain = plain_text
-                                if not derived_plain and synced_text:
-                                    derived_plain = "\n".join(
-                                        e["text"] for e in LyricsService.parse_lrc(synced_text) if e.get("text")
-                                    )
-                                if derived_plain or synced_text:
-                                    flac_audio["lyrics"] = derived_plain or synced_text
-                                if synced_text:
-                                    flac_audio["syncedlyrics"] = synced_text
-                                flac_audio.save()
-                            if self.save_lrc_file and synced_text:
-                                lrc_path = f"{os.path.splitext(final_output_path)[0]}.lrc"
-                                with open(lrc_path, "w", encoding="utf-8") as lf:
-                                    lf.write(synced_text)
+                    LyricsService.embed_lyrics_to_audio(
+                        final_output_path,
+                        title,
+                        artist,
+                        duration_sec=int(target_duration) if target_duration > 0 else None,
+                        save_lrc_file=self.save_lrc_file,
+                        embed_tags=self.embed_lyrics,
+                        reference_duration_sec=target_duration if target_duration > 0 else None,
+                        album_name=album_name,
+                        leading_silence_fn=ffmpeg_bridge.detect_leading_silence,
+                    )
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
 

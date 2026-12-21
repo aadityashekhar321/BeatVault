@@ -25,6 +25,31 @@ _saf_deleter: Optional[Callable[[str, str], bool]] = None
 _foreground_notifier: Optional[Callable[[bool, str, int, int], None]] = None
 _asset_reader: Optional[Callable[[str], Optional[bytes]]] = None
 _connectivity_checker: Optional[Callable[[], Dict[str, bool]]] = None
+_silence_detector: Optional[Callable[[str], float]] = None
+
+
+def set_android_silence_detector(detector: Optional[Callable[[str], float]]) -> None:
+    global _silence_detector
+    _silence_detector = detector
+
+
+def detect_leading_silence(file_path: str) -> float:
+    """Detects leading digital silence duration in seconds via Android FFmpegKit JNI."""
+    if not file_path or not os.path.isfile(file_path):
+        return 0.0
+    if _android_host is not None:
+        try:
+            val = float(_android_host.detectLeadingSilenceSec(file_path) or 0.0)
+            return max(0.0, val)
+        except Exception as e:
+            logger.debug(f"detectLeadingSilenceSec warning: {e}")
+            return 0.0
+    if _silence_detector is not None:
+        try:
+            return max(0.0, float(_silence_detector(file_path) or 0.0))
+        except Exception:
+            return 0.0
+    return 0.0
 
 
 def register_android_host(host: Any) -> None:

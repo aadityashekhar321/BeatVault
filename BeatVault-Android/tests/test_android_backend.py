@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.11")
+        self.assertEqual(initial["app_version"], "1.8.0")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.11")
+                self.assertEqual(health["version"], "1.8.0")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.7.11",
+            "ANDROID v1.8.0",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.7.11",
+                "1.8.0",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.7.11 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.8.0 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2090,7 +2090,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.7.11")
+        self.assertEqual(__version__, "1.8.0")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2130,7 +2130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.7.11")
+        self.assertEqual(__version__, "1.8.0")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2421,6 +2421,100 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "25 * 1024 * 1024",
         ):
             self.assertIn(token, mob_html)
+
+    def test_v180_lyrics_perfect_sync_sylt_uslt_and_offset_persistence(self):
+        """Verify v1.8.0 LRCLIB duration ranking, intro-silence calibration, SYLT/USLT/FLAC tags, and /api/save_lyrics_offset."""
+        import mobile_server_bridge
+        from lyrics_service import LyricsService
+        from mutagen.id3 import ID3
+        from mutagen.flac import FLAC
+        from unittest.mock import patch, MagicMock
+
+        # 1. LRC [offset:+ms] parsing & timestamp shifting
+        parsed = LyricsService.parse_lrc("[offset:+500]\n[00:10.00]Line A\n[00:20.00]Line B")
+        self.assertEqual(parsed[0]["time"], 10.5)
+        self.assertEqual(LyricsService.parse_lrc(LyricsService.shift_lrc_timestamps("[offset:+500]\n[00:10.00]Line A", -1.5))[0]["time"], 9.0)
+
+        # 2. LRCLIB search ranking skips slow/plain mismatch and selects synced exact-duration hit
+        resp_404 = MagicMock()
+        resp_404.status_code = 404
+        resp_search = MagicMock()
+        resp_search.status_code = 200
+        resp_search.json.return_value = [
+            {"trackName": "Anthem (Slowed)", "artistName": "Artist", "duration": 265, "syncedLyrics": "[00:05.00]Slow"},
+            {"trackName": "Anthem", "artistName": "Artist", "duration": 210, "plainLyrics": "Plain only", "syncedLyrics": ""},
+            {"trackName": "Anthem", "artistName": "Artist", "duration": 210, "plainLyrics": "Studio", "syncedLyrics": "[00:08.00]Right cut"},
+        ]
+        with patch("lyrics_service.requests.get", side_effect=[resp_404, resp_search]):
+            res = LyricsService.fetch_lyrics("Anthem", "Artist", duration_sec=210)
+        self.assertIsNotNone(res)
+        self.assertIn("[00:08.00]Right cut", res["synced"])
+
+        # 3. MP3 ID3v2.3 writes SYLT + empty-desc USLT + TXXX tags & calibrates leading silence
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v180_lyr_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            mp3_path = os.path.join(music_dir, "Calibrated - Artist.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 4)
+
+            with patch.object(LyricsService, "measure_audio_duration_float", return_value=214.0), \
+                 patch.object(
+                     LyricsService,
+                     "fetch_lyrics_with_meta",
+                     return_value=(
+                         {"plain": "Verse one\nChorus", "synced": "[00:04.00]Verse one\n[00:12.00]Chorus", "source": "LRCLIB"},
+                         {"matched_duration": 210.0},
+                     ),
+                 ):
+                ok = LyricsService.embed_lyrics_to_audio(
+                    mp3_path,
+                    title="Calibrated",
+                    artist="Artist",
+                    save_lrc_file=True,
+                    embed_tags=True,
+                    leading_silence_fn=lambda _p: 3.5,
+                )
+            self.assertTrue(ok)
+            tags = ID3(mp3_path)
+            self.assertTrue(any((getattr(f, "desc", None) == "") for f in tags.getall("USLT")))
+            sylt = tags.getall("SYLT")
+            self.assertEqual(len(sylt), 1)
+            self.assertEqual(sylt[0].text[0], ("Verse one", 7500))
+
+            # 4. /api/save_lyrics_offset bakes permanent sync adjustment into MP3 & .lrc
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+            status, save_res = router.dispatch_api(
+                "POST",
+                "/api/save_lyrics_offset",
+                json.dumps({"file_path": mp3_path, "offset_sec": -1.5}),
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(save_res["success"])
+            self.assertIn("[00:09.00]Verse one", save_res["synced"])
+            self.assertEqual(ID3(mp3_path).getall("SYLT")[0].text[0], ("Verse one", 9000))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        # 5. Kotlin, Android UI, and Desktop UI checks
+        kt_bridge_path = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "AndroidHostBridge.kt")
+        with open(kt_bridge_path, encoding="utf-8") as hf:
+            self.assertIn("fun detectLeadingSilenceSec", hf.read())
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for token in (
+            'id="lyrOffsetFineDownBtn"',
+            'id="lyrOffsetSaveBtn"',
+            "startLyricRaf",
+            "metaMatch[1].toLowerCase() === 'offset'",
+        ):
+            self.assertIn(token, mob_html)
+        self.assertNotIn("effectiveSec + 0.25", mob_html)
 
 
 if __name__ == "__main__":

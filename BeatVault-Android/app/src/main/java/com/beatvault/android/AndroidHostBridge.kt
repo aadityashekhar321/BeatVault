@@ -44,6 +44,22 @@ class AndroidHostBridge(private val context: Context) {
         }
     }
 
+    fun detectLeadingSilenceSec(inputPath: String): Double {
+        if (inputPath.isBlank()) return 0.0
+        return try {
+            val command = "-v info -t 15 -i ${quoteArg(inputPath)} -af silencedetect=n=-45dB:d=0.35 -f null -"
+            val session = FFmpegKit.execute(command)
+            val logs = session.allLogsAsString ?: return 0.0
+            val startMatch = Regex("""silence_start:\s*([0-9.]+)""").find(logs) ?: return 0.0
+            val endMatch = Regex("""silence_end:\s*([0-9.]+)""").find(logs) ?: return 0.0
+            val startVal = startMatch.groupValues[1].toDoubleOrNull() ?: return 0.0
+            val endVal = endMatch.groupValues[1].toDoubleOrNull() ?: return 0.0
+            if (startVal <= 0.15 && endVal >= 0.45) endVal else 0.0
+        } catch (_: Exception) {
+            0.0
+        }
+    }
+
     fun deleteMediaStoreTrack(fileName: String, subfolder: String, storedUriStr: String): Boolean {
         return StorageHelper.deleteMediaStoreAudio(context, fileName, subfolder, storedUriStr)
     }

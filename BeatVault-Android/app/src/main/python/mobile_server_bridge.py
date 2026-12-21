@@ -271,6 +271,15 @@ class BeatVaultLocalRouter:
                         bool(payload.get("force_online", False)),
                     ),
                 )
+            if route == "/api/save_lyrics_offset":
+                return (
+                    200,
+                    api.save_lyrics_offset(
+                        file_path=payload.get("file_path", ""),
+                        offset_sec=payload.get("offset_sec", 0.0),
+                        synced_text=payload.get("synced_text", ""),
+                    ),
+                )
             if route == "/api/get_library_tracks":
                 return (200, api.get_library_tracks(payload.get("folder_path", "")))
             if route == "/api/get_storage_stats":

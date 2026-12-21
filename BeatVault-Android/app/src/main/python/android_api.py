@@ -836,6 +836,120 @@ class AndroidAppAPI:
             logger.error(f"Error fetching lyrics: {e}")
             return {"success": False, "error": str(e)}
 
+    def save_lyrics_offset(
+        self,
+        file_path: str = "",
+        offset_sec: float = 0.0,
+        synced_text: str = "",
+    ) -> Dict[str, Any]:
+        """Permanently bakes synced lyrics offset calibration into embedded tags / MediaStore / SAF."""
+        if not file_path or not isinstance(file_path, str):
+            return {"success": False, "error": "Track file path is required to save sync"}
+        try:
+            import tempfile
+            save_lrc = bool(self.get_settings().get("settings", {}).get("save_lrc_file", True))
+            raw_path = str(file_path).strip()
+            if not raw_path.startswith("content://"):
+                calibrated = LyricsService.save_lyrics_offset(
+                    raw_path,
+                    float(offset_sec or 0.0),
+                    synced_text_override=str(synced_text or ""),
+                    save_lrc_file=save_lrc,
+                )
+                if not calibrated:
+                    return {"success": False, "error": "No synced lyrics available to save"}
+                return {"success": True, "synced": calibrated}
+
+            cached_path = self.materialize_saf_uri(raw_path)
+            if not cached_path or not os.path.isfile(cached_path):
+                return {"success": False, "error": "Could not access local track for saving"}
+
+            calibrated = LyricsService.save_lyrics_offset(
+                cached_path,
+                float(offset_sec or 0.0),
+                synced_text_override=str(synced_text or ""),
+                save_lrc_file=True,
+            )
+            if not calibrated:
+                return {"success": False, "error": "No synced lyrics available to save"}
+
+            settings = self.get_settings().get("settings", {})
+            tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+            public_sub = str(settings.get("public_subfolder") or "BeatVault")
+            uri_meta = ffmpeg_bridge.resolve_content_uri_meta(raw_path) or {}
+            orig_name = str(uri_meta.get("name") or "").strip()
+            if not orig_name and tree_uri:
+                for ent in self._list_saf_files_cached(tree_uri, force_refresh=False):
+                    if ent.get("uri") == raw_path and ent.get("name"):
+                        orig_name = str(ent["name"]).strip()
+                        break
+            if not orig_name and raw_path.startswith("content://media/"):
+                for ent in self._query_owned_mediastore_audio(public_sub):
+                    if ent.get("uri") == raw_path and ent.get("name"):
+                        orig_name = str(ent["name"]).strip()
+                        break
+            if not orig_name:
+                orig_name = os.path.basename(cached_path)
+
+            title_tag = ""
+            artist_tag = ""
+            album_tag = ""
+            try:
+                import mutagen
+                mf = mutagen.File(cached_path, easy=True)
+                if mf and mf.tags:
+                    title_tag = str((mf.tags.get("title") or [""])[0] or "")
+                    artist_tag = str((mf.tags.get("artist") or [""])[0] or "")
+                    album_tag = str((mf.tags.get("album") or [""])[0] or "")
+            except Exception:
+                pass
+
+            stage_dir = tempfile.mkdtemp(prefix="bv_lrc_save_")
+            new_uri = ""
+            try:
+                staged_audio = os.path.join(stage_dir, orig_name)
+                shutil.copy2(cached_path, staged_audio)
+                cached_lrc = f"{os.path.splitext(cached_path)[0]}.lrc"
+                staged_lrc = f"{os.path.splitext(staged_audio)[0]}.lrc"
+                if os.path.isfile(cached_lrc):
+                    shutil.copy2(cached_lrc, staged_lrc)
+
+                target_tree = tree_uri if tree_uri else ""
+                if target_tree or settings.get("export_public_music") or raw_path.startswith("content://media/"):
+                    exported = ffmpeg_bridge.export_to_mediastore(
+                        staged_audio,
+                        title=title_tag,
+                        artist=artist_tag,
+                        album=album_tag,
+                        tree_uri=target_tree,
+                        subfolder=public_sub,
+                    )
+                    if exported:
+                        new_uri = str(exported)
+                        if target_tree and os.path.isfile(staged_lrc):
+                            ffmpeg_bridge.export_companion_to_tree(
+                                staged_lrc, target_tree, "application/octet-stream"
+                            )
+                        try:
+                            new_size = os.path.getsize(cached_path)
+                        except OSError:
+                            new_size = 0
+                        with self._saf_materialize_guard:
+                            self._materialized_uri_cache.pop(raw_path, None)
+                            self._materialized_uri_cache[new_uri] = (cached_path, new_size)
+                        if target_tree:
+                            self._list_saf_files_cached(target_tree, force_refresh=True)
+            finally:
+                shutil.rmtree(stage_dir, ignore_errors=True)
+
+            out: Dict[str, Any] = {"success": True, "synced": calibrated}
+            if new_uri and new_uri != raw_path:
+                out["new_file_path"] = new_uri
+            return out
+        except Exception as e:
+            logger.error(f"Error saving lyrics offset: {e}")
+            return {"success": False, "error": str(e)}
+
     def _get_temp_cache_paths(self) -> List[str]:
         paths: List[str] = []
         tmp_root = tempfile.gettempdir()
