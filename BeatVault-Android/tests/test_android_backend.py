@@ -2678,6 +2678,36 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn("_REGIONAL_GENRE_QUERIES", a_src)
         self.assertNotIn('self._fetch_rss_trending("us"', a_src)
 
+    def test_v182_android_discover_and_library_ux_upgrades(self):
+        """Verify Android Discover shuffle/unarchived/spotlight and Library grid/ratio/counts/duration UX."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            'id="discoverShuffleBtn"',
+            'id="discoverHideSavedBtn"',
+            ".discover-spotlight-bg",
+            "isTrackInMobileVault",
+            'id="libRatioMp3"',
+            'id="libRatioFlac"',
+            'id="libRatioLegend"',
+            'id="libViewToggleBtn"',
+            'id="libStatusRow"',
+            'id="libInlineResetBtn"',
+            'data-lib-count="all"',
+            'data-lib-count="favorites"',
+            'data-lib-count="flac"',
+            'data-lib-count="lyrics"',
+            'data-lib-count="playlists"',
+            '<option value="duration">Longest</option>',
+            ".lib-grid-card",
+            "#libraryList.is-grid",
+            "#libraryList > li:nth-child(n+7)",
+            "#discoverTrackList > li:nth-child(n+7)",
+            "formatTotalPlaytime(",
+        ):
+            self.assertIn(token, mob_html, f"Expected Android Discover/Library UX token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()

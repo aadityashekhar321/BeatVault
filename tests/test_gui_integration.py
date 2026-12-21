@@ -913,6 +913,34 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(token, gui_html, f"Expected Desktop layout/EQ/region token missing: {token}")
 
+    def test_v182_discover_and_library_ux_upgrades(self):
+        """Verify Desktop Discover shuffle/hide-saved/ambient spotlight and Library cards/counts/scan/size-sort UX."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            ".bv-tablist-scroll",
+            ".bv-library-cards-grid",
+            ".bv-discover-hero-bg",
+            'id="btnDiscoverShuffle"',
+            'id="btnDiscoverHideSaved"',
+            'id="btnScanLibrary"',
+            'id="btnLibViewList"',
+            'id="btnLibViewGrid"',
+            'id="libraryFilterStatusBar"',
+            'id="libraryLiveStatus"',
+            'data-cat-count="all"',
+            'data-cat-count="favorites"',
+            'data-cat-count="flac"',
+            'data-cat-count="lyrics"',
+            '<option value="size">File Size: Largest</option>',
+            "setViewMode(",
+            "scanNow()",
+            "shuffleAll()",
+            "toggleHideSaved()",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop Discover/Library UX token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()
