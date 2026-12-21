@@ -317,6 +317,7 @@ class BeatVaultLocalRouter:
                         payload.get("exclude_titles", []),
                         payload.get("limit", 18),
                         payload.get("region", "us"),
+                        payload.get("variation", 0),
                     ),
                 )
             if route == "/api/get_user_playlists":

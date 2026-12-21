@@ -2038,7 +2038,7 @@
     .seg-flac { background: #38bdf8; }
     .seg-cache { background: #f59e0b; }
 
-    /* Home, Discover, Playlists, Equalizer & Up Next (v1.8.1) */
+    /* Home, Discover, Playlists, Equalizer & Up Next (v1.8.2) */
     .home-hero-card {
       background:
         radial-gradient(circle at top right, var(--accent-soft), transparent 58%),
@@ -2070,26 +2070,47 @@
     }
 
     .media-tile-card {
-      flex: 0 0 138px;
+      position: relative;
+      flex: 0 0 144px;
       scroll-snap-align: start;
       background: var(--bg-surface);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 10px;
+      padding: 9px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
       text-align: left;
       transition: border-color 0.16s, background-color 0.16s, transform 0.14s;
     }
 
     .media-tile-card:active {
-      transform: scale(0.97);
+      transform: scale(0.98);
     }
 
-    .media-tile-card:hover {
+    .media-tile-card:hover,
+    .media-tile-card:focus-within {
       border-color: var(--accent-border);
       background: var(--bg-elevated);
+    }
+
+    .media-tile-tap {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      padding: 0;
+      margin: 0;
+      background: none;
+      border: none;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .media-tile-thumb-wrap {
+      position: relative;
+      width: 100%;
     }
 
     .media-tile-art {
@@ -2097,8 +2118,32 @@
       aspect-ratio: 1 / 1;
       border-radius: 10px;
       object-fit: cover;
+      display: block;
       background: var(--bg-void);
       border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .media-tile-more-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(11, 14, 22, 0.82);
+      color: #f8fafc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      z-index: 2;
+    }
+
+    .media-tile-more-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .media-tile-title {
@@ -2106,12 +2151,63 @@
       font-weight: 700;
       color: var(--text-primary);
       line-height: 1.25;
+      width: 100%;
     }
 
     .media-tile-sub {
       font-size: 11px;
       color: var(--text-secondary);
       line-height: 1.25;
+      width: 100%;
+    }
+
+    .media-tile-reason {
+      display: inline-block;
+      max-width: 100%;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .home-region-strip {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .home-region-strip .chip-btn {
+      min-block-size: 34px;
+      padding: 0 10px;
+      font-size: 11px;
+    }
+
+    .pl-mosaic-2x2 {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 1.5px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .pl-mosaic-2x2 img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
 
     .playlist-grid {
@@ -2166,13 +2262,71 @@
     }
 
     .discover-rank {
-      width: 22px;
-      text-align: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       color: var(--text-muted);
       flex-shrink: 0;
+    }
+
+    .discover-rank.is-rank-1 {
+      background: linear-gradient(135deg, #facc15, #f59e0b);
+      color: #111318;
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+    }
+
+    .discover-rank.is-rank-2 {
+      background: rgba(226, 232, 240, 0.18);
+      color: #f8fafc;
+      border: 1px solid rgba(226, 232, 240, 0.3);
+    }
+
+    .discover-rank.is-rank-3 {
+      background: rgba(251, 146, 60, 0.18);
+      color: #fdba74;
+      border: 1px solid rgba(251, 146, 60, 0.32);
+    }
+
+    .discover-spotlight-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 13px;
+      margin-bottom: 12px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, var(--accent-soft), rgba(14, 18, 28, 0.94) 60%, rgba(56, 189, 248, 0.12));
+      border: 1px solid var(--accent-border);
+    }
+
+    .discover-spotlight-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .discover-spotlight-art {
+      width: 68px;
+      height: 68px;
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    .discover-spotlight-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .discover-row-actions {
@@ -2224,6 +2378,14 @@
       color: var(--accent);
     }
 
+    .eq-curve-box {
+      padding: 10px 12px 6px;
+      border-radius: 14px;
+      background: var(--bg-void);
+      border: 1px solid var(--border);
+      margin: 10px 0 6px;
+    }
+
     .eq-grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2232,7 +2394,7 @@
       border-radius: 16px;
       background: var(--bg-void);
       border: 1px solid var(--border);
-      margin: 12px 0;
+      margin: 8px 0 12px;
     }
 
     .eq-band-col {
@@ -2253,12 +2415,51 @@
     .eq-band-slider {
       writing-mode: vertical-lr;
       direction: rtl;
-      -webkit-appearance: slider-vertical;
-      appearance: slider-vertical;
-      width: 34px;
-      height: 128px;
-      accent-color: var(--accent);
+      -webkit-appearance: none;
+      appearance: none;
+      width: 7px;
+      height: 126px;
+      border-radius: 999px;
+      --slider-progress: 50%;
+      background: linear-gradient(to top, var(--accent) var(--slider-progress), rgba(255, 255, 255, 0.14) var(--slider-progress));
       cursor: pointer;
+    }
+
+    .eq-band-slider:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 5px;
+    }
+
+    .eq-band-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0b0e14;
+      box-shadow: 0 0 10px var(--accent-soft);
+      cursor: pointer;
+    }
+
+    .eq-band-slider::-moz-range-track {
+      width: 7px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
+
+    .eq-band-slider::-moz-range-progress {
+      width: 7px;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+
+    .eq-band-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border: 2px solid #0b0e14;
+      border-radius: 50%;
+      background: var(--accent);
     }
 
     .eq-band-freq {
@@ -2335,7 +2536,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.8.1</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.8.2</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -2387,13 +2588,16 @@
       </div>
 
       <div id="homeForYouSection" class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <div style="min-width:0;flex:1 1 160px;">
             <div class="section-kicker" style="margin-bottom:2px;">Personalized For You</div>
             <h2 style="margin:0;">Made For You</h2>
             <div id="homeForYouSub" class="truncate" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Curating based on your listening taste...</div>
           </div>
-          <button type="button" id="homePlayForYouBtn" class="btn-ghost" style="min-block-size:40px;font-size:12px;" disabled>Play Mix</button>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button type="button" id="homeRefreshForYouBtn" class="btn-ghost" style="min-block-size:40px;padding:0 12px;font-size:12px;">Refresh</button>
+            <button type="button" id="homePlayForYouBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play Mix</button>
+          </div>
         </div>
         <div id="homeForYouList" class="h-scroll-strip"></div>
       </div>
@@ -2408,12 +2612,19 @@
       </div>
 
       <div id="homeTrendingSection" class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
           <div style="min-width:0;flex:1;">
             <h2 style="margin:0;">Trending Now</h2>
-            <div id="homeTrendingSub" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">REGION: INDIA TOP CHARTS</div>
+            <div id="homeTrendingSub" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">REGION: INDIA · APPLE MUSIC CHARTS</div>
           </div>
           <button type="button" id="homeSeeAllDiscoverBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">See All</button>
+        </div>
+        <div class="home-region-strip" role="group" aria-label="Home Chart Region">
+          <button type="button" class="chip-btn discover-region-btn" data-region="in" aria-pressed="true">India</button>
+          <button type="button" class="chip-btn discover-region-btn" data-region="us" aria-pressed="false">Global / US</button>
+          <button type="button" class="chip-btn discover-region-btn" data-region="gb" aria-pressed="false">UK</button>
+          <button type="button" class="chip-btn discover-region-btn" data-region="kr" aria-pressed="false">Korea</button>
+          <button type="button" class="chip-btn discover-region-btn" data-region="jp" aria-pressed="false">Japan</button>
         </div>
         <div id="homeTrendingList" class="h-scroll-strip"></div>
       </div>
@@ -2432,7 +2643,7 @@
       <div class="card-elevated">
         <div class="section-kicker">Online Discovery Engine</div>
         <h1 id="discover-heading" style="margin-bottom:4px;">Discover Music</h1>
-        <p class="subtitle" style="margin-bottom:12px;">Browse live regional charts or search millions of songs to stream full-length or download offline.</p>
+        <p class="subtitle" style="margin-bottom:12px;">Browse live Apple Music charts or search millions of songs to stream full-length or download offline.</p>
 
         <div class="input-box" style="margin-bottom:10px;">
           <span class="input-leading-icon" aria-hidden="true">
@@ -2475,12 +2686,16 @@
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
           <div style="min-width:0;flex:1;">
-            <h2 id="discoverResultsTitle" style="margin:0;">Top Charts</h2>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <h2 id="discoverResultsTitle" style="margin:0;">Top Charts</h2>
+              <span id="discoverSourceBadge" class="badge-mini">Apple Music Charts</span>
+            </div>
             <div id="discoverResultsMeta" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">Loading tracks...</div>
           </div>
           <button type="button" id="discoverPlayAllBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play All</button>
         </div>
 
+        <div id="discoverSpotlight" class="hidden"></div>
         <ul id="discoverTrackList" class="track-list"></ul>
         <div id="discoverErrorCard" class="card hidden" style="margin:0;">
           <p id="discoverErrorMsg" class="subtitle" style="margin:0 0 10px;">Could not reach online charts right now.</p>
@@ -2500,7 +2715,9 @@
           </div>
         </div>
         <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
-          <img id="plCoverImg" src="assets/icon-192.png" alt="Playlist artwork" class="track-cover" style="width:68px;height:68px;border-radius:14px;">
+          <div id="plCoverBox" style="width:68px;height:68px;border-radius:14px;overflow:hidden;flex-shrink:0;background:var(--bg-void);border:1px solid rgba(255,255,255,0.08);">
+            <img id="plCoverImg" src="assets/icon-192.png" alt="Playlist artwork" style="width:100%;height:100%;object-fit:cover;display:block;">
+          </div>
           <div style="min-width:0;flex:1;">
             <div class="section-kicker" style="margin-bottom:2px;">Custom Playlist</div>
             <h1 id="plTitleHeading" style="font-size:20px;margin:0 0 2px;" class="truncate">Playlist</h1>
@@ -3104,11 +3321,11 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.8.1 · Native Audio Core + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.8.2 · Native Audio Core + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
-        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.8.1</div>
+        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.8.2</div>
         <button type="button" id="updatePreviewNotes" class="update-preview-pill hidden">
           <span id="updatePreviewText"></span>
           <span class="mono" style="color:var(--accent);flex-shrink:0;" aria-hidden="true">›</span>
@@ -3416,7 +3633,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.8.1</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.8.2</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -3507,6 +3724,15 @@
         <button type="button" class="chip-btn eq-preset-btn" data-preset="treble" aria-pressed="false">Treble Crisp</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="electronic" aria-pressed="false">Electronic</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="lofi" aria-pressed="false">Warm Lo-Fi</button>
+      </div>
+
+      <div class="eq-curve-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:9.5px;color:var(--text-secondary);margin-bottom:4px;">
+          <span>+10 dB</span>
+          <span style="color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">Live Response Curve</span>
+          <span>-10 dB</span>
+        </div>
+        <svg id="eqCurveSvg" viewBox="0 0 300 62" style="width:100%;height:56px;display:block;overflow:visible;" aria-hidden="true"></svg>
       </div>
 
       <div class="eq-grid">
@@ -3649,7 +3875,8 @@
           tracks: [],
           subtitle: 'Curating based on your listening taste...',
           loaded: false,
-          loading: false
+          loading: false,
+          variation: 0
         },
         eq: {
           enabled: false,
@@ -4002,6 +4229,15 @@
           var dr = localStorage.getItem('bv_discover_region_v1');
           if (dr && ['in', 'us', 'gb', 'kr', 'jp'].indexOf(dr) !== -1) {
             App.discover.region = dr;
+          } else {
+            var tz = '';
+            try { tz = String(Intl.DateTimeFormat().resolvedOptions().timeZone || '').toLowerCase(); } catch (_) {}
+            var lang = String(navigator.language || '').toLowerCase();
+            if (tz.indexOf('london') !== -1 || lang.endsWith('-gb')) App.discover.region = 'gb';
+            else if (tz.indexOf('seoul') !== -1 || lang.indexOf('ko') === 0) App.discover.region = 'kr';
+            else if (tz.indexOf('tokyo') !== -1 || lang.indexOf('ja') === 0) App.discover.region = 'jp';
+            else if (tz.indexOf('america') !== -1 && lang === 'en-us') App.discover.region = 'us';
+            else App.discover.region = 'in';
           }
         } catch (_) {}
         try {
@@ -4094,7 +4330,7 @@
       }
 
       /* ================================================================
-         HOME, DISCOVER, PLAYLISTS, UP NEXT & 5-BAND EQUALIZER (v1.8.1)
+         HOME, DISCOVER, PLAYLISTS, UP NEXT & 5-BAND EQUALIZER (v1.8.2)
          ================================================================ */
       var REGION_LABELS = {
         in: 'India',
@@ -4478,6 +4714,45 @@
         switchView('playlist');
       }
 
+      function buildPlaylistCoverNode(tracks, sizePx) {
+        var uniqueCovers = [];
+        var seen = {};
+        (tracks || []).forEach(function (tr) {
+          var u = tr && (tr.cover_data_url || tr.cover_url);
+          if (u && !seen[u] && uniqueCovers.length < 4) {
+            seen[u] = true;
+            uniqueCovers.push(u);
+          }
+        });
+        if (uniqueCovers.length >= 2) {
+          var grid = document.createElement('div');
+          grid.className = 'pl-mosaic-2x2';
+          if (sizePx) {
+            grid.style.width = sizePx + 'px';
+            grid.style.height = sizePx + 'px';
+          }
+          [0, 1, 2 % uniqueCovers.length, 3 % uniqueCovers.length].forEach(function (idx) {
+            var im = document.createElement('img');
+            im.src = uniqueCovers[idx];
+            im.alt = '';
+            im.loading = 'lazy';
+            im.onerror = function () { im.src = 'assets/icon-192.png'; };
+            grid.appendChild(im);
+          });
+          return grid;
+        }
+        var img = document.createElement('img');
+        img.src = uniqueCovers[0] || 'assets/icon-192.png';
+        img.alt = '';
+        img.className = 'media-tile-art';
+        if (sizePx) {
+          img.style.width = sizePx + 'px';
+          img.style.height = sizePx + 'px';
+        }
+        img.onerror = function () { img.src = 'assets/icon-192.png'; };
+        return img;
+      }
+
       function renderLibraryPlaylistsPane() {
         var grid = el('libraryPlaylistsGrid');
         var empty = el('libraryPlaylistsEmpty');
@@ -4488,20 +4763,17 @@
           var card = document.createElement('button');
           card.type = 'button';
           card.className = 'playlist-card';
-          var coverUrl = (pl.tracks && pl.tracks[0] && pl.tracks[0].cover_url) || 'assets/icon-192.png';
-          var img = document.createElement('img');
-          img.src = coverUrl;
-          img.alt = '';
-          img.className = 'media-tile-art';
-          img.onerror = function () { img.src = 'assets/icon-192.png'; };
+          var tracks = pl.tracks || [];
+          var artNode = buildPlaylistCoverNode(tracks);
           var title = document.createElement('div');
           title.className = 'media-tile-title truncate';
           title.textContent = pl.name || 'Playlist';
           var sub = document.createElement('div');
           sub.className = 'media-tile-sub mono';
-          var n = (pl.tracks || []).length;
-          sub.textContent = n + ' track' + (n === 1 ? '' : 's');
-          card.append(img, title, sub);
+          var n = tracks.length;
+          var offlineCnt = tracks.filter(function (t) { return Boolean(t && t.file_path); }).length;
+          sub.textContent = n + ' track' + (n === 1 ? '' : 's') + (offlineCnt > 0 ? (' · ' + offlineCnt + ' offline') : '');
+          card.append(artNode, title, sub);
           card.addEventListener('click', function () { openPlaylistDetail(pl.id); });
           grid.appendChild(card);
         });
@@ -4518,10 +4790,18 @@
         el('plDescText').textContent = pl.description || 'Custom BeatVault mobile playlist';
         var totalSec = getPlaylistTotalSec(pl);
         var mins = Math.max(0, Math.round(totalSec / 60));
-        el('plStatsText').textContent = tracks.length + ' track' + (tracks.length === 1 ? '' : 's') + (mins > 0 ? (' · ~' + mins + ' min') : '');
-        var cover = (tracks[0] && tracks[0].cover_url) || 'assets/icon-192.png';
-        el('plCoverImg').src = cover;
-        el('plCoverImg').onerror = function () { el('plCoverImg').src = 'assets/icon-192.png'; };
+        var offlineCount = tracks.filter(function (t) { return Boolean(t.file_path); }).length;
+        el('plStatsText').textContent = tracks.length + ' track' + (tracks.length === 1 ? '' : 's') +
+          (offlineCount > 0 ? (' · ' + offlineCount + ' offline') : '') +
+          (mins > 0 ? (' · ~' + mins + ' min') : '');
+        var coverBox = el('plCoverBox');
+        if (coverBox) {
+          coverBox.replaceChildren(buildPlaylistCoverNode(tracks, 68));
+        } else if (el('plCoverImg')) {
+          var cover = (tracks[0] && tracks[0].cover_url) || 'assets/icon-192.png';
+          el('plCoverImg').src = cover;
+          el('plCoverImg').onerror = function () { el('plCoverImg').src = 'assets/icon-192.png'; };
+        }
 
         var missingCount = tracks.filter(function (t) { return !t.file_path; }).length;
         if (el('plPlayAllBtn')) el('plPlayAllBtn').disabled = tracks.length === 0;
@@ -4611,7 +4891,7 @@
           el('discoverRegionBadge').textContent = (REGION_LABELS[App.discover.region] || App.discover.region).toUpperCase();
         }
         if (el('homeTrendingSub')) {
-          el('homeTrendingSub').textContent = 'REGION: ' + (REGION_LABELS[App.discover.region] || 'INDIA').toUpperCase() + ' TOP CHARTS';
+          el('homeTrendingSub').textContent = 'REGION: ' + (REGION_LABELS[App.discover.region] || 'INDIA').toUpperCase() + ' · APPLE MUSIC CHARTS';
         }
       }
 
@@ -4675,9 +4955,16 @@
           : ((REGION_LABELS[App.discover.region] || 'India') + ' · ' + (App.discover.genre === 'charts' ? 'Top Charts' : App.discover.genre.toUpperCase()));
         App.discover.title = label;
         if (el('discoverResultsTitle')) el('discoverResultsTitle').textContent = label;
+        if (el('discoverSourceBadge')) {
+          el('discoverSourceBadge').textContent = App.discover.query ? 'Live Catalog' : 'Apple Music Most-Played';
+        }
         if (el('discoverResultsMeta')) el('discoverResultsMeta').textContent = 'Fetching live charts & durations...';
 
         var list = el('discoverTrackList');
+        if (el('discoverSpotlight')) {
+          el('discoverSpotlight').classList.add('hidden');
+          el('discoverSpotlight').replaceChildren();
+        }
         var dLoader = BeatVaultLoader.acquire('discover-fetch', {
           deferMs: 120,
           minDwellMs: 260,
@@ -4708,8 +4995,11 @@
           App.discover.tracks = res.tracks.map(function (t) { return normalizeTrackPayload(t, res.title || label); });
           App.discover.title = res.title || label;
           if (el('discoverResultsTitle')) el('discoverResultsTitle').textContent = App.discover.title;
+          if (el('discoverSourceBadge') && !App.discover.query) {
+            el('discoverSourceBadge').textContent = res.chart_source || 'Apple Music Most-Played';
+          }
           renderDiscoverList();
-          if (!App.discover.query && App.discover.genre === 'charts' && App.view === 'home') {
+          if (!App.discover.query && App.discover.genre === 'charts') {
             renderHome();
           }
         } catch (err) {
@@ -4723,9 +5013,14 @@
 
       function renderDiscoverList() {
         var list = el('discoverTrackList');
+        var spot = el('discoverSpotlight');
         var errCard = el('discoverErrorCard');
         if (!list) return;
         list.replaceChildren();
+        if (spot) {
+          spot.classList.add('hidden');
+          spot.replaceChildren();
+        }
         var tracks = App.discover.tracks || [];
         if (App.discover.error) {
           if (errCard) {
@@ -4751,14 +5046,88 @@
 
         var cur = App.player.queue[App.player.index];
         var curKey = cur ? getTrackStableKey(cur) : '';
+
+        if (spot && tracks.length >= 3) {
+          var top = tracks[0];
+          var hero = document.createElement('article');
+          hero.className = 'discover-spotlight-card';
+
+          var topRow = document.createElement('div');
+          topRow.className = 'discover-spotlight-top';
+          var hImg = document.createElement('img');
+          hImg.src = top.cover_url || 'assets/icon-192.png';
+          hImg.alt = '';
+          hImg.className = 'discover-spotlight-art';
+          hImg.onerror = function () { hImg.src = 'assets/icon-192.png'; };
+
+          var hInfo = document.createElement('div');
+          hInfo.style.cssText = 'min-width:0;flex:1;';
+          var hBadges = document.createElement('div');
+          hBadges.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;';
+          var hRank = document.createElement('span');
+          hRank.className = 'discover-rank is-rank-1';
+          hRank.style.padding = '0 8px';
+          hRank.textContent = App.discover.query ? 'TOP MATCH #1' : '#1 CHART-TOPPER';
+          hBadges.appendChild(hRank);
+          if (top.genre && String(top.genre).toLowerCase() !== 'music') {
+            var hGen = document.createElement('span');
+            hGen.className = 'badge-mini';
+            hGen.textContent = top.genre;
+            hBadges.appendChild(hGen);
+          }
+
+          var hTitle = document.createElement('div');
+          hTitle.className = 'truncate';
+          hTitle.style.cssText = 'font-size:15px;font-weight:800;color:var(--text-primary);';
+          hTitle.textContent = top.title || 'Unknown Title';
+
+          var hSub = document.createElement('div');
+          hSub.className = 'truncate';
+          hSub.style.cssText = 'font-size:12px;color:var(--text-secondary);margin-top:2px;';
+          hSub.textContent = (top.artist || 'Artist') + (top.duration && top.duration !== '0:00' ? (' · ' + top.duration) : '');
+
+          hInfo.append(hBadges, hTitle, hSub);
+          topRow.append(hImg, hInfo);
+
+          var hActions = document.createElement('div');
+          hActions.className = 'discover-spotlight-actions';
+          var hPlay = document.createElement('button');
+          hPlay.type = 'button';
+          hPlay.className = 'btn-primary';
+          hPlay.style.cssText = 'min-block-size:40px;padding:0 16px;font-size:12px;';
+          hPlay.textContent = (curKey && curKey === getTrackStableKey(top)) ? 'Playing #1' : 'Play #1';
+          hPlay.addEventListener('click', function () { playTrackList(tracks, 0); });
+
+          var hDl = document.createElement('button');
+          hDl.type = 'button';
+          hDl.className = 'bv-dl-pill';
+          hDl.style.minBlockSize = '40px';
+          hDl.dataset.dlTrackKey = getTrackStableKey(top);
+          hDl._bvTrackRef = top;
+          applyDownloadButtonState(hDl, top, 'Save Offline');
+          hDl.addEventListener('click', function () { downloadSingleTrackObj(top); });
+
+          var hMore = document.createElement('button');
+          hMore.type = 'button';
+          hMore.className = 'btn-ghost';
+          hMore.style.cssText = 'min-block-size:40px;padding:0 12px;font-size:12px;';
+          hMore.textContent = '+ Playlist / Queue';
+          hMore.addEventListener('click', function () { openTrackMenu(top); });
+
+          hActions.append(hPlay, hDl, hMore);
+          hero.append(topRow, hActions);
+          spot.appendChild(hero);
+          spot.classList.remove('hidden');
+        }
+
         var frag = document.createDocumentFragment();
         tracks.forEach(function (tr, idx) {
           var row = document.createElement('li');
           row.className = 'discover-row' + (curKey && curKey === getTrackStableKey(tr) ? ' playing' : '');
 
           var rank = document.createElement('span');
-          rank.className = 'discover-rank';
-          rank.textContent = String(idx + 1);
+          rank.className = 'discover-rank' + (idx < 3 ? (' is-rank-' + (idx + 1)) : '');
+          rank.textContent = idx < 3 ? ('#' + (idx + 1)) : String(idx + 1);
 
           var mainBtn = document.createElement('button');
           mainBtn.type = 'button';
@@ -4815,31 +5184,106 @@
         }
       }
 
-      async function loadRecommendations() {
-        if (App.recommendations.loading) return;
+      async function loadRecommendations(forceRefresh) {
+        if (App.recommendations.loading && !forceRefresh) return;
         App.recommendations.loading = true;
+        if (forceRefresh) {
+          App.recommendations.variation = (Number(App.recommendations.variation || 0) + 1) % 6;
+          if (el('homeForYouSub')) el('homeForYouSub').textContent = 'Refreshing your personalized mix...';
+        } else {
+          App.recommendations.variation = 0;
+        }
         try {
-          var seedArtists = [];
-          var seenA = {};
+          var artistWeights = {};
+          var genreWeights = {};
+          var excludeMap = {};
           var excludeTitles = [];
-          App.recentPlays.slice(0, 6).concat(App.libraryTracks.slice(0, 10)).forEach(function (t) {
-            if (!t) return;
-            var a = String(t.artist || '').trim();
-            if (a && a.toLowerCase() !== 'unknown artist' && !seenA[a.toLowerCase()]) {
-              seenA[a.toLowerCase()] = true;
-              seedArtists.push(a);
+          var noiseArtists = { 'unknown artist': true, 'unknown': true, 'various artists': true, 'music': true };
+          var noiseGenres = { 'music': true, 'single': true, 'unknown': true, 'unknown artist': true, 'unknown album': true, 'vault local': true, 'top charts': true, 'soundtrack': true, 'misc': true };
+
+          function bumpArtist(raw, weight) {
+            var k = String(raw || '').trim();
+            if (!k || noiseArtists[k.toLowerCase()]) return;
+            artistWeights[k] = (artistWeights[k] || 0) + weight;
+          }
+          function bumpGenre(raw, weight) {
+            var k = String(raw || '').trim();
+            if (!k || noiseGenres[k.toLowerCase()]) return;
+            genreWeights[k] = (genreWeights[k] || 0) + weight;
+          }
+          function addExclude(title) {
+            var clean = String(title || '').trim();
+            if (!clean) return;
+            var low = clean.toLowerCase();
+            if (!excludeMap[low] && excludeTitles.length < 80) {
+              excludeMap[low] = true;
+              excludeTitles.push(clean);
             }
-            if (t.title) excludeTitles.push(String(t.title));
+          }
+
+          (App.recentPlays || []).slice(0, 15).forEach(function (t, idx) {
+            if (!t) return;
+            bumpArtist(t.artist, Math.max(2, 5 - idx * 0.25));
+            bumpGenre(t.genre, 2.8);
+            if (idx < 12) addExclude(t.title);
           });
+
+          var playlistTracks = [];
+          (App.playlists || []).forEach(function (pl) {
+            (pl.tracks || []).forEach(function (t) {
+              if (t && playlistTracks.length < 40) playlistTracks.push(t);
+            });
+          });
+          playlistTracks.forEach(function (t) {
+            bumpArtist(t.artist, 3.5);
+            bumpGenre(t.genre, 2.5);
+          });
+
+          (App.libraryTracks || [])
+            .concat(App.recentPlays || [])
+            .concat(App.discover.tracks || [])
+            .concat(playlistTracks)
+            .forEach(function (t) {
+              if (t && isTrackFavorite(t)) {
+                bumpArtist(t.artist, 4.5);
+                bumpGenre(t.genre, 3.0);
+              }
+            });
+
+          (App.libraryTracks || []).forEach(function (t, idx) {
+            if (!t) return;
+            addExclude(t.title);
+            if (idx < 25) {
+              bumpArtist(t.artist, 2.0);
+              bumpGenre(t.genre, 1.5);
+            }
+          });
+
+          (App.discover.history || []).slice(0, 4).forEach(function (term) {
+            bumpArtist(term, 2.2);
+          });
+
+          var seedArtists = Object.keys(artistWeights).sort(function (a, b) {
+            return artistWeights[b] - artistWeights[a];
+          }).slice(0, 6);
+          var seedGenres = Object.keys(genreWeights).sort(function (a, b) {
+            return genreWeights[b] - genreWeights[a];
+          }).slice(0, 4);
+
           var res = await apiPost('/api/get_recommendations', {
-            seed_artists: seedArtists.slice(0, 4),
-            seed_genres: [],
-            exclude_titles: excludeTitles.slice(0, 20),
-            limit: 16,
-            region: App.discover.region || 'in'
+            seed_artists: seedArtists,
+            seed_genres: seedGenres,
+            exclude_titles: excludeTitles,
+            limit: 18,
+            region: App.discover.region || 'in',
+            variation: App.recommendations.variation || 0
           });
           if (res && res.success && Array.isArray(res.tracks)) {
-            App.recommendations.tracks = res.tracks.map(function (t) { return normalizeTrackPayload(t, 'Made For You'); });
+            App.recommendations.tracks = res.tracks.map(function (t) {
+              var norm = normalizeTrackPayload(t, 'Made For You');
+              norm.match_reason = t.match_reason || '';
+              return norm;
+            });
             App.recommendations.subtitle = res.reason || res.seed_summary || 'Curated discovery mix';
             App.recommendations.loaded = true;
             if (App.view === 'home') renderHome();
@@ -4855,29 +5299,63 @@
           });
         }
         if (!App.recommendations.loaded && !App.recommendations.loading) {
-          loadRecommendations();
+          loadRecommendations(false);
         }
       }
 
-      function createMediaTileCard(track, badgeText, onPlay) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'media-tile-card';
-        var img = document.createElement('img');
-        img.src = track.cover_url || 'assets/icon-192.png';
-        img.alt = '';
-        img.className = 'media-tile-art';
-        img.loading = 'lazy';
-        img.onerror = function () { img.src = 'assets/icon-192.png'; };
+      function createMediaTileCard(track, badgeText, onPlay, opts) {
+        var o = opts || {};
+        var card = document.createElement('article');
+        card.className = 'media-tile-card';
+
+        var tapBtn = document.createElement('button');
+        tapBtn.type = 'button';
+        tapBtn.className = 'media-tile-tap';
+
+        var thumbWrap = document.createElement('div');
+        thumbWrap.className = 'media-tile-thumb-wrap';
+        if (Array.isArray(o.playlistTracks)) {
+          thumbWrap.appendChild(buildPlaylistCoverNode(o.playlistTracks));
+        } else {
+          var img = document.createElement('img');
+          img.src = track.cover_url || 'assets/icon-192.png';
+          img.alt = '';
+          img.className = 'media-tile-art';
+          img.loading = 'lazy';
+          img.onerror = function () { img.src = 'assets/icon-192.png'; };
+          thumbWrap.appendChild(img);
+        }
+
         var title = document.createElement('div');
         title.className = 'media-tile-title truncate';
         title.textContent = track.title || 'Track';
         var sub = document.createElement('div');
         sub.className = 'media-tile-sub truncate';
         sub.textContent = (track.artist || 'Artist') + (badgeText ? (' · ' + badgeText) : '');
-        btn.append(img, title, sub);
-        btn.addEventListener('click', onPlay);
-        return btn;
+
+        tapBtn.append(thumbWrap, title, sub);
+        if (o.matchReason) {
+          var pill = document.createElement('span');
+          pill.className = 'media-tile-reason';
+          pill.textContent = o.matchReason;
+          tapBtn.appendChild(pill);
+        }
+        tapBtn.addEventListener('click', onPlay);
+        card.appendChild(tapBtn);
+
+        if (o.menuTrack) {
+          var moreBtn = document.createElement('button');
+          moreBtn.type = 'button';
+          moreBtn.className = 'media-tile-more-btn';
+          moreBtn.setAttribute('aria-label', 'More actions for ' + (track.title || 'track'));
+          moreBtn.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="19" r="2.2"/></svg>';
+          moreBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            openTrackMenu(o.menuTrack);
+          });
+          card.appendChild(moreBtn);
+        }
+        return card;
       }
 
       function renderHome() {
@@ -4888,6 +5366,7 @@
           var n = App.libraryTracks.length;
           el('homeVaultPill').textContent = n + ' Offline Song' + (n === 1 ? '' : 's');
         }
+        renderDiscoverRegionChips();
         syncInspectAvailabilityBanners();
 
         /* Recently Played */
@@ -4900,7 +5379,7 @@
           App.recentPlays.slice(0, 12).forEach(function (tr, i) {
             recList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Cloud', function () {
               playTrackList(App.recentPlays.slice(), i);
-            }));
+            }, { menuTrack: tr }));
           });
         }
 
@@ -4916,7 +5395,7 @@
           fyTracks.slice(0, 12).forEach(function (tr, i) {
             fyList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Mix', function () {
               playTrackList(fyTracks, i);
-            }));
+            }, { menuTrack: tr, matchReason: tr.match_reason || '' }));
           });
         }
 
@@ -4927,14 +5406,16 @@
           plList.replaceChildren();
           if (plEmpty) plEmpty.classList.toggle('hidden', App.playlists.length > 0);
           App.playlists.forEach(function (pl) {
+            var pTracks = pl.tracks || [];
+            var savedCnt = pTracks.filter(function (t) { return Boolean(t && t.file_path); }).length;
             var fakeCardTrack = {
-              cover_url: (pl.tracks && pl.tracks[0] && pl.tracks[0].cover_url) || 'assets/icon-192.png',
+              cover_url: (pTracks[0] && pTracks[0].cover_url) || 'assets/icon-192.png',
               title: pl.name || 'Playlist',
-              artist: (pl.tracks || []).length + ' songs'
+              artist: pTracks.length + ' song' + (pTracks.length === 1 ? '' : 's') + (savedCnt > 0 ? (' · ' + savedCnt + ' offline') : '')
             };
             plList.appendChild(createMediaTileCard(fakeCardTrack, '', function () {
               openPlaylistDetail(pl.id);
-            }));
+            }, { playlistTracks: pTracks }));
           });
         }
 
@@ -4946,7 +5427,7 @@
           trend.forEach(function (tr, i) {
             trList.appendChild(createMediaTileCard(tr, '#' + (i + 1), function () {
               playTrackList(App.discover.tracks.slice(), i);
-            }));
+            }, { menuTrack: tr }));
           });
         }
 
@@ -4960,7 +5441,7 @@
           vaultSlice.forEach(function (tr, i) {
             vList.appendChild(createMediaTileCard(tr, tr.quality || 'MP3', function () {
               playTrackList(vaultSlice, i);
-            }));
+            }, { menuTrack: tr }));
           });
         }
       }
@@ -5010,6 +5491,40 @@
         syncEqDialogUI();
       }
 
+      function renderEqCurveSvg() {
+        var svg = el('eqCurveSvg');
+        if (!svg) return;
+        var w = 300;
+        var h = 62;
+        var padX = 16;
+        var midY = h / 2;
+        var stepX = (w - padX * 2) / 4;
+        var pts = App.eq.gains.map(function (g, idx) {
+          var v = Math.max(-10, Math.min(10, Number(g) || 0));
+          return { x: padX + idx * stepX, y: midY - (v / 10) * (midY - 7) };
+        });
+        var d = 'M ' + pts[0].x + ' ' + pts[0].y;
+        for (var i = 0; i < pts.length - 1; i++) {
+          var cx = (pts[i].x + pts[i + 1].x) / 2;
+          d += ' C ' + cx + ' ' + pts[i].y + ', ' + cx + ' ' + pts[i + 1].y + ', ' + pts[i + 1].x + ' ' + pts[i + 1].y;
+        }
+        var areaD = d + ' L ' + pts[pts.length - 1].x + ' ' + h + ' L ' + pts[0].x + ' ' + h + ' Z';
+        var dots = pts.map(function (p) {
+          return '<circle cx="' + p.x + '" cy="' + p.y + '" r="3.6" fill="var(--accent)" stroke="#0b0e14" stroke-width="1.5"/>';
+        }).join('');
+        var op = App.eq.enabled ? '1' : '0.42';
+        svg.innerHTML =
+          '<defs><linearGradient id="mEqGrad" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.34"/>' +
+          '<stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/>' +
+          '</linearGradient></defs>' +
+          '<line x1="0" y1="' + midY + '" x2="' + w + '" y2="' + midY + '" stroke="rgba(255,255,255,0.16)" stroke-dasharray="4 4" stroke-width="1"/>' +
+          '<g style="opacity:' + op + ';transition:opacity 0.2s ease;">' +
+          '<path d="' + areaD + '" fill="url(#mEqGrad)"/>' +
+          '<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+          dots + '</g>';
+      }
+
       function syncEqDialogUI() {
         var tog = el('eqToggleBtn');
         var note = el('eqStatusNote');
@@ -5033,10 +5548,13 @@
         document.querySelectorAll('[data-eq-band]').forEach(function (slider) {
           var idx = Number(slider.getAttribute('data-eq-band'));
           var val = Number(App.eq.gains[idx] || 0);
+          var pct = Math.max(0, Math.min(100, ((val + 10) / 20) * 100));
           slider.value = String(val);
+          slider.style.setProperty('--slider-progress', pct + '%');
           var lbl = document.querySelector('[data-eq-val="' + idx + '"]');
           if (lbl) lbl.textContent = (val > 0 ? '+' : '') + val + ' dB';
         });
+        renderEqCurveSvg();
       }
 
       function activateEqIfAudioReady() {
@@ -8352,6 +8870,11 @@
         if (el('homeQuickIngestBtn')) el('homeQuickIngestBtn').addEventListener('click', function () { switchView('ingest'); });
         if (el('homeQuickVaultBtn')) el('homeQuickVaultBtn').addEventListener('click', function () { switchView('library'); });
         if (el('homeInspectResumeBtn')) el('homeInspectResumeBtn').addEventListener('click', function () { switchView('inspector'); });
+        if (el('homeRefreshForYouBtn')) {
+          el('homeRefreshForYouBtn').addEventListener('click', function () {
+            loadRecommendations(true);
+          });
+        }
         if (el('homePlayForYouBtn')) {
           el('homePlayForYouBtn').addEventListener('click', function () {
             if (App.recommendations.tracks.length) playTrackList(App.recommendations.tracks.slice(), 0);
@@ -8407,7 +8930,9 @@
         }
         document.querySelectorAll('.discover-region-btn').forEach(function (btn) {
           btn.addEventListener('click', function () {
-            loadDiscover({ region: btn.getAttribute('data-region'), keepQuery: Boolean(App.discover.query) });
+            var nextReg = btn.getAttribute('data-region');
+            loadDiscover({ region: nextReg, keepQuery: Boolean(App.discover.query) });
+            loadRecommendations(false);
           });
         });
         document.querySelectorAll('.discover-genre-btn').forEach(function (btn) {
@@ -9261,7 +9786,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.8.1';
+          var curVer = res.current_version || '1.8.2';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -9398,7 +9923,7 @@
                 if (previewBox) previewBox.classList.add('hidden');
                 if (isManual) {
                   var curB = Number(res.current_build_number || App.buildNumber || 0);
-                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.8.1') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.8.2') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                   if (res.apk_download_url) {
                     dlBtn.textContent = 'Re-download APK from GitHub Release';
                     dlBtn.classList.remove('hidden');

@@ -12,8 +12,8 @@ android {
         applicationId = "com.beatvault.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 188
-        versionName = "1.8.1"
+        versionCode = 189
+        versionName = "1.8.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

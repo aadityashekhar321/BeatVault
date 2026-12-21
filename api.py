@@ -1326,6 +1326,7 @@ class AppAPI:
         exclude_titles: Optional[List[str]] = None,
         limit: int = 18,
         region: str = "us",
+        variation: int = 0,
     ) -> Dict[str, Any]:
         """Builds personalized taste-weighted mixes diversified across artists."""
         try:
@@ -1335,6 +1336,7 @@ class AppAPI:
                 exclude_titles=exclude_titles,
                 limit=limit,
                 region=region,
+                variation=variation,
             )
         except Exception as e:
             logger.error(f"Recommendations failed: {e}")

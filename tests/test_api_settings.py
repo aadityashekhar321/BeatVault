@@ -609,7 +609,7 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         titles = [t["title"] for t in rec["tracks"]]
         self.assertNotIn("Excluded Hit", titles)
         self.assertIn("Fresh Cut", titles)
-        self.assertEqual(rec["reason"], "Inspired by Arijit Singh")
+        self.assertEqual(rec["reason"], "Inspired by Arijit Singh · Pop")
 
         # 3. Persistent UserPlaylistStore & AppAPI wrapper round-trip
         pl_file = os.path.join(self.test_dir, "playlists.json")
@@ -652,6 +652,89 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
             main_src = mf.read()
         self.assertIn('self.send_header("Access-Control-Allow-Origin", "*")', main_src)
         self.assertIn("Access-Control-Expose-Headers", main_src)
+
+    def test_v182_realtime_charts_canonical_dedupe_and_variation(self):
+        """Verify Apple Music Most-Played chart parsing, canonical dedupe, anti-noise filter & refresh variation."""
+        from discover_service import DiscoverService
+
+        # 1. Real-time Apple Music Most-Played feed.results + batch /lookup hydration
+        modern_chart_payload = {
+            "feed": {
+                "results": [
+                    {
+                        "id": "178001",
+                        "name": "Ashke",
+                        "artistName": "Karan Aujla & MXRCI",
+                        "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg",
+                        "genres": [{"name": "Punjabi Pop"}],
+                        "releaseDate": "2026-12-01",
+                    },
+                    {
+                        "id": "178002",
+                        "name": "Luxury",
+                        "artistName": "Cheema Y & Gur Sidhu",
+                        "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg",
+                        "genres": [{"name": "Pop"}],
+                        "releaseDate": "2026-11-15",
+                    },
+                ]
+            }
+        }
+        lookup_payload = {
+            "results": [
+                {"trackId": 178001, "trackTimeMillis": 185000, "collectionName": "Single", "previewUrl": "https://example.com/178001.m4a"},
+                {"trackId": 178002, "trackTimeMillis": 210000, "collectionName": "Single", "previewUrl": "https://example.com/178002.m4a"},
+            ]
+        }
+        chart_resp = MagicMock(status_code=200)
+        chart_resp.json.return_value = modern_chart_payload
+        lookup_resp = MagicMock(status_code=200)
+        lookup_resp.json.return_value = lookup_payload
+
+        svc = DiscoverService(cache_ttl_sec=60.0)
+        with patch("discover_service.requests.get", side_effect=[chart_resp, lookup_resp]):
+            res = svc.discover_music(category="trending", region="in", limit=10)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["chart_source"], "Apple Music Most-Played Charts")
+        self.assertEqual([t["title"] for t in res["tracks"]], ["Ashke", "Luxury"])
+        self.assertEqual(res["tracks"][0]["duration_formatted"], "3:05")
+        self.assertEqual(res["tracks"][1]["duration_formatted"], "3:30")
+
+        # 2. Canonical fuzzy title dedupe, anti-noise filtering & variation mix rotation
+        pool_resp = MagicMock(status_code=200)
+        pool_resp.json.return_value = {
+            "results": [
+                {"trackId": 11, "trackName": "Blinding Lights (Slowed + Reverb)", "artistName": "The Weeknd", "trackTimeMillis": 200000, "primaryGenreName": "Synthwave"},
+                {"trackId": 12, "trackName": "Blinding Lights - Karaoke Version", "artistName": "The Weeknd", "trackTimeMillis": 200000, "primaryGenreName": "Synthwave"},
+                {"trackId": 13, "trackName": "Starboy", "artistName": "The Weeknd & Daft Punk", "trackTimeMillis": 230000, "primaryGenreName": "Pop"},
+                {"trackId": 14, "trackName": "Save Your Tears", "artistName": "The Weeknd", "trackTimeMillis": 215000, "primaryGenreName": "Pop"},
+                {"trackId": 15, "trackName": "Instant Crush", "artistName": "Daft Punk", "trackTimeMillis": 337000, "primaryGenreName": "Electronic"},
+                {"trackId": 16, "trackName": "One More Time", "artistName": "Daft Punk", "trackTimeMillis": 320000, "primaryGenreName": "Electronic"},
+            ]
+        }
+        with patch("discover_service.requests.get", return_value=pool_resp):
+            rec0 = svc.get_recommendations(
+                seed_artists=["The Weeknd", "Daft Punk"],
+                seed_genres=["Music", "Pop", "Electronic"],
+                exclude_titles=["Blinding Lights"],
+                limit=4,
+                region="us",
+                variation=0,
+            )
+            rec2 = svc.get_recommendations(
+                seed_artists=["The Weeknd", "Daft Punk"],
+                seed_genres=["Music", "Pop", "Electronic"],
+                exclude_titles=["Blinding Lights"],
+                limit=4,
+                region="us",
+                variation=2,
+            )
+        self.assertTrue(rec0["success"])
+        self.assertTrue(rec2["success"])
+        titles0 = [t["title"] for t in rec0["tracks"]]
+        self.assertFalse(any("Blinding Lights" in t for t in titles0), f"Must block Slowed/Remix & Karaoke variants: {titles0}")
+        self.assertTrue(all(t.get("match_reason") for t in rec0["tracks"]), "Each recommended track must expose a clear match_reason")
+        self.assertNotEqual([t["title"] for t in rec0["tracks"]], [t["title"] for t in rec2["tracks"]], "Refresh variation must rotate ordering")
 
 
 if __name__ == "__main__":

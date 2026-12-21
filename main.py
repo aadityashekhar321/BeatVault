@@ -470,11 +470,11 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
-                      get_recommendations: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us') => {
+                      get_recommendations: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us', variation = 0) => {
                         const r = await fetch('/api/get_recommendations', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region})
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation})
                         });
                         return await r.json();
                       },
@@ -772,6 +772,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("exclude_titles", []),
                     payload.get("limit", 18),
                     payload.get("region", "us"),
+                    payload.get("variation", 0),
                 )
                 self._send_json(res)
 

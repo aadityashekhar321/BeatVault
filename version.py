@@ -8,7 +8,7 @@ import os
 import sys
 from typing import Dict, Any
 
-__version__ = "1.8.1"
+__version__ = "1.8.2"
 BUILD_ID = "2026.12-STABLE"
 
 

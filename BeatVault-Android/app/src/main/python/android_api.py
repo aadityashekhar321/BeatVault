@@ -1899,6 +1899,7 @@ class AndroidAppAPI:
         exclude_titles: Optional[List[str]] = None,
         limit: int = 18,
         region: str = "us",
+        variation: int = 0,
     ) -> Dict[str, Any]:
         """Generates personalized recommendations from listening and library signals."""
         try:
@@ -1908,6 +1909,7 @@ class AndroidAppAPI:
                 exclude_titles=exclude_titles,
                 limit=limit,
                 region=region,
+                variation=variation,
             )
         except Exception as e:
             logger.error(f"Android recommendations failed: {e}")

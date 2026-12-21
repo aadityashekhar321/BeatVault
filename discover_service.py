@@ -32,20 +32,49 @@ GENRE_QUERIES: Dict[str, str] = {
     "desi": "bollywood hindi punjabi hits",
     "electronic": "electronic dance",
     "lofi": "lofi chill beats",
-    "rock": "rock classics",
+    "rock": "rock hits",
     "indie": "indie alternative",
     "r&b": "r&b soul",
-    "jazz": "jazz instrumental",
+    "jazz": "jazz chill",
+    "workout": "workout gym pump hits",
 }
+
+_GENRE_MATCH_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "pop": ("pop", "dance pop", "synth"),
+    "hip-hop": ("hip-hop", "hip hop", "rap", "trap", "punjabi"),
+    "desi": ("indian", "bollywood", "hindi", "punjabi", "desi", "tollywood", "tamil", "filmi", "bhangra"),
+    "electronic": ("electronic", "dance", "house", "edm", "techno"),
+    "lofi": ("chill", "ambient", "downtempo", "lo-fi", "lofi", "easy listening"),
+    "rock": ("rock", "alternative", "metal", "punk"),
+    "indie": ("indie", "alternative", "singer/songwriter", "folk"),
+    "r&b": ("r&b", "soul", "funk"),
+    "jazz": ("jazz", "blues", "instrumental"),
+    "workout": ("hip-hop", "rap", "electronic", "dance", "fitness", "rock"),
+}
+
+_NOISE_VARIANT_RE = re.compile(
+    r"\b(?:karaoke|tribute|ringtone|instrumental cover|originally performed|"
+    r"8d audio|slowed|reverb|sped up|nightcore|lo-fi flip)\b",
+    re.IGNORECASE,
+)
+
+_CANONICAL_SUFFIX_RE = re.compile(
+    r"\s*[\(\[](?:feat\.?|ft\.?|with|from|remix|slowed|reverb|sped up|lofi|acoustic|"
+    r"live|remaster(?:ed)?|radio edit|version|explicit|clean)[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+
+_GENERIC_GENRES = {"music", "single", "song", "audio", "unknown", "track", "vault local", "online stream", "30s preview"}
 
 
 class DiscoverService:
-    """Provides region-aware chart discovery, online catalog search, and taste recommendations."""
+    """Provides region-aware live streaming chart discovery, search, and personalized recommendations."""
 
     def __init__(self, cache_ttl_sec: float = 180.0):
         self._cache_ttl = float(cache_ttl_sec)
         self._cache_lock = threading.Lock()
         self._cache: Dict[Tuple[str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
+        self._chart_cache: Dict[Tuple[str, int], Tuple[float, List[Dict[str, Any]]]] = {}
 
     @staticmethod
     def normalize_region(region: Optional[str]) -> str:
@@ -53,6 +82,29 @@ class DiscoverService:
         if raw in ("global", "world", "all"):
             return "us"
         return raw if raw in SUPPORTED_REGIONS else "us"
+
+    @staticmethod
+    def _canonical_title(title: Any) -> str:
+        s = str(title or "").strip().lower()
+        s = _CANONICAL_SUFFIX_RE.sub("", s)
+        s = re.sub(r"\s*-\s*(?:slowed|reverb|remix|sped up|acoustic|live|from\b).*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"[^a-z0-9\s]", " ", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    @staticmethod
+    def _split_artists(raw_artist: Any) -> List[str]:
+        s = str(raw_artist or "").strip()
+        if not s or s.lower() in ("unknown artist", "unknown"):
+            return []
+        parts = re.split(r"\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*", s, flags=re.IGNORECASE)
+        clean: List[str] = []
+        seen = set()
+        for p in parts:
+            t = p.strip()
+            if len(t) >= 2 and t.lower() not in seen:
+                seen.add(t.lower())
+                clean.append(t)
+        return clean or [s]
 
     @staticmethod
     def _format_duration(dur_ms: Any) -> Tuple[int, str]:
@@ -75,6 +127,28 @@ class DiscoverService:
         upgraded = re.sub(r"/\d+x\d+bb\.", "/600x600bb.", upgraded)
         return upgraded
 
+    @staticmethod
+    def _pick_specific_genre(raw_genres: Any, default: str = "Music") -> str:
+        if isinstance(raw_genres, str):
+            return raw_genres.strip() or default
+        if isinstance(raw_genres, list):
+            for g in raw_genres:
+                name = str(g.get("name", "") if isinstance(g, dict) else g).strip()
+                if name and name.lower() != "music":
+                    return name
+            if raw_genres:
+                first = raw_genres[0]
+                return str(first.get("name", "") if isinstance(first, dict) else first).strip() or default
+        return default
+
+    @staticmethod
+    def _genre_matches_category(track_genre: str, category: str) -> bool:
+        keywords = _GENRE_MATCH_KEYWORDS.get(category)
+        if not keywords:
+            return False
+        g_low = str(track_genre or "").lower()
+        return any(kw in g_low for kw in keywords)
+
     def discover_music(
         self,
         query: str = "",
@@ -83,9 +157,9 @@ class DiscoverService:
         region: str = "us",
     ) -> Dict[str, Any]:
         """
-        Discovers online tracks via search query or curated genre/region feeds.
-        Returns normalized track metadata with artwork and preview URLs (full playback
-        is routed via OnlineStreamResolver on demand).
+        Discovers real-time streaming chart tracks or online search results.
+        Trending uses live Apple Music Most-Played streaming charts (not stale iTunes store sales),
+        falling back gracefully to legacy RSS/Search if unavailable.
         """
         try:
             limit_val = max(1, min(50, int(limit or 24)))
@@ -95,6 +169,7 @@ class DiscoverService:
         clean_query = (query or "").strip()
         clean_cat = (category or "trending").strip().lower()
         clean_region = self.normalize_region(region)
+        region_label = SUPPORTED_REGIONS.get(clean_region, {}).get("label", clean_region.upper())
 
         cache_key = (clean_region, clean_cat, clean_query.lower(), limit_val)
         now = time.monotonic()
@@ -106,8 +181,9 @@ class DiscoverService:
                 return res_copy
 
         tracks: List[Dict[str, Any]] = []
+        seen_keys = set()
 
-        # 1. Try regional iTunes RSS Top Songs when browsing Trending without a search query
+        # 1. Real-time regional streaming charts for Trending (and chart-backed Genre filtering)
         if not clean_query and clean_cat == "trending":
             tracks = self._fetch_rss_trending(clean_region, limit_val)
             if not tracks and clean_region != "us":
@@ -115,6 +191,8 @@ class DiscoverService:
             if tracks:
                 result = {
                     "success": True,
+                    "title": f"{region_label} Live Top {len(tracks)}",
+                    "chart_source": "Apple Music Most-Played Charts",
                     "tracks": tracks,
                     "category": clean_cat,
                     "query": clean_query,
@@ -123,66 +201,103 @@ class DiscoverService:
                 self._store_cache(cache_key, result)
                 return result
 
-        # 2. Fallback / Query Search via iTunes Search API
-        base_term = clean_query or GENRE_QUERIES.get(clean_cat, clean_cat or "top hits")
-        if not clean_query and clean_region == "in" and clean_cat in ("trending", "pop"):
-            base_term = f"indian {base_term}" if "indian" not in base_term else base_term
+        if not clean_query and clean_cat != "trending":
+            live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 40))
+            for t in live_chart:
+                if self._genre_matches_category(t.get("genre", ""), clean_cat):
+                    key = f"{str(t.get('artist', '')).lower()}|{self._canonical_title(t.get('title'))}"
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        tracks.append(dict(t))
+                        if len(tracks) >= limit_val:
+                            break
 
-        try:
-            resp = requests.get(
-                "https://itunes.apple.com/search",
-                params={
-                    "term": base_term,
-                    "entity": "song",
-                    "country": clean_region,
-                    "limit": limit_val,
-                },
-                timeout=7,
-            )
-            if resp.status_code != 200:
-                return {"success": False, "error": f"Discovery search returned status {resp.status_code}"}
+        # 2. Online Search (or supplement remaining genre slots)
+        if len(tracks) < limit_val:
+            base_term = clean_query or GENRE_QUERIES.get(clean_cat, clean_cat or "top hits")
+            if not clean_query and clean_region == "in" and clean_cat in ("trending", "pop"):
+                base_term = f"indian {base_term}" if "indian" not in base_term else base_term
+            elif not clean_query and clean_region == "kr" and clean_cat in ("trending", "pop"):
+                base_term = "k-pop trending hits"
+            elif not clean_query and clean_region == "jp" and clean_cat in ("trending", "pop"):
+                base_term = "j-pop top hits"
 
-            results = resp.json().get("results", [])
-            for idx, item in enumerate(results):
-                title = (item.get("trackName") or "").strip()
-                artist = (item.get("artistName") or "").strip()
-                if not title:
-                    continue
-                dur_ms, dur_fmt = self._format_duration(item.get("trackTimeMillis", 0))
-                artwork = self._upgrade_artwork(item.get("artworkUrl100", ""))
+            try:
+                resp = requests.get(
+                    "https://itunes.apple.com/search",
+                    params={
+                        "term": base_term,
+                        "entity": "song",
+                        "country": clean_region,
+                        "limit": min(50, limit_val * 2),
+                    },
+                    timeout=(5, 8),
+                )
+                if resp.status_code != 200 and not tracks:
+                    return {"success": False, "error": f"Discovery search returned status {resp.status_code}"}
 
-                tracks.append({
-                    "index": idx + 1,
-                    "id": f"discover_{item.get('trackId', idx + 1)}",
-                    "title": title,
-                    "artist": artist or "Unknown Artist",
-                    "album": item.get("collectionName", "Single"),
-                    "genre": item.get("primaryGenreName", "Music"),
-                    "duration_ms": dur_ms,
-                    "duration_formatted": dur_fmt,
-                    "cover_url": artwork,
-                    "audio_preview": item.get("previewUrl", ""),
-                    "source": "online",
-                    "status": "queued",
-                    "status_message": "Online",
-                    "progress": 0,
-                    "selected": True,
-                    "duplicate_info": None,
-                })
+                if resp.status_code == 200:
+                    results = resp.json().get("results", [])
+                    for item in results:
+                        title = (item.get("trackName") or "").strip()
+                        artist = (item.get("artistName") or "").strip()
+                        if not title:
+                            continue
+                        if not clean_query and _NOISE_VARIANT_RE.search(title):
+                            continue
+                        key = f"{artist.lower()}|{self._canonical_title(title)}"
+                        if key in seen_keys:
+                            continue
+                        seen_keys.add(key)
 
-            result = {
-                "success": True,
-                "tracks": tracks,
-                "category": clean_cat,
-                "query": clean_query,
-                "region": clean_region,
-            }
-            if tracks:
-                self._store_cache(cache_key, result)
-            return result
-        except Exception as e:
-            logger.error(f"Online music discovery error: {e}")
-            return {"success": False, "error": str(e)}
+                        dur_ms, dur_fmt = self._format_duration(item.get("trackTimeMillis", 0))
+                        artwork = self._upgrade_artwork(item.get("artworkUrl100", ""))
+                        tracks.append({
+                            "index": len(tracks) + 1,
+                            "id": f"discover_{item.get('trackId', len(tracks) + 1)}",
+                            "title": title,
+                            "artist": artist or "Unknown Artist",
+                            "album": item.get("collectionName", "Single"),
+                            "genre": item.get("primaryGenreName", "Music"),
+                            "release_date": str(item.get("releaseDate") or "")[:10],
+                            "duration_ms": dur_ms,
+                            "duration_formatted": dur_fmt,
+                            "cover_url": artwork,
+                            "audio_preview": item.get("previewUrl", ""),
+                            "source": "online",
+                            "status": "queued",
+                            "status_message": "Online",
+                            "progress": 0,
+                            "selected": True,
+                            "duplicate_info": None,
+                        })
+                        if len(tracks) >= limit_val:
+                            break
+            except Exception as e:
+                logger.error(f"Online music discovery error: {e}")
+                if not tracks:
+                    return {"success": False, "error": str(e)}
+
+        for idx, t in enumerate(tracks):
+            t["index"] = idx + 1
+
+        feed_title = (
+            f'Results for "{clean_query}"'
+            if clean_query
+            else f"{region_label} · {clean_cat.title()}"
+        )
+        result = {
+            "success": True,
+            "title": feed_title,
+            "chart_source": "Apple Music Charts & Catalog" if not clean_query else "Online Search",
+            "tracks": tracks,
+            "category": clean_cat,
+            "query": clean_query,
+            "region": clean_region,
+        }
+        if tracks:
+            self._store_cache(cache_key, result)
+        return result
 
     def _store_cache(self, cache_key: Tuple[str, str, str, int], result: Dict[str, Any]) -> None:
         with self._cache_lock:
@@ -194,71 +309,140 @@ class DiscoverService:
             self._cache[cache_key] = (time.monotonic(), cached_copy)
 
     def _fetch_rss_trending(self, region: str, limit_val: int) -> List[Dict[str, Any]]:
+        chart_limit = max(1, min(50, int(limit_val or 25)))
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._chart_cache.get((region, chart_limit))
+            if cached and (now - cached[0]) < self._cache_ttl:
+                return [dict(t) for t in cached[1]]
+
         tracks: List[Dict[str, Any]] = []
+        # 1. Primary: Official Apple Music Most-Played streaming chart
         try:
-            rss_url = f"https://itunes.apple.com/{region}/rss/topsongs/limit={limit_val}/json"
-            rss_resp = requests.get(rss_url, timeout=6)
-            if rss_resp.status_code != 200:
-                return []
-            entries = rss_resp.json().get("feed", {}).get("entry", [])
-            if isinstance(entries, dict):
-                entries = [entries]
-            for idx, entry in enumerate(entries):
-                title = (entry.get("im:name") or {}).get("label", "Unknown Title")
-                artist = (entry.get("im:artist") or {}).get("label", "Unknown Artist")
-                album = ((entry.get("im:collection") or {}).get("im:name") or {}).get("label", "Single")
-                genre = ((entry.get("category") or {}).get("attributes") or {}).get("label", "Music")
-                raw_id = ((entry.get("id") or {}).get("attributes") or {}).get("im:id") or f"rss_{idx + 1}"
-
-                images = entry.get("im:image") or []
-                artwork = ""
-                if isinstance(images, list) and images:
-                    artwork = self._upgrade_artwork(images[-1].get("label", ""))
-
-                preview_url = ""
-                dur_ms = 0
-                links = entry.get("link") or []
-                if isinstance(links, dict):
-                    links = [links]
-                for lnk in links:
-                    attrs = lnk.get("attributes") or {}
-                    if attrs.get("rel") == "enclosure" or str(attrs.get("type", "")).startswith("audio/"):
-                        preview_url = attrs.get("href", "")
-                        dur_node = lnk.get("im:duration") or {}
-                        try:
-                            dur_ms = int(dur_node.get("label", 0))
-                        except (TypeError, ValueError):
-                            dur_ms = 0
-                        break
-
-                dur_ms_clean, dur_fmt = self._format_duration(dur_ms)
-                tracks.append({
-                    "index": idx + 1,
-                    "id": f"discover_{raw_id}",
-                    "title": title,
-                    "artist": artist,
-                    "album": album,
-                    "genre": genre,
-                    "duration_ms": dur_ms_clean,
-                    "duration_formatted": dur_fmt,
-                    "cover_url": artwork,
-                    "audio_preview": preview_url,
-                    "source": "online",
-                    "status": "queued",
-                    "status_message": "Online",
-                    "progress": 0,
-                    "selected": True,
-                    "duplicate_info": None,
-                })
-
-            if tracks:
-                self._hydrate_rss_durations(tracks, region)
+            modern_url = f"https://rss.marketingtools.apple.com/api/v2/{region}/music/most-played/{chart_limit}/songs.json"
+            modern_resp = requests.get(modern_url, timeout=(5, 9))
+            if modern_resp.status_code == 200:
+                payload = modern_resp.json() or {}
+                feed = payload.get("feed") if isinstance(payload, dict) else {}
+                if isinstance(feed, dict) and isinstance(feed.get("results"), list):
+                    tracks = self._parse_apple_most_played_results(feed["results"], region)
+                elif isinstance(feed, dict) and feed.get("entry") is not None:
+                    tracks = self._parse_legacy_itunes_entries(feed.get("entry"), region)
         except Exception as e:
-            logger.warning(f"RSS trending feed failed for '{region}': {e}")
+            logger.warning(f"Apple Music Most-Played chart fetch failed for '{region}': {e}")
+
+        # 2. Fallback: Legacy iTunes Store RSS (if primary fails or empty)
+        if not tracks:
+            try:
+                rss_url = f"https://itunes.apple.com/{region}/rss/topsongs/limit={chart_limit}/json"
+                rss_resp = requests.get(rss_url, timeout=(5, 8))
+                if rss_resp.status_code == 200:
+                    payload = rss_resp.json() or {}
+                    feed = payload.get("feed") if isinstance(payload, dict) else {}
+                    if isinstance(feed, dict) and feed.get("entry") is not None:
+                        tracks = self._parse_legacy_itunes_entries(feed.get("entry"), region)
+                    elif isinstance(feed, dict) and isinstance(feed.get("results"), list):
+                        tracks = self._parse_apple_most_played_results(feed["results"], region)
+            except Exception as e:
+                logger.warning(f"Fallback RSS trending feed failed for '{region}': {e}")
+
+        if tracks:
+            self._hydrate_rss_durations(tracks, region)
+            with self._cache_lock:
+                self._chart_cache[(region, chart_limit)] = (time.monotonic(), [dict(t) for t in tracks])
         return tracks
 
+    def _parse_apple_most_played_results(self, results: List[Dict[str, Any]], region: str) -> List[Dict[str, Any]]:
+        parsed: List[Dict[str, Any]] = []
+        for idx, item in enumerate(results):
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("name") or "").strip()
+            artist = str(item.get("artistName") or "").strip()
+            if not title:
+                continue
+            raw_id = str(item.get("id") or f"am_{region}_{idx + 1}")
+            genre = self._pick_specific_genre(item.get("genres"), "Music")
+            artwork = self._upgrade_artwork(str(item.get("artworkUrl100") or ""))
+            parsed.append({
+                "index": idx + 1,
+                "chart_rank": idx + 1,
+                "id": f"discover_{raw_id}",
+                "title": title,
+                "artist": artist or "Unknown Artist",
+                "album": str(item.get("collectionName") or "Top Charts"),
+                "genre": genre,
+                "release_date": str(item.get("releaseDate") or "")[:10],
+                "duration_ms": 0,
+                "duration_formatted": "--:--",
+                "cover_url": artwork,
+                "audio_preview": "",
+                "source": "online",
+                "status": "queued",
+                "status_message": f"#{idx + 1} Chart",
+                "progress": 0,
+                "selected": True,
+                "duplicate_info": None,
+            })
+        return parsed
+
+    def _parse_legacy_itunes_entries(self, raw_entries: Any, region: str) -> List[Dict[str, Any]]:
+        entries = [raw_entries] if isinstance(raw_entries, dict) else (raw_entries if isinstance(raw_entries, list) else [])
+        parsed: List[Dict[str, Any]] = []
+        for idx, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                continue
+            title = (entry.get("im:name") or {}).get("label", "Unknown Title")
+            artist = (entry.get("im:artist") or {}).get("label", "Unknown Artist")
+            album = ((entry.get("im:collection") or {}).get("im:name") or {}).get("label", "Single")
+            genre = ((entry.get("category") or {}).get("attributes") or {}).get("label", "Music")
+            raw_id = ((entry.get("id") or {}).get("attributes") or {}).get("im:id") or f"rss_{region}_{idx + 1}"
+
+            images = entry.get("im:image") or []
+            artwork = ""
+            if isinstance(images, list) and images:
+                artwork = self._upgrade_artwork(images[-1].get("label", ""))
+
+            preview_url = ""
+            dur_ms = 0
+            links = entry.get("link") or []
+            if isinstance(links, dict):
+                links = [links]
+            for lnk in links:
+                attrs = lnk.get("attributes") or {}
+                if attrs.get("rel") == "enclosure" or str(attrs.get("type", "")).startswith("audio/"):
+                    preview_url = attrs.get("href", "")
+                    dur_node = lnk.get("im:duration") or {}
+                    try:
+                        dur_ms = int(dur_node.get("label", 0))
+                    except (TypeError, ValueError):
+                        dur_ms = 0
+                    break
+
+            dur_ms_clean, dur_fmt = self._format_duration(dur_ms)
+            parsed.append({
+                "index": idx + 1,
+                "chart_rank": idx + 1,
+                "id": f"discover_{raw_id}",
+                "title": title,
+                "artist": artist,
+                "album": album,
+                "genre": genre,
+                "duration_ms": dur_ms_clean,
+                "duration_formatted": dur_fmt,
+                "cover_url": artwork,
+                "audio_preview": preview_url,
+                "source": "online",
+                "status": "queued",
+                "status_message": f"#{idx + 1} Chart",
+                "progress": 0,
+                "selected": True,
+                "duplicate_info": None,
+            })
+        return parsed
+
     def _hydrate_rss_durations(self, tracks: List[Dict[str, Any]], region: str) -> None:
-        """Batch-queries iTunes Lookup API so chart entries carry full track durations instead of 30s previews."""
+        """Batch-queries iTunes Lookup API so chart entries carry full track durations, album names, and previews."""
         try:
             raw_ids = [
                 t["id"].replace("discover_", "")
@@ -270,23 +454,31 @@ class DiscoverService:
             lookup_resp = requests.get(
                 "https://itunes.apple.com/lookup",
                 params={"id": ",".join(raw_ids[:50]), "country": region},
-                timeout=5,
+                timeout=(4, 6),
             )
             if lookup_resp.status_code != 200:
                 return
-            dur_by_id: Dict[str, int] = {}
+            meta_by_id: Dict[str, Dict[str, Any]] = {}
             for item in lookup_resp.json().get("results", []):
                 tid = str(item.get("trackId", ""))
-                tms = item.get("trackTimeMillis", 0) or 0
-                if tid and tms > 31000:
-                    dur_by_id[tid] = tms
+                if tid:
+                    meta_by_id[tid] = item
             for t in tracks:
                 tid = t["id"].replace("discover_", "")
-                real_ms = dur_by_id.get(tid, 0)
-                if real_ms > 0:
+                item = meta_by_id.get(tid)
+                if not item:
+                    continue
+                real_ms = item.get("trackTimeMillis", 0) or 0
+                if real_ms > 31000:
                     t["duration_ms"] = real_ms
                     sec = int(real_ms / 1000)
                     t["duration_formatted"] = f"{sec // 60}:{sec % 60:02d}"
+                if not t.get("audio_preview") and item.get("previewUrl"):
+                    t["audio_preview"] = item.get("previewUrl", "")
+                if item.get("collectionName") and t.get("album") in ("Top Charts", "Single", ""):
+                    t["album"] = item.get("collectionName", "")
+                if item.get("primaryGenreName") and str(t.get("genre", "")).lower() in _GENERIC_GENRES:
+                    t["genre"] = item.get("primaryGenreName", t.get("genre", "Music"))
         except Exception as lookup_err:
             logger.debug(f"Batch duration lookup skipped: {lookup_err}")
 
@@ -297,46 +489,181 @@ class DiscoverService:
         exclude_titles: Optional[List[str]] = None,
         limit: int = 18,
         region: str = "us",
+        variation: int = 0,
     ) -> Dict[str, Any]:
         """
-        Personalized taste-weighted discovery mix using recent plays, likes, library artists,
-        and genres. Scores, diversifies (max 2 tracks per artist), and deduplicates candidates.
+        High-accuracy personalized mix combining weighted listening seeds (plays, favorites,
+        playlists, vault library), collaborator expansion, canonical fuzzy deduplication,
+        anti-noise studio filtering, and regional chart taste intersection.
         """
         try:
             limit_val = max(1, min(36, int(limit or 18)))
         except (TypeError, ValueError):
             limit_val = 18
 
+        try:
+            var_idx = max(0, int(variation or 0))
+        except (TypeError, ValueError):
+            var_idx = 0
+
         clean_region = self.normalize_region(region)
-        artists = [str(a).strip() for a in (seed_artists or []) if str(a).strip()][:4]
-        genres = [str(g).strip() for g in (seed_genres or []) if str(g).strip()][:3]
-        excluded = {str(t).strip().lower() for t in (exclude_titles or []) if str(t).strip()}
+
+        # Clean & expand multi-artist credits without losing exact priority ordering
+        raw_artists = [str(a).strip() for a in (seed_artists or []) if str(a).strip()]
+        artists: List[str] = []
+        seen_art = set()
+        for raw_a in raw_artists:
+            for part in self._split_artists(raw_a):
+                pl = part.lower()
+                if pl not in seen_art and pl not in ("various artists", "unknown", "unknown artist"):
+                    seen_art.add(pl)
+                    artists.append(part)
+                if len(artists) >= 6:
+                    break
+            if len(artists) >= 6:
+                break
+
+        genres: List[str] = []
+        seen_gen = set()
+        for raw_g in (seed_genres or []):
+            gs = str(raw_g).strip()
+            gl = gs.lower()
+            if gs and gl not in _GENERIC_GENRES and gl not in seen_gen:
+                seen_gen.add(gl)
+                genres.append(gs)
+            if len(genres) >= 4:
+                break
+
+        excluded_raw = {str(t).strip().lower() for t in (exclude_titles or []) if str(t).strip()}
+        excluded_canon = {self._canonical_title(t) for t in excluded_raw if self._canonical_title(t)}
 
         has_personal_seeds = bool(artists or genres)
+        rot_artists = (artists[var_idx % len(artists):] + artists[:var_idx % len(artists)]) if (var_idx > 0 and len(artists) > 1) else artists
+        rot_genres = (genres[var_idx % len(genres):] + genres[:var_idx % len(genres)]) if (var_idx > 0 and len(genres) > 1) else genres
         queries: List[Dict[str, Any]] = []
-        for a in artists[:3]:
-            queries.append({"term": a, "weight": 3, "kind": "artist"})
-        for g in genres[:2]:
-            queries.append({"term": f"{g} hits", "weight": 2, "kind": "genre"})
+        for idx, a in enumerate(rot_artists[:4]):
+            # Higher weight to top-ranked favorite/recently played artists
+            queries.append({"term": a, "weight": max(3, 6 - idx), "kind": "artist"})
+        for g in rot_genres[:2]:
+            region_hint = "hindi punjabi " if (clean_region == "in" and "bollywood" not in g.lower() and "hindi" not in g.lower() and "desi" not in g.lower()) else ""
+            queries.append({"term": f"{region_hint}{g} hits", "weight": 3, "kind": "genre"})
         if not queries:
             if clean_region == "in":
-                queries = [
-                    {"term": "arijit singh chill", "weight": 2, "kind": "discovery"},
-                    {"term": "indian indie hits", "weight": 2, "kind": "discovery"},
-                    {"term": "lofi bollywood chill", "weight": 2, "kind": "discovery"},
+                fallback_pool = [
+                    {"term": "hindi romantic hits", "weight": 2, "kind": "discovery"},
+                    {"term": "punjabi top hits", "weight": 2, "kind": "discovery"},
+                    {"term": "indian indie chill", "weight": 2, "kind": "discovery"},
+                    {"term": "bollywood acoustic soulful", "weight": 2, "kind": "discovery"},
+                    {"term": "hindi sufi lo-fi", "weight": 2, "kind": "discovery"},
                 ]
             else:
-                queries = [
+                fallback_pool = [
                     {"term": "indie electronic chill", "weight": 2, "kind": "discovery"},
-                    {"term": "synthwave pop hits", "weight": 2, "kind": "discovery"},
+                    {"term": "modern synthwave pop", "weight": 2, "kind": "discovery"},
                     {"term": "modern r&b soul", "weight": 2, "kind": "discovery"},
+                    {"term": "alt pop essentials", "weight": 2, "kind": "discovery"},
+                    {"term": "chill late night beats", "weight": 2, "kind": "discovery"},
                 ]
+            rot_start = var_idx % len(fallback_pool)
+            queries = (fallback_pool[rot_start:] + fallback_pool[:rot_start])[:3]
 
         candidates: List[Dict[str, Any]] = []
         seen_keys = set()
         seed_artists_lower = {a.lower() for a in artists}
         seed_genres_lower = {g.lower() for g in genres}
+        discovered_collabs: Dict[str, int] = {}
 
+        def _is_excluded(title_val: str) -> bool:
+            tl = title_val.lower()
+            tc = self._canonical_title(title_val)
+            return tl in excluded_raw or (tc and tc in excluded_canon)
+
+        def _score_and_append(item_dict: Dict[str, Any], base_weight: int, source_kind: str) -> None:
+            title = str(item_dict.get("trackName") or item_dict.get("title") or "").strip()
+            artist = str(item_dict.get("artistName") or item_dict.get("artist") or "").strip()
+            if not title or not artist or _is_excluded(title):
+                return
+            if _NOISE_VARIANT_RE.search(title):
+                return
+
+            canon_t = self._canonical_title(title)
+            primary_a = (self._split_artists(artist) or [artist])[0].lower()
+            key = f"{primary_a}|{canon_t or title.lower()}"
+            if key in seen_keys:
+                return
+            seen_keys.add(key)
+
+            if "trackTimeMillis" in item_dict or "trackName" in item_dict:
+                dur_ms, dur_fmt = self._format_duration(item_dict.get("trackTimeMillis", 0))
+                artwork = self._upgrade_artwork(str(item_dict.get("artworkUrl100") or ""))
+                genre = str(item_dict.get("primaryGenreName") or "Music")
+                album = str(item_dict.get("collectionName") or "Single")
+                preview = str(item_dict.get("previewUrl") or "")
+                rel_date = str(item_dict.get("releaseDate") or "")[:10]
+                tid = f"rec_{item_dict.get('trackId', len(candidates) + 1)}"
+            else:
+                dur_ms = int(item_dict.get("duration_ms") or 0)
+                dur_fmt = str(item_dict.get("duration_formatted") or "--:--")
+                artwork = str(item_dict.get("cover_url") or "")
+                genre = str(item_dict.get("genre") or "Music")
+                album = str(item_dict.get("album") or "Top Charts")
+                preview = str(item_dict.get("audio_preview") or "")
+                rel_date = str(item_dict.get("release_date") or "")[:10]
+                tid = str(item_dict.get("id") or f"rec_chart_{len(candidates) + 1}")
+
+            score = float(base_weight)
+            match_tags: List[str] = []
+
+            artist_parts_low = [p.lower() for p in self._split_artists(artist)]
+            matched_seed_art = next((a for a in artists if a.lower() in artist_parts_low or a.lower() in artist.lower()), "")
+            if matched_seed_art:
+                score += 2.5
+                match_tags.append(f"Because you listen to {matched_seed_art}")
+                for co in self._split_artists(artist):
+                    if co.lower() not in seed_artists_lower:
+                        discovered_collabs[co] = discovered_collabs.get(co, 0) + 1
+
+            genre_low = genre.lower()
+            matched_seed_gen = next((g for g in genres if g.lower() in genre_low or genre_low in g.lower()), "")
+            if matched_seed_gen:
+                score += 3.0
+                if not match_tags:
+                    match_tags.append(f"Matches your {genre} taste")
+
+            if source_kind == "chart":
+                score += 2.5
+                if not match_tags:
+                    match_tags.append(f"Trending in {genre}")
+
+            if dur_ms >= 90000:
+                score += 1.0
+            if rel_date >= "2024":
+                score += 0.8
+
+            candidates.append({
+                "id": tid,
+                "title": title,
+                "artist": artist,
+                "album": album,
+                "genre": genre,
+                "release_date": rel_date,
+                "duration_ms": dur_ms,
+                "duration_formatted": dur_fmt,
+                "cover_url": artwork,
+                "audio_preview": preview,
+                "match_reason": match_tags[0] if match_tags else (f"Recommended {genre}" if genre.lower() not in _GENERIC_GENRES else "Curated for your mix"),
+                "source": "online",
+                "status": "queued",
+                "status_message": "Recommended",
+                "progress": 0,
+                "selected": True,
+                "duplicate_info": None,
+                "_primary_artist": primary_a,
+                "_score": score,
+            })
+
+        # 1. Fetch seed-based candidates from catalog
+        fetch_limit = 16 if var_idx > 0 else 12
         for q in queries:
             try:
                 resp = requests.get(
@@ -345,82 +672,103 @@ class DiscoverService:
                         "term": q["term"],
                         "entity": "song",
                         "country": clean_region,
-                        "limit": 10,
+                        "limit": fetch_limit,
                     },
-                    timeout=5,
+                    timeout=(4, 6),
                 )
                 if resp.status_code != 200:
                     continue
                 for item in resp.json().get("results", []):
-                    title = (item.get("trackName") or "").strip()
-                    artist = (item.get("artistName") or "").strip()
-                    if not title or not artist:
-                        continue
-                    key = f"{artist.lower()}|{title.lower()}"
-                    if key in seen_keys or title.lower() in excluded:
-                        continue
-                    seen_keys.add(key)
-
-                    dur_ms, dur_fmt = self._format_duration(item.get("trackTimeMillis", 0))
-                    artwork = self._upgrade_artwork(item.get("artworkUrl100", ""))
-                    genre = item.get("primaryGenreName", "Music")
-
-                    score = q["weight"]
-                    if any(sa in artist.lower() for sa in seed_artists_lower):
-                        score += 2
-                    if any(sg in genre.lower() for sg in seed_genres_lower):
-                        score += 3
-
-                    candidates.append({
-                        "id": f"rec_{item.get('trackId', len(candidates) + 1)}",
-                        "title": title,
-                        "artist": artist,
-                        "album": item.get("collectionName", "Single"),
-                        "genre": genre,
-                        "duration_ms": dur_ms,
-                        "duration_formatted": dur_fmt,
-                        "cover_url": artwork,
-                        "audio_preview": item.get("previewUrl", ""),
-                        "source": "online",
-                        "status": "queued",
-                        "status_message": "Recommended",
-                        "progress": 0,
-                        "selected": True,
-                        "duplicate_info": None,
-                        "_score": score,
-                    })
+                    _score_and_append(item, q["weight"], q["kind"])
             except Exception as e:
                 logger.debug(f"Recommendation query '{q['term']}' failed: {e}")
 
+        # 2. Expand into frequent collaborating / featured artists for fresh variety
+        ordered_collabs = sorted(discovered_collabs.items(), key=lambda kv: kv[1], reverse=True)
+        if var_idx > 0 and len(ordered_collabs) > 2:
+            c_shift = var_idx % len(ordered_collabs)
+            top_collabs = (ordered_collabs[c_shift:] + ordered_collabs[:c_shift])[:2]
+        else:
+            top_collabs = ordered_collabs[:2]
+        for collab_name, _cnt in top_collabs:
+            try:
+                c_resp = requests.get(
+                    "https://itunes.apple.com/search",
+                    params={"term": collab_name, "entity": "song", "country": clean_region, "limit": 8},
+                    timeout=(4, 6),
+                )
+                if c_resp.status_code == 200:
+                    for item in c_resp.json().get("results", []):
+                        _score_and_append(item, 4, "collab")
+            except Exception:
+                pass
+
+        # 3. Blend regional live charts matching user's genres or artists (for freshness)
+        try:
+            cached_charts = None
+            with self._cache_lock:
+                c_entry = self._chart_cache.get((clean_region, 40)) or self._chart_cache.get((clean_region, 25))
+                if c_entry:
+                    cached_charts = c_entry[1]
+            if cached_charts:
+                for ch in cached_charts:
+                    ch_genre = str(ch.get("genre") or "").lower()
+                    ch_art = str(ch.get("artist") or "").lower()
+                    if (
+                        any(a in ch_art for a in seed_artists_lower)
+                        or any(g in ch_genre or ch_genre in g for g in seed_genres_lower)
+                        or not has_personal_seeds
+                    ):
+                        _score_and_append(ch, 3, "chart")
+        except Exception:
+            pass
+
+        if var_idx > 0:
+            for c in candidates:
+                jitter = ((sum(ord(ch) for ch in c["title"]) + var_idx * 37) % 19) * 0.045
+                c["_score"] = float(c.get("_score", 0)) + jitter
+
         candidates.sort(key=lambda x: x.get("_score", 0), reverse=True)
-        final_tracks: List[Dict[str, Any]] = []
-        artist_counts: Dict[str, int] = {}
-        overflow: List[Dict[str, Any]] = []
 
+        # Round-robin artist diversification: avoid clustering 2 songs by same artist back-to-back
+        buckets: Dict[str, List[Dict[str, Any]]] = {}
+        bucket_order: List[str] = []
         for c in candidates:
-            ak = c["artist"].lower()
-            cnt = artist_counts.get(ak, 0)
-            c_clean = {k: v for k, v in c.items() if k != "_score"}
-            if cnt < 2:
-                artist_counts[ak] = cnt + 1
-                c_clean["index"] = len(final_tracks) + 1
-                final_tracks.append(c_clean)
-            else:
-                overflow.append(c_clean)
-            if len(final_tracks) >= limit_val:
-                break
+            pa = c.get("_primary_artist") or c["artist"].lower()
+            if pa not in buckets:
+                buckets[pa] = []
+                bucket_order.append(pa)
+            if len(buckets[pa]) < 2:
+                buckets[pa].append(c)
 
-        for o in overflow:
-            if len(final_tracks) >= limit_val:
-                break
-            o["index"] = len(final_tracks) + 1
-            final_tracks.append(o)
+        if var_idx > 0 and len(bucket_order) > 2:
+            b_shift = var_idx % min(4, len(bucket_order))
+            bucket_order = bucket_order[b_shift:] + bucket_order[:b_shift]
 
-        reason = (
-            f"Inspired by {', '.join(artists[:2])}"
-            if artists
-            else (f"Your {genres[0]} mix" if has_personal_seeds else "Curated discovery mix")
-        )
+        final_tracks: List[Dict[str, Any]] = []
+        round_idx = 0
+        while len(final_tracks) < limit_val:
+            added_in_round = False
+            for pa in bucket_order:
+                if round_idx < len(buckets[pa]):
+                    c_clean = {k: v for k, v in buckets[pa][round_idx].items() if not k.startswith("_")}
+                    c_clean["index"] = len(final_tracks) + 1
+                    final_tracks.append(c_clean)
+                    added_in_round = True
+                    if len(final_tracks) >= limit_val:
+                        break
+            if not added_in_round:
+                break
+            round_idx += 1
+
+        if artists and genres:
+            reason = f"Inspired by {', '.join(artists[:2])} · {genres[0]}"
+        elif artists:
+            reason = f"Inspired by {', '.join(artists[:2])}"
+        elif has_personal_seeds:
+            reason = f"Your {genres[0]} mix"
+        else:
+            reason = "Curated discovery mix"
         return {"success": True, "tracks": final_tracks, "reason": reason, "region": clean_region}
 
 
