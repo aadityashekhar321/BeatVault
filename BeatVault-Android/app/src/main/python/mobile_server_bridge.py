@@ -168,6 +168,8 @@ class BeatVaultLocalRouter:
                 return (200, {"folder": api.get_default_folder()})
             if route == "/api/get_library_tracks":
                 return (200, api.get_library_tracks(qs.get("folder", [""])[0]))
+            if route == "/api/get_storage_stats":
+                return (200, api.get_storage_stats(qs.get("folder", [""])[0]))
             if route == "/api/poll_events":
                 try:
                     since = int(qs.get("since", ["0"])[0])
@@ -261,6 +263,8 @@ class BeatVaultLocalRouter:
                 )
             if route == "/api/get_library_tracks":
                 return (200, api.get_library_tracks(payload.get("folder_path", "")))
+            if route == "/api/get_storage_stats":
+                return (200, api.get_storage_stats(payload.get("folder_path", "")))
             if route == "/api/delete_library_track":
                 return (200, api.delete_library_track(payload.get("file_path", "")))
             if route == "/api/clear_cache":

@@ -1232,6 +1232,91 @@ class AndroidAppAPI:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def get_storage_stats(self, folder_path: str = "") -> Dict[str, Any]:
+        """Fast storage breakdown & free-space check without full cover/ID3 parsing."""
+        settings = self.get_settings().get("settings", {})
+        folder = self._resolve_safe_folder(folder_path or settings.get("destination_folder"))
+        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        export_public_music = bool(settings.get("export_public_music", True))
+        public_subfolder = str(settings.get("public_subfolder") or "BeatVault")
+        cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
+
+        free_bytes = 0
+        try:
+            check_target = folder if os.path.exists(folder) else self._app_files_dir
+            free_bytes = shutil.disk_usage(check_target).free
+        except Exception:
+            pass
+
+        audio_exts = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus"}
+        mp3_bytes = 0
+        flac_bytes = 0
+        flac_count = 0
+        total_tracks = 0
+        try:
+            if custom_tree_uri:
+                saf_entries = self._list_saf_files_cached(custom_tree_uri, force_refresh=False)
+                for e in saf_entries:
+                    name = str(e.get("name") or "").lower()
+                    ext = os.path.splitext(name)[1]
+                    if ext not in audio_exts:
+                        continue
+                    total_tracks += 1
+                    sz = int(e.get("size_bytes") or 0)
+                    if ext == ".flac":
+                        flac_bytes += sz
+                        flac_count += 1
+                    else:
+                        mp3_bytes += sz
+            else:
+                seen_names = set()
+                if folder and os.path.isdir(folder):
+                    for entry in os.scandir(folder):
+                        if not entry.is_file():
+                            continue
+                        ext = os.path.splitext(entry.name)[1].lower()
+                        if ext not in audio_exts:
+                            continue
+                        seen_names.add(entry.name.lower())
+                        total_tracks += 1
+                        sz = entry.stat().st_size
+                        if ext == ".flac":
+                            flac_bytes += sz
+                            flac_count += 1
+                        else:
+                            mp3_bytes += sz
+                if export_public_music:
+                    for ms_item in self._query_owned_mediastore_audio(public_subfolder):
+                        name = str(ms_item.get("name") or "").strip()
+                        if not name or name.lower() in seen_names:
+                            continue
+                        ext = os.path.splitext(name)[1].lower()
+                        if ext not in audio_exts:
+                            continue
+                        seen_names.add(name.lower())
+                        total_tracks += 1
+                        sz = int(ms_item.get("size_bytes") or 0)
+                        if ext == ".flac":
+                            flac_bytes += sz
+                            flac_count += 1
+                        else:
+                            mp3_bytes += sz
+        except Exception as e:
+            logger.debug(f"Quick storage stats partial read: {e}")
+
+        return {
+            "success": True,
+            "stats": {
+                "total_tracks": total_tracks,
+                "total_bytes": flac_bytes + mp3_bytes,
+                "flac_bytes": flac_bytes,
+                "mp3_bytes": mp3_bytes,
+                "cache_bytes": cache_bytes,
+                "free_bytes": free_bytes,
+                "flac_count": flac_count,
+            },
+        }
+
     def clear_cache(self) -> Dict[str, Any]:
         if self.current_worker and self.current_worker.stats.get("is_active"):
             return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}

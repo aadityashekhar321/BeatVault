@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.9")
+        self.assertEqual(initial["app_version"], "1.7.10")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.9")
+                self.assertEqual(health["version"], "1.7.10")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.7.9",
+            "ANDROID v1.7.10",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.7.9",
+                "1.7.10",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.7.9 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.7.10 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2086,11 +2086,51 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    def test_v179_same_version_online_full_stream_resolution(self):
-        """Verify Android v1.7.9 stays on version 1.7.9 and routes online audio through in-process HTTPS proxy."""
+    def test_v1710_settings_ui_and_storage_stats_api(self):
+        """Verify Android v1.7.10 Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.7.9")
+        self.assertEqual(__version__, "1.7.10")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            sample_mp3 = os.path.join(music_dir, "Track - Artist.mp3")
+            with open(sample_mp3, "wb") as f:
+                f.write(b"0" * 2048)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            status, res = router.dispatch_api("GET", "/api/get_storage_stats", "")
+            self.assertEqual(status, 200)
+            self.assertTrue(res["success"])
+            self.assertGreaterEqual(res["stats"]["total_tracks"], 1)
+            self.assertGreaterEqual(res["stats"]["mp3_bytes"], 2048)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            ui_html = fh.read()
+        for token in (
+            ".storage-mode-card:not(.is-active) .storage-mode-body",
+            ".folder-preset-grid",
+            'id="confirmResetDialog"',
+            "mp3BitrateSection').classList.toggle('is-dimmed'",
+            "loadStorageStats",
+            "Sonic Green",
+            "Neon Purple",
+        ):
+            self.assertIn(token, ui_html, f"Expected Android v1.7.10 Settings token missing: {token}")
+
+    def test_v179_same_version_online_full_stream_resolution(self):
+        """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
+        from version import __version__
+        import mobile_server_bridge
+        self.assertEqual(__version__, "1.7.10")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
