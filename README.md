@@ -8,9 +8,9 @@
 
 [![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
 [![Windows Release](https://img.shields.io/badge/Windows-v1.7.9-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.7.9)
-[![Android Release](https://img.shields.io/badge/Android-v1.7.10-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.10)
+[![Android Release](https://img.shields.io/badge/Android-v1.7.11-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.7.11)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-243%2F243%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-245%2F245%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -29,7 +29,7 @@
 ## Features
 
 - **Multi-Platform Ingest & Full Playlists:** Load full playlists of any size (`>100` tracks via Spotify Pathfinder & Apple Music expansion + 5-min cache) from **Spotify**, **YouTube / YouTube Music**, **Apple Music**, and **SoundCloud**, or search tracks directly by name.
-- **Full-Length Online Playback Without Downloading:** Stream complete songs on demand directly from Inspector or queues without writing audio files to disk (`OnlineStreamResolver` with progressive non-HLS `m4a`/`webm` extraction, HTTP `Range` preflight fallback, 30-min cache, background next-track prefetch, and 30s fallback on Desktop `v1.7.9` & Android `v1.7.10`).
+- **Full-Length Online Playback Without Downloading:** Stream complete songs on demand directly from Inspector or queues without writing audio files to disk (`OnlineStreamResolver` with progressive non-HLS `m4a`/`webm` extraction, HTTP `Range` preflight fallback, 30-min cache, background next-track prefetch, and 30s fallback on Desktop `v1.7.9` & Android `v1.7.11`).
 - **Studio Audio & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 on Desktop; MP3 & FLAC lossless on Android), writing ID3v2.3 / FLAC tags (`TIT2`, `TPE1`, accurate album `TALB`, `.lrc` / `SYLT` / `TXXX:LYRICS`) and embedded cover artwork via Mutagen.
 - **Artwork Showcase & Synced Lyrics:** Rotating vinyl artwork view with audio-reactive halo, HiDPI canvas visualizer (`Studio Bars` / `Mirror Wave` / `Vinyl Halo`) supporting HTTP loopback streams, slide-over Up Next Queue drawer, Sleep Timer, Open File Location shortcut, Spotlight Focus karaoke mode, crisp un-blurred plain lyrics fallback, and `-0.5s` / `+0.5s` LRC sync offset controls.
 - **Queue, Library & Duplicate Protection:** Parallel downloads (`1x–4x`), live bandwidth & ETA, unified Pause/Resume & per-track cancel controls, Auto-Skip Duplicates forwarding, **Favorites / Lossless FLAC / Synced Lyrics** Library filters, and cached whole-word + ID3 fuzzy duplicate detection.
@@ -61,7 +61,7 @@ Pass `python main.py --browser --port 8080` to launch in browser fallback mode, 
 
 The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
 
-- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.10-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.10`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.9`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
+- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.7.11-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.7.11`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.7.9`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
 - **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
 - **3-Mode Save Location in Settings:** Choose **Public Music Folder (`Music/` presets)**, **Custom Phone / SD Folder (`ACTION_OPEN_DOCUMENT_TREE` SAF)**, or **Private App Vault Only** centrally inside **Settings** (persisted cleanly across restarts).
 
@@ -101,7 +101,7 @@ BeatVault/
 ├── updater.py                      # GitHub release check (semver + CI build marker) & downloader
 ├── version.py                      # Central release metadata (v1.7.9)
 ├── gui/index.html                  # Desktop Obsidian Sonic GUI (v1.7.9 + offline Tailwind bundle)
-├── BeatVault-Android/              # Standalone native Android (.apk, v1.7.10) project
+├── BeatVault-Android/              # Standalone native Android (.apk, v1.7.11) project
 ├── .github/workflows/              # CI release (.exe) & Android APK build workflows
 ├── installer/BeatVault.iss         # Inno Setup script
 └── tests/                          # Desktop unit & integration test suite
@@ -124,10 +124,10 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 | `test_lyrics_service.py` | 26 | LRCLIB client, `"mm:ss"` duration parsing, 1–3 digit `.lrc`, ID3 `SYLT`/`USLT` & `force_online` |
 | `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
 | `test_updater.py` | 18 | Semver, SHA-256 asset verification, HTML rejection, deduplicated checks & Windows GitHub release check |
-| `test_gui_integration.py` | 51 | Desktop GUI, BV-HEQ loader, folder persistence, v1.7.9 Settings overhaul, queue retry & backend IPC checks |
+| `test_gui_integration.py` | 52 | Desktop GUI, BV-HEQ loader, folder persistence, v1.7.9 Settings overhaul, missing-local guard & IPC checks |
 | `test_stream_resolver.py` | 6 | Zero-download online stream resolution, non-HLS selection, TTL caching, 403 fallback, coalescing & UI checks |
-| `test_android_backend.py` | 25 | Android Chaquopy API, 3-mode storage persistence, v1.7.10 Settings UI & stats API, online streaming & update checks |
-| **Total** | **243** | **100% Passing** |
+| `test_android_backend.py` | 26 | Android Chaquopy API, 3-mode storage persistence, v1.7.11 playback/cache hardening, Settings UI & update checks |
+| **Total** | **245** | **100% Passing** |
 
 ---
 
