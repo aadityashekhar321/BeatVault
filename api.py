@@ -470,6 +470,31 @@ class AppAPI:
             logger.error(f"Error fetching lyrics: {e}")
             return {"success": False, "error": str(e)}
 
+    def save_lyrics_offset(
+        self,
+        file_path: str = "",
+        offset_sec: float = 0.0,
+        synced_text: str = "",
+    ) -> Dict[str, Any]:
+        """Permanently bakes synced lyrics offset calibration into embedded audio tags and .lrc."""
+        if not file_path or not isinstance(file_path, str) or not os.path.isfile(file_path):
+            return {"success": False, "error": "Local audio file is required to save offset permanently"}
+        try:
+            from lyrics_service import LyricsService
+            save_lrc = bool(self.get_settings().get("save_lrc_file", True))
+            calibrated = LyricsService.save_lyrics_offset(
+                file_path,
+                float(offset_sec or 0.0),
+                synced_text_override=str(synced_text or ""),
+                save_lrc_file=save_lrc,
+            )
+            if not calibrated:
+                return {"success": False, "error": "No synced lyrics available to save"}
+            return {"success": True, "synced": calibrated}
+        except Exception as e:
+            logger.error(f"Error saving lyrics offset: {e}")
+            return {"success": False, "error": str(e)}
+
     def _get_temp_cache_paths(self) -> List[str]:
         """Returns BeatVault temporary cache directories safe for cleanup telemetry."""
         paths: List[str] = []

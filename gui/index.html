@@ -623,7 +623,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.9</span>
+          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.0</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -1166,7 +1166,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.9-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.0-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, metadata tagging, and worker concurrency.</p>
@@ -1462,7 +1462,7 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                       <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.9</span>
+                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.0</span>
                     </div>
                     <p class="text-[11px] text-on-surface-variant">Bundled FFmpeg Audio Core • Python PyWebView Desktop</p>
                   </div>
@@ -1478,7 +1478,7 @@
                   <span id="checkUpdatesText">Check Updates</span>
                 </button>
               </div>
-              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.7.9</p>
+              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.8.0</p>
             </div>
           </div>
         </div>
@@ -1818,11 +1818,14 @@
             </button>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <!-- LRC Offset Sync Nudge (-0.5s / +0.5s) -->
+            <!-- LRC Offset Sync Nudge (-0.5s / -0.1s / +0.1s / +0.5s + Save) -->
             <div class="inline-flex items-center rounded-lg bg-surface-container-high border border-white/5 p-0.5 text-[11px] font-mono">
-              <button id="btnLyricOffsetDown" type="button" onclick="App.lyrics.nudgeOffset(-0.5)" class="px-2 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Delay Lyrics 0.5s">-0.5s</button>
+              <button id="btnLyricOffsetDown" type="button" onclick="App.lyrics.nudgeOffset(-0.5)" class="px-1.5 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Delay Lyrics 0.5s">-0.5s</button>
+              <button id="btnLyricOffsetFineDown" type="button" onclick="App.lyrics.nudgeOffset(-0.1)" class="px-1.5 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Delay Lyrics 0.1s">-0.1s</button>
               <button id="lyricOffsetDisplay" type="button" onclick="App.lyrics.resetOffset()" class="px-1.5 py-1 text-on-surface-variant hover:text-primary font-bold tabular-nums" title="Click to reset LRC offset">0.0s</button>
-              <button id="btnLyricOffsetUp" type="button" onclick="App.lyrics.nudgeOffset(0.5)" class="px-2 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Advance Lyrics 0.5s">+0.5s</button>
+              <button id="btnLyricOffsetFineUp" type="button" onclick="App.lyrics.nudgeOffset(0.1)" class="px-1.5 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Advance Lyrics 0.1s">+0.1s</button>
+              <button id="btnLyricOffsetUp" type="button" onclick="App.lyrics.nudgeOffset(0.5)" class="px-1.5 py-1 rounded hover:bg-surface-bright text-on-surface-variant hover:text-on-surface transition-colors" title="Advance Lyrics 0.5s">+0.5s</button>
+              <button id="btnSaveLyricOffset" type="button" onclick="App.lyrics.saveOffset()" class="hidden ml-0.5 px-2 py-1 rounded bg-primary/15 hover:bg-primary/25 text-primary font-semibold transition-colors" title="Save calibrated sync permanently to song file &amp; .lrc">Save</button>
             </div>
             <button id="btnLyricFontSize" type="button" aria-pressed="false" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/5">
               <span class="material-symbols-outlined text-[15px]">format_size</span>
@@ -2040,11 +2043,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.9</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.0</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.9</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.8.0</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -2461,6 +2464,8 @@
           lines: [],
           activeIndex: -1,
           currentKey: '',
+          rawText: '',
+          filePath: '',
           fontSize: 'normal'
         },
         settings: {
@@ -6445,6 +6450,27 @@
           this.audio.addEventListener(ev, () => endBuffering(ev));
         });
 
+        const startLyricRaf = () => {
+          if (this._lyricRafId) cancelAnimationFrame(this._lyricRafId);
+          const step = () => {
+            if (!this.audio || this.audio.paused || this.audio.ended) {
+              this._lyricRafId = null;
+              return;
+            }
+            if (App.lyrics && typeof App.lyrics.sync === 'function') {
+              App.lyrics.sync(this.audio.currentTime || 0);
+            }
+            this._lyricRafId = requestAnimationFrame(step);
+          };
+          this._lyricRafId = requestAnimationFrame(step);
+        };
+        const stopLyricRaf = () => {
+          if (this._lyricRafId) {
+            cancelAnimationFrame(this._lyricRafId);
+            this._lyricRafId = null;
+          }
+        };
+
         this.audio.addEventListener('play', () => {
           if (this._mediaEventsSeq !== this._loadSeq) return;
           this.isPlaying = true;
@@ -6454,6 +6480,7 @@
             this.syncRowIndicators();
           }
           App.visualizer.start();
+          startLyricRaf();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
           }
@@ -6464,6 +6491,7 @@
           this.isPlaying = false;
           if (!this.loadingTrack) this.updatePlayIcon(false);
           App.visualizer.stop();
+          stopLyricRaf();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
           }
@@ -6474,6 +6502,7 @@
           this.isPlaying = false;
           this.updatePlayIcon(false);
           App.visualizer.stop();
+          stopLyricRaf();
           if ('mediaSession' in navigator) {
             try { navigator.mediaSession.playbackState = 'none'; } catch (e) {}
           }
@@ -7966,6 +7995,8 @@
         this.activeRequestKey = key;
         App.state.lyrics.offsetSec = 0;
         App.state.lyrics.hasSynced = false;
+        App.state.lyrics.rawText = '';
+        App.state.lyrics.filePath = filePath || '';
         this.syncControlsUI();
 
         const container = document.getElementById('lyricsContainer');
@@ -8041,6 +8072,7 @@
 
         const artLyricsText = document.getElementById('artworkLyricsReadyText');
         const hasTimestamps = /\[\d{1,3}:\d{2}(?:\.\d{2,3})?\]/.test(lrcText);
+        App.state.lyrics.rawText = lrcText;
         finishLyricsView(() => {
           App.state.lyrics.hasSynced = hasTimestamps;
           if (artLyricsText) {
@@ -8083,6 +8115,47 @@
           offDisp.textContent = Math.abs(val) < 0.05 ? '0.0s' : `${val > 0 ? '+' : ''}${val.toFixed(1)}s`;
           offDisp.classList.toggle('text-primary', Math.abs(val) >= 0.05);
           offDisp.classList.toggle('text-on-surface-variant', Math.abs(val) < 0.05);
+        }
+        const saveBtn = document.getElementById('btnSaveLyricOffset');
+        if (saveBtn) {
+          const canSave = Boolean(
+            App.state.lyrics.filePath &&
+            App.state.lyrics.hasSynced &&
+            Math.abs(Math.round((App.state.lyrics.offsetSec || 0) * 10) / 10) >= 0.05
+          );
+          saveBtn.classList.toggle('hidden', !canSave);
+        }
+      },
+
+      async saveOffset() {
+        const filePath = App.state.lyrics && App.state.lyrics.filePath;
+        const offsetSec = Number((App.state.lyrics && App.state.lyrics.offsetSec) || 0);
+        if (!filePath || !App.state.lyrics.hasSynced) {
+          App.ui.showToast('Download the track to save calibrated sync permanently', 'info');
+          return;
+        }
+        if (Math.abs(offsetSec) < 0.05) return;
+        if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.save_lyrics_offset !== 'function') {
+          return;
+        }
+        const btn = document.getElementById('btnSaveLyricOffset');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await window.pywebview.api.save_lyrics_offset(filePath, offsetSec, App.state.lyrics.rawText || '');
+          if (res && res.success && res.synced) {
+            App.state.lyrics.rawText = res.synced;
+            App.state.lyrics.offsetSec = 0;
+            this.parseAndRender(res.synced);
+            this.syncControlsUI();
+            this.sync(App.player && App.player.audio ? (App.player.audio.currentTime || 0) : 0);
+            App.ui.showToast('Lyrics sync saved permanently to song file & .lrc', 'success');
+          } else {
+            App.ui.showToast((res && res.error) || 'Could not save lyrics sync', 'error');
+          }
+        } catch (err) {
+          App.ui.showToast('Failed to save lyrics sync', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
         }
       },
 
@@ -8677,7 +8750,7 @@
           let res = null;
           try {
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
-              res = { success: true, update_available: false, current_version: '1.7.9', latest_version: '1.7.9' };
+              res = { success: true, update_available: false, current_version: '1.8.0', latest_version: '1.8.0' };
             } else {
               res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
@@ -8712,7 +8785,7 @@
             if (isMan) App.ui.showToast(res.error || 'Could not check for updates', 'error');
           } else {
             if (settingsUpdStatus) {
-              const curV = (res && res.current_version) || '1.7.9';
+              const curV = (res && res.current_version) || '1.8.0';
               const curB = Number((res && res.current_build_number) || 0);
               settingsUpdStatus.textContent = (res && res.status_message) || `Up to date • Running BeatVault v${curV}${curB > 0 ? ' (Build #' + curB + ')' : ''}`;
             }
@@ -8875,7 +8948,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.9'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.8.0'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -9719,9 +9792,10 @@
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_online_stream_url(title, artist, track_id, url) { return { success: false, stream_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.9' }; },
+          async save_lyrics_offset() { return { success: true, synced: SAMPLE_LRC }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.8.0' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.9' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.8.0' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

@@ -342,6 +342,68 @@ class TestEmbedLyricsToMp3(unittest.TestCase):
         self.assertEqual(local_short["synced"], "[1:23.45]Single digit minute line")
         self.assertEqual(local_short["plain"], "Single digit minute line")
 
+    def test_offset_header_shift_ranking_and_silence_calibration(self):
+        lrc_with_offset = "[offset:+500]\n[00:10.00]First line\n[00:20.00]Second line"
+        parsed = LyricsService.parse_lrc(lrc_with_offset)
+        self.assertEqual(parsed[0]["time"], 10.5)
+        self.assertEqual(parsed[1]["time"], 20.5)
+
+        shifted = LyricsService.shift_lrc_timestamps(lrc_with_offset, -1.5)
+        self.assertNotIn("[offset:", shifted)
+        self.assertEqual(LyricsService.parse_lrc(shifted)[0]["time"], 9.0)
+
+        # Search fallback picks synced result matching target duration instead of results[0]
+        resp_404 = MagicMock()
+        resp_404.status_code = 404
+        resp_search = MagicMock()
+        resp_search.status_code = 200
+        resp_search.json.return_value = [
+            {"trackName": "Song (Slowed + Reverb)", "artistName": "Artist", "duration": 260, "plainLyrics": "Slowed only", "syncedLyrics": "[00:05.00]Slowed"},
+            {"trackName": "Song", "artistName": "Artist", "duration": 212, "plainLyrics": "Plain", "syncedLyrics": None},
+            {"trackName": "Song", "artistName": "Artist", "duration": 212, "plainLyrics": "Studio", "syncedLyrics": "[00:08.00]Exact cut"},
+        ]
+        with patch("requests.get", side_effect=[resp_404, resp_search]):
+            res = LyricsService.fetch_lyrics("Song", "Artist", duration_sec=212)
+        self.assertIsNotNone(res)
+        self.assertIn("[00:08.00]Exact cut", res["synced"])
+
+        # Calibration shifts only when extra intro silence aligns with duration gap
+        cal = LyricsService._calibrate_synced_lrc("[00:05.00]Intro line", actual_duration_sec=216.0, matched_duration_sec=212.0, leading_silence_sec=3.8)
+        self.assertEqual(LyricsService.parse_lrc(cal)[0]["time"], 8.8)
+        untouched = LyricsService._calibrate_synced_lrc("[00:05.00]Studio line", actual_duration_sec=212.2, matched_duration_sec=212.0, leading_silence_sec=1.5)
+        self.assertEqual(untouched, "[00:05.00]Studio line")
+
+    def test_embed_writes_sylt_and_empty_desc_uslt_and_saves_offset(self):
+        from mutagen.id3 import ID3
+        mp3_real = os.path.join(self.test_dir, "calibrated.mp3")
+        with open(mp3_real, "wb") as f:
+            f.write((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 4)
+
+        with patch.object(
+            LyricsService,
+            "fetch_lyrics",
+            return_value={"plain": "First verse\nChorus", "synced": "[00:04.00]First verse\n[00:10.00]Chorus"},
+        ):
+            ok = LyricsService.embed_lyrics_to_mp3(
+                mp3_real, title="Calibrated", artist="Artist", save_lrc_file=True, embed_tags=True
+            )
+        self.assertTrue(ok)
+        tags = ID3(mp3_real)
+        uslt_frames = tags.getall("USLT")
+        sylt_frames = tags.getall("SYLT")
+        self.assertTrue(any((getattr(f, "desc", None) == "") for f in uslt_frames))
+        self.assertEqual(len(sylt_frames), 1)
+        self.assertEqual(sylt_frames[0].text[0], ("First verse", 4000))
+
+        # Saving UI offsetSec=-1.0 (user delayed display by 1s) pushes embedded tags & .lrc +1.0s
+        updated = LyricsService.save_lyrics_offset(mp3_real, offset_sec=-1.0)
+        self.assertIsNotNone(updated)
+        self.assertIn("[00:05.00]First verse", updated)
+        tags_after = ID3(mp3_real)
+        self.assertEqual(tags_after.getall("SYLT")[0].text[0], ("First verse", 5000))
+        with open(os.path.join(self.test_dir, "calibrated.lrc"), encoding="utf-8") as lf:
+            self.assertIn("[00:05.00]First verse", lf.read())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -444,6 +444,14 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
+                      save_lyrics_offset: async (file_path = '', offset_sec = 0, synced_text = '') => {
+                        const r = await fetch('/api/save_lyrics_offset', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({file_path, offset_sec, synced_text})
+                        });
+                        return await r.json();
+                      },
                       get_library_tracks: async (folder_path = '') => {
                         const r = await fetch('/api/get_library_tracks', {
                           method: 'POST',
@@ -703,6 +711,14 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("duration_sec", None),
                     payload.get("file_path", None),
                     bool(payload.get("force_online", False)),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/save_lyrics_offset":
+                res = app_api.save_lyrics_offset(
+                    file_path=payload.get("file_path", ""),
+                    offset_sec=payload.get("offset_sec", 0.0),
+                    synced_text=payload.get("synced_text", ""),
                 )
                 self._send_json(res)
 

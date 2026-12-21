@@ -1,8 +1,10 @@
 import os
+import re
 import sys
 import time
 import shutil
 import logging
+import subprocess
 import threading
 import tempfile
 import concurrent.futures
@@ -538,11 +540,12 @@ class DownloadWorker:
                     return fallback_query
 
                 title_lower = title.lower()
-                unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction"]
-                # Only filter unwanted tags if the song title doesn't legitimately have them
+                unwanted_tags = ["live", "concert", "slowed", "reverb", "8d", "reaction", "nightcore", "sped up", "karaoke", "cover"]
                 active_filter = [w for w in unwanted_tags if w not in title_lower]
+                video_penalties = ("official video", "music video", "lyric video", "lyrics video", "teaser", "trailer", "shorts")
 
                 best_url = None
+                best_score = float("inf")
                 smallest_diff = float("inf")
 
                 for entry in entries:
@@ -556,7 +559,13 @@ class DownloadWorker:
 
                     if cand_dur > 0:
                         diff = abs(cand_dur - target_duration)
-                        if diff <= 12 and diff < smallest_diff:
+                        channel = str(entry.get("channel") or entry.get("uploader") or "").lower()
+                        meta_blob = f"{cand_title} {channel}"
+                        studio_bonus = -2.5 if ("topic" in meta_blob or "official audio" in meta_blob or "provided to youtube" in meta_blob) else 0.0
+                        video_pen = 4.0 if (any(vp in cand_title for vp in video_penalties) and "video" not in title_lower) else 0.0
+                        score = diff + studio_bonus + video_pen
+                        if diff <= 12 and score < best_score:
+                            best_score = score
                             smallest_diff = diff
                             best_url = entry.get("url") or (f"https://www.youtube.com/watch?v={entry.get('id')}" if entry.get("id") else None)
 
@@ -705,13 +714,22 @@ class DownloadWorker:
                 track["status_message"] = "Fetching & syncing lyrics..."
                 self._emit_progress(track, 96.0)
                 try:
+                    raw_album = str(track.get("album") or "").strip()
+                    album_val = (
+                        raw_album
+                        if (raw_album and raw_album.lower() not in ("single", "unknown", "unknown album"))
+                        else str(self.playlist_title or "").strip()
+                    )
                     LyricsService.embed_lyrics_to_mp3(
                         final_output_path,
                         title,
                         artist,
                         duration_sec=int(target_duration) if target_duration > 0 else None,
                         save_lrc_file=self.save_lrc_file,
-                        embed_tags=self.embed_lyrics
+                        embed_tags=self.embed_lyrics,
+                        reference_duration_sec=target_duration if target_duration > 0 else None,
+                        album_name=album_val,
+                        leading_silence_fn=self._detect_leading_silence_sec,
                     )
                 except Exception as lyr_err:
                     logger.debug(f"Lyrics sync skipped: {lyr_err}")
@@ -737,6 +755,48 @@ class DownloadWorker:
                 shutil.rmtree(temp_dir, ignore_errors=True)
             except Exception:
                 pass
+
+    @staticmethod
+    def _detect_leading_silence_sec(audio_path: str) -> float:
+        """Detects leading digital silence duration in seconds via FFmpeg silencedetect."""
+        if not audio_path or not os.path.isfile(audio_path):
+            return 0.0
+        ffmpeg_exe = shutil.which("ffmpeg")
+        if not ffmpeg_exe:
+            return 0.0
+        try:
+            proc = subprocess.run(
+                [
+                    ffmpeg_exe,
+                    "-hide_banner",
+                    "-nostats",
+                    "-t",
+                    "15",
+                    "-i",
+                    audio_path,
+                    "-af",
+                    "silencedetect=n=-45dB:d=0.35",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            logs = proc.stderr or ""
+            m_start = re.search(r"silence_start:\s*([0-9.]+)", logs)
+            m_end = re.search(r"silence_end:\s*([0-9.]+)", logs)
+            if not m_start or not m_end:
+                return 0.0
+            start_val = float(m_start.group(1))
+            end_val = float(m_end.group(1))
+            if start_val <= 0.15 and end_val >= 0.45:
+                return end_val
+        except Exception as e:
+            logger.debug(f"Leading silence inspection skipped: {e}")
+        return 0.0
 
     def _embed_id3_tags(self, mp3_path: str, track: Dict[str, Any], yt_thumbnail: Optional[str] = None):
         """Embeds ID3v2.3 tags and the song's original artwork into the MP3."""
