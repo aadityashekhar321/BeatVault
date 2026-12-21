@@ -1294,13 +1294,33 @@
       right: 0;
       bottom: calc(var(--nav-height) + var(--safe-bottom));
       z-index: 45;
-      background: rgba(15, 18, 24, 0.96);
-      backdrop-filter: blur(18px);
-      border-top: 1px solid var(--border-soft);
-      padding: 8px 10px;
+      background: rgba(15, 18, 24, 0.97);
+      backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border-strong);
+      box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+      padding: 7px 10px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .mini-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 380px) {
+      .mini-player {
+        padding: 6px 8px;
+        gap: 4px;
+      }
+      #miniNextBtn {
+        width: 34px;
+        min-inline-size: 34px;
+      }
     }
 
     .mini-dismiss-btn {
@@ -3359,11 +3379,11 @@
         <span class="bv-eq-bar" style="--bv-delay:.10s;--bv-dur:.76s;"></span>
       </span>
     </button>
-    <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;">
+    <div class="mini-controls-row">
       <button type="button" id="miniFavBtn" class="icon-btn" aria-label="Favorite track" aria-pressed="false">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
       </button>
-      <button type="button" id="miniPlayBtn" class="btn-primary" style="min-block-size:44px;min-inline-size:44px;padding:0;border-radius:999px;" aria-label="Play or pause">
+      <button type="button" id="miniPlayBtn" class="btn-primary" style="min-block-size:40px;min-inline-size:40px;width:40px;height:40px;padding:0;border-radius:999px;" aria-label="Play or pause">
         <svg id="miniPlayIcon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
       </button>
       <button type="button" id="miniNextBtn" class="icon-btn" aria-label="Next track">
@@ -3728,9 +3748,9 @@
 
       <div class="eq-curve-box">
         <div style="display:flex;align-items:center;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:9.5px;color:var(--text-secondary);margin-bottom:4px;">
-          <span>+10 dB</span>
+          <span>+12 dB</span>
           <span style="color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;">Live Response Curve</span>
-          <span>-10 dB</span>
+          <span>-12 dB</span>
         </div>
         <svg id="eqCurveSvg" viewBox="0 0 300 62" style="width:100%;height:56px;display:block;overflow:visible;" aria-hidden="true"></svg>
       </div>
@@ -3738,28 +3758,28 @@
       <div class="eq-grid">
         <div class="eq-band-col">
           <span class="eq-band-db" data-eq-val="0">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="0" min="-10" max="10" step="1" value="0" aria-label="60 Hz Sub Bass">
-          <span class="eq-band-freq">60Hz</span>
+          <input type="range" class="eq-band-slider" data-eq-band="0" min="-12" max="12" step="1" value="0" aria-label="85 Hz Bass">
+          <span class="eq-band-freq">85Hz</span>
         </div>
         <div class="eq-band-col">
           <span class="eq-band-db" data-eq-val="1">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="1" min="-10" max="10" step="1" value="0" aria-label="230 Hz Warmth">
-          <span class="eq-band-freq">230Hz</span>
+          <input type="range" class="eq-band-slider" data-eq-band="1" min="-12" max="12" step="1" value="0" aria-label="250 Hz Warmth">
+          <span class="eq-band-freq">250Hz</span>
         </div>
         <div class="eq-band-col">
           <span class="eq-band-db" data-eq-val="2">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="2" min="-10" max="10" step="1" value="0" aria-label="910 Hz Mid">
-          <span class="eq-band-freq">910Hz</span>
+          <input type="range" class="eq-band-slider" data-eq-band="2" min="-12" max="12" step="1" value="0" aria-label="950 Hz Mid">
+          <span class="eq-band-freq">950Hz</span>
         </div>
         <div class="eq-band-col">
           <span class="eq-band-db" data-eq-val="3">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="3" min="-10" max="10" step="1" value="0" aria-label="3.6 kHz Presence">
-          <span class="eq-band-freq">3.6kHz</span>
+          <input type="range" class="eq-band-slider" data-eq-band="3" min="-12" max="12" step="1" value="0" aria-label="3.5 kHz Presence">
+          <span class="eq-band-freq">3.5kHz</span>
         </div>
         <div class="eq-band-col">
           <span class="eq-band-db" data-eq-val="4">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="4" min="-10" max="10" step="1" value="0" aria-label="14 kHz Brilliance">
-          <span class="eq-band-freq">14kHz</span>
+          <input type="range" class="eq-band-slider" data-eq-band="4" min="-12" max="12" step="1" value="0" aria-label="10 kHz Brilliance">
+          <span class="eq-band-freq">10kHz</span>
         </div>
       </div>
 
@@ -3770,7 +3790,7 @@
     </div>
   </dialog>
 
-  <audio id="audioEl" preload="metadata" class="hidden"></audio>
+  <audio id="audioEl" crossorigin="anonymous" preload="metadata" class="hidden"></audio>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
@@ -3865,11 +3885,13 @@
           genre: 'charts',
           query: '',
           tracks: [],
+          trendingTracks: [],
           title: 'Top Charts',
           loading: false,
           error: '',
           history: [],
-          seq: 0
+          seq: 0,
+          homeSeq: 0
         },
         recommendations: {
           tracks: [],
@@ -3885,6 +3907,7 @@
           ctx: null,
           source: null,
           filters: [],
+          compressor: null,
           wired: false
         },
         player: {
@@ -4251,7 +4274,7 @@
             if (typeof eqp.preset === 'string') App.eq.preset = eqp.preset;
             if (Array.isArray(eqp.gains) && eqp.gains.length === 5) {
               App.eq.gains = eqp.gains.map(function (v) {
-                return Math.max(-10, Math.min(10, Math.round(Number(v) || 0)));
+                return Math.max(-12, Math.min(12, Math.round(Number(v) || 0)));
               });
             }
           }
@@ -4342,13 +4365,13 @@
 
       var EQ_PRESETS = {
         flat: [0, 0, 0, 0, 0],
-        bass: [6, 4, 0, 1, 2],
-        vocal: [-2, 1, 4, 5, 2],
-        treble: [0, 0, 1, 4, 6],
-        electronic: [5, 3, -1, 3, 5],
-        lofi: [3, 4, 1, -2, -4]
+        bass: [8, 5, 0, -1, 1],
+        vocal: [-3, 1, 5, 6, 3],
+        treble: [0, 0, 2, 5, 8],
+        electronic: [7, 4, -1, 4, 6],
+        lofi: [5, 4, 1, -3, -5]
       };
-      var EQ_FREQS = [60, 230, 910, 3600, 14000];
+      var EQ_FREQS = [85, 250, 950, 3500, 10000];
 
       function normalizeTrackKeyPart(s) {
         return String(s || '')
@@ -4993,6 +5016,9 @@
             return;
           }
           App.discover.tracks = res.tracks.map(function (t) { return normalizeTrackPayload(t, res.title || label); });
+          if (!App.discover.query && App.discover.genre === 'charts') {
+            App.discover.trendingTracks = App.discover.tracks.slice();
+          }
           App.discover.title = res.title || label;
           if (el('discoverResultsTitle')) el('discoverResultsTitle').textContent = App.discover.title;
           if (el('discoverSourceBadge') && !App.discover.query) {
@@ -5009,6 +5035,26 @@
           if (dLoader) dLoader.finish(null, true);
           renderDiscoverList();
         }
+      }
+
+      async function loadHomeTrendingMobile(region) {
+        var targetReg = region || App.discover.region || 'in';
+        var hSeq = ++App.discover.homeSeq;
+        try {
+          var res = await apiPost('/api/discover_music', {
+            query: '',
+            category: 'trending',
+            limit: 24,
+            region: targetReg
+          });
+          if (hSeq !== App.discover.homeSeq) return;
+          if (res && res.success && Array.isArray(res.tracks)) {
+            App.discover.trendingTracks = res.tracks.map(function (t) {
+              return normalizeTrackPayload(t, (REGION_LABELS[targetReg] || targetReg) + ' Charts');
+            });
+            if (App.view === 'home') renderHome();
+          }
+        } catch (_) {}
       }
 
       function renderDiscoverList() {
@@ -5293,10 +5339,8 @@
       }
 
       async function ensureHomeContentLoaded() {
-        if (!App.discover.tracks.length && !App.discover.loading) {
-          loadDiscover({ region: App.discover.region, genre: 'charts' }).then(function () {
-            if (App.view === 'home') renderHome();
-          });
+        if (!App.discover.trendingTracks.length && !App.discover.loading) {
+          loadHomeTrendingMobile(App.discover.region);
         }
         if (!App.recommendations.loaded && !App.recommendations.loading) {
           loadRecommendations(false);
@@ -5423,12 +5467,21 @@
         var trList = el('homeTrendingList');
         if (trList) {
           trList.replaceChildren();
-          var trend = App.discover.tracks.slice(0, 12);
-          trend.forEach(function (tr, i) {
-            trList.appendChild(createMediaTileCard(tr, '#' + (i + 1), function () {
-              playTrackList(App.discover.tracks.slice(), i);
-            }, { menuTrack: tr }));
-          });
+          var trendSource = Array.isArray(App.discover.trendingTracks) ? App.discover.trendingTracks : [];
+          var trend = trendSource.slice(0, 12);
+          if (!trend.length) {
+            var trHint = document.createElement('div');
+            trHint.className = 'muted-txt';
+            trHint.style.cssText = 'font-size:12px;padding:12px 4px;';
+            trHint.textContent = 'Loading ' + (REGION_LABELS[App.discover.region] || 'regional') + ' charts...';
+            trList.appendChild(trHint);
+          } else {
+            trend.forEach(function (tr, i) {
+              trList.appendChild(createMediaTileCard(tr, '#' + (i + 1), function () {
+                playTrackList(trendSource.slice(), i);
+              }, { menuTrack: tr }));
+            });
+          }
         }
 
         /* Vault Jump Back In */
@@ -5458,7 +5511,7 @@
             var biquad = App.eq.ctx.createBiquadFilter();
             biquad.type = idx === 0 ? 'lowshelf' : (idx === 4 ? 'highshelf' : 'peaking');
             biquad.frequency.value = freq;
-            biquad.Q.value = 1.0;
+            biquad.Q.value = (idx === 0 || idx === 4) ? 0.75 : 1.1;
             biquad.gain.value = 0;
             return biquad;
           });
@@ -5467,7 +5520,21 @@
             node.connect(f);
             node = f;
           });
-          node.connect(App.eq.ctx.destination);
+          if (!App.eq.compressor && typeof App.eq.ctx.createDynamicsCompressor === 'function') {
+            var comp = App.eq.ctx.createDynamicsCompressor();
+            comp.threshold.value = -2;
+            comp.knee.value = 6;
+            comp.ratio.value = 4;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.15;
+            App.eq.compressor = comp;
+          }
+          if (App.eq.compressor) {
+            node.connect(App.eq.compressor);
+            App.eq.compressor.connect(App.eq.ctx.destination);
+          } else {
+            node.connect(App.eq.ctx.destination);
+          }
           App.eq.wired = true;
           return true;
         } catch (_) {
@@ -5477,8 +5544,18 @@
 
       function applyEqGains() {
         if (App.eq.wired && App.eq.filters.length === 5) {
+          var now = App.eq.ctx ? App.eq.ctx.currentTime : 0;
           App.eq.filters.forEach(function (f, i) {
-            f.gain.value = App.eq.enabled ? Number(App.eq.gains[i] || 0) : 0;
+            var target = App.eq.enabled ? Math.max(-12, Math.min(12, Number(App.eq.gains[i] || 0))) : 0;
+            try {
+              if (typeof f.gain.setTargetAtTime === 'function') {
+                f.gain.setTargetAtTime(target, now, 0.015);
+              } else {
+                f.gain.value = target;
+              }
+            } catch (_) {
+              f.gain.value = target;
+            }
           });
         }
         try {
@@ -5500,8 +5577,8 @@
         var midY = h / 2;
         var stepX = (w - padX * 2) / 4;
         var pts = App.eq.gains.map(function (g, idx) {
-          var v = Math.max(-10, Math.min(10, Number(g) || 0));
-          return { x: padX + idx * stepX, y: midY - (v / 10) * (midY - 7) };
+          var v = Math.max(-12, Math.min(12, Number(g) || 0));
+          return { x: padX + idx * stepX, y: midY - (v / 12) * (midY - 7) };
         });
         var d = 'M ' + pts[0].x + ' ' + pts[0].y;
         for (var i = 0; i < pts.length - 1; i++) {
@@ -5547,8 +5624,8 @@
         });
         document.querySelectorAll('[data-eq-band]').forEach(function (slider) {
           var idx = Number(slider.getAttribute('data-eq-band'));
-          var val = Number(App.eq.gains[idx] || 0);
-          var pct = Math.max(0, Math.min(100, ((val + 10) / 20) * 100));
+          var val = Math.max(-12, Math.min(12, Number(App.eq.gains[idx] || 0)));
+          var pct = Math.max(0, Math.min(100, ((val + 12) / 24) * 100));
           slider.value = String(val);
           slider.style.setProperty('--slider-progress', pct + '%');
           var lbl = document.querySelector('[data-eq-val="' + idx + '"]');
@@ -5558,8 +5635,8 @@
       }
 
       function activateEqIfAudioReady() {
-        if (!App.eq.enabled) return;
-        if (!ensureEqGraph()) return;
+        if (!App.eq.enabled && !App.eq.wired) return;
+        if (App.eq.enabled && !ensureEqGraph()) return;
         if (App.eq.ctx && App.eq.ctx.state === 'suspended') {
           App.eq.ctx.resume().catch(function () {});
         }
@@ -8303,6 +8380,7 @@
         audioEl.pause();
         audioEl.removeAttribute('src');
         audioEl.load();
+        activateEqIfAudioReady();
         App.player.loadingTrackKey = getTrackStableKey(track);
         syncInspectorRowPlayStates();
         el('npSeekSlider').value = '0';
@@ -8400,8 +8478,8 @@
         var finalSrc = track.stream_url.startsWith('/api/stream')
           ? withStreamQueryParam(track.stream_url, '_pb', mySeq + '_' + Number(track.size_bytes || 0))
           : track.stream_url;
-        var isSameOriginUrl = finalSrc.startsWith('/') || finalSrc.indexOf(window.location.origin) === 0;
-        if (App.eq.enabled && isSameOriginUrl) {
+        var isSameOriginUrl = finalSrc.startsWith('/') || finalSrc.startsWith('data:') || finalSrc.startsWith('blob:') || finalSrc.indexOf(window.location.origin) === 0;
+        if (isSameOriginUrl || App.eq.wired) {
           audioEl.crossOrigin = 'anonymous';
         } else {
           audioEl.removeAttribute('crossorigin');
@@ -8931,7 +9009,17 @@
         document.querySelectorAll('.discover-region-btn').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var nextReg = btn.getAttribute('data-region');
-            loadDiscover({ region: nextReg, keepQuery: Boolean(App.discover.query) });
+            var fromHome = Boolean(btn.closest && btn.closest('.home-region-strip'));
+            var nextGenre = fromHome ? 'charts' : App.discover.genre;
+            var keepQ = !fromHome && Boolean(App.discover.query);
+            App.discover.trendingTracks = [];
+            App.discover.region = nextReg;
+            renderDiscoverRegionChips();
+            if (App.view === 'home') renderHome();
+            if (nextGenre !== 'charts' || keepQ) {
+              loadHomeTrendingMobile(nextReg);
+            }
+            loadDiscover({ region: nextReg, genre: nextGenre, keepQuery: keepQ });
             loadRecommendations(false);
           });
         });
@@ -9087,7 +9175,7 @@
         document.querySelectorAll('[data-eq-band]').forEach(function (slider) {
           slider.addEventListener('input', function () {
             var idx = Number(slider.getAttribute('data-eq-band'));
-            App.eq.gains[idx] = Math.max(-10, Math.min(10, Math.round(Number(slider.value) || 0)));
+            App.eq.gains[idx] = Math.max(-12, Math.min(12, Math.round(Number(slider.value) || 0)));
             App.eq.preset = 'custom';
             if (!App.eq.enabled) App.eq.enabled = true;
             activateEqIfAudioReady();
@@ -9103,6 +9191,13 @@
             showToast('Equalizer reset to Studio Direct');
           });
         }
+        var unlockAudioCtxOnGesture = function () {
+          if (App.eq.ctx && App.eq.ctx.state === 'suspended' && (App.eq.enabled || App.eq.wired)) {
+            App.eq.ctx.resume().catch(function () {});
+          }
+        };
+        document.addEventListener('pointerdown', unlockAudioCtxOnGesture, { passive: true });
+        document.addEventListener('keydown', unlockAudioCtxOnGesture, { passive: true });
 
         document.querySelectorAll('.platform-tab').forEach(function (btn) {
           btn.addEventListener('click', function () { selectPlatform(btn.getAttribute('data-platform')); });
@@ -10357,12 +10452,14 @@
         }
         audioEl.addEventListener('play', function () {
           if (App.player.mediaEventsSeq !== App.player.loadSeq) return;
+          activateEqIfAudioReady();
           App.player.playing = true;
           syncPlayerUI();
           startLyricRaf();
         });
         audioEl.addEventListener('playing', function () {
           clearAudioBufferLoader('playing');
+          activateEqIfAudioReady();
           startLyricRaf();
           var activeTrack = App.player.queue[App.player.index];
           if (

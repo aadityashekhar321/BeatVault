@@ -2647,6 +2647,37 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(token, mob_html, f"Expected Android v1.8.2 token missing: {token}")
 
+    def test_v182_android_mini_player_eq_dsp_and_region_isolation(self):
+        """Verify Android mini-player narrow layout, 5-Band EQ DSP/CORS wiring, and strict regional discover sync."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            '<audio id="audioEl" crossorigin="anonymous"',
+            ".mini-controls-row",
+            "@media (max-width: 380px)",
+            "trendingTracks: []",
+            "loadHomeTrendingMobile",
+            "EQ_FREQS = [85, 250, 950, 3500, 10000]",
+            "createDynamicsCompressor",
+            "setTargetAtTime",
+            'min="-12" max="12"',
+            "Math.max(-12, Math.min(12",
+            "isSameOriginUrl || App.eq.wired",
+            "activateEqIfAudioReady();",
+        ):
+            self.assertIn(token, mob_html, f"Expected Android v1.8.2 follow-up token missing: {token}")
+
+        # Verify mirrored Android discover_service.py has localized genres and zero 'us' fallback
+        desktop_ds = os.path.join(os.path.dirname(ANDROID_DIR), "discover_service.py")
+        android_ds = os.path.join(PYTHON_SRC_DIR, "discover_service.py")
+        with open(desktop_ds, encoding="utf-8") as df, open(android_ds, encoding="utf-8") as af:
+            d_src = df.read()
+            a_src = af.read()
+        self.assertEqual(d_src, a_src, "Desktop and Android discover_service.py must stay synchronized")
+        self.assertIn("_REGIONAL_GENRE_QUERIES", a_src)
+        self.assertNotIn('self._fetch_rss_trending("us"', a_src)
+
 
 if __name__ == "__main__":
     unittest.main()

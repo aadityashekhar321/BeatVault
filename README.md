@@ -10,7 +10,7 @@
 [![Windows Release](https://img.shields.io/badge/Windows-v1.8.2-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.2)
 [![Android Release](https://img.shields.io/badge/Android-v1.8.2-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.8.2)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-252%2F252%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
+[![Tests](https://img.shields.io/badge/Tests-255%2F255%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
 [Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
@@ -122,16 +122,16 @@ python -B -m unittest discover -s BeatVault-Android/tests -v
 
 | Test Module | Tests | Scope |
 | :--- | :---: | :--- |
-| `test_api_settings.py` | 27 | Settings persistence, path validation, real-time Most-Played charts, canonical dedupe & `variation`, Playlists JSON store, CORS |
+| `test_api_settings.py` | 28 | Settings persistence, path validation, strict regional charts, canonical dedupe & `variation`, Playlists JSON store, CORS |
 | `test_downloader.py` | 20 | Parallel queue, auto-skip forwarding, pause/resume, cancel isolation, duration/album tagging |
 | `test_duplicate_detector.py` | 34 | Multi-format scanning, indexed cache lookup, ID3 inspection, whole-word fuzzy matching |
 | `test_lyrics_service.py` | 28 | LRCLIB ranked search, `[offset:]` calibration, `SYLT`/`USLT`/FLAC embedding & persistent offset saving |
 | `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
 | `test_updater.py` | 18 | Semver, SHA-256 asset verification, HTML rejection, deduplicated checks & Windows GitHub release check |
-| `test_gui_integration.py` | 53 | Desktop GUI v1.8.2 Home/Discover spotlight/Playlists mosaic/EQ SVG curve/UpNext/Conditional Inspect & IPC checks |
+| `test_gui_integration.py` | 54 | Desktop GUI v1.8.2 Home/Discover spotlight/Playlists mosaic/Player grid/EQ DSP & CORS/UpNext/Conditional Inspect checks |
 | `test_stream_resolver.py` | 6 | Zero-download online stream resolution, non-HLS selection, TTL caching, 403 fallback, coalescing & UI checks |
-| `test_android_backend.py` | 28 | Android v1.8.2 Chaquopy API, Discover spotlight/Playlists mosaic/EQ curve, 3-mode storage, lyrics sync & update checks |
-| **Total** | **252** | **100% Passing** |
+| `test_android_backend.py` | 29 | Android v1.8.2 Chaquopy API, Discover region isolation/mini-player/EQ DSP & CORS, 3-mode storage, lyrics sync & update checks |
+| **Total** | **255** | **100% Passing** |
 
 ---
 

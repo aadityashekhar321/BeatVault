@@ -397,6 +397,63 @@
     #appPlayerBar.hidden {
       display: none !important;
     }
+    .bv-player-bar {
+      display: grid;
+      grid-template-columns: minmax(210px, 1fr) minmax(280px, 1.35fr) auto;
+      align-items: center;
+      column-gap: 1.15rem;
+      padding-left: 1.25rem;
+      padding-right: 1.25rem;
+    }
+    .bv-player-left {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      min-width: 0;
+    }
+    .bv-player-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3rem;
+      min-width: 0;
+      width: 100%;
+      max-width: 480px;
+      justify-self: center;
+    }
+    .bv-player-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.45rem;
+      min-width: 0;
+      flex-shrink: 0;
+    }
+    .bv-player-sep {
+      width: 1px;
+      height: 1.25rem;
+      background: rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+      margin: 0 0.15rem;
+    }
+    @media (max-width: 1320px) {
+      #playerDownloadLabel,
+      #playerMiniVisualizer {
+        display: none !important;
+      }
+    }
+    @media (max-width: 1040px) {
+      .bv-player-bar {
+        grid-template-columns: minmax(160px, 0.9fr) minmax(230px, 1.2fr) auto;
+        column-gap: 0.75rem;
+        padding-left: 0.875rem;
+        padding-right: 0.875rem;
+      }
+      #playerVolume {
+        width: 3.75rem;
+      }
+    }
     .sidebar-collapsed .sidebar-section-pad {
       padding-left: 0.625rem;
       padding-right: 0.625rem;
@@ -796,7 +853,7 @@
 <body class="bg-surface font-sans text-on-surface antialiased overflow-x-hidden selection:bg-primary-container selection:text-on-primary-container">
   <div id="bvLiveStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <!-- Invisible Audio Element -->
-  <audio id="audioPlayer" preload="auto"></audio>
+  <audio id="audioPlayer" crossorigin="anonymous" preload="auto"></audio>
 
   <!-- ============================================================ -->
   <!-- COLLAPSIBLE WORKSTATION SIDEBAR (Dynamic Rail)               -->
@@ -2011,19 +2068,19 @@
   <!-- ============================================================ -->
   <!-- PERSISTENT BOTTOM PLAYER BAR (Height: h-20)                  -->
   <!-- ============================================================ -->
-  <footer id="appPlayerBar" class="hidden fixed bottom-0 left-0 right-0 h-20 bg-surface-container/95 backdrop-blur-xl border-t border-white/5 z-40 px-6 flex items-center justify-between shadow-[0_-4px_24px_rgba(0,0,0,0.5)] select-none">
+  <footer id="appPlayerBar" class="hidden bv-player-bar fixed bottom-0 left-0 right-0 h-20 bg-surface-container/95 backdrop-blur-xl border-t border-white/5 z-40 shadow-[0_-4px_24px_rgba(0,0,0,0.5)] select-none">
     <!-- Left: Track Metadata & Artwork -->
-    <div class="flex items-center gap-3.5 w-1/4 min-w-[200px]">
+    <div class="bv-player-left">
       <div class="relative w-12 h-12 rounded-xl overflow-hidden bg-surface-container-highest shrink-0 border border-white/10 group cursor-pointer" onclick="App.lyrics.open('cover')" title="Open Artwork Showcase">
         <img id="playerCover" src="../assets/icon_transparent.png" alt="Cover" class="w-full h-full object-contain p-2 opacity-40 transition-transform group-hover:scale-110" onerror="App.ui.fallbackImage(this)"/>
         <div class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
           <span class="material-symbols-outlined text-[20px] text-primary">open_in_full</span>
         </div>
       </div>
-      <div class="flex flex-col min-w-0 pr-2">
-        <div class="flex items-center gap-2">
+      <div class="flex flex-col min-w-0 flex-1 pr-1">
+        <div class="flex items-center gap-1.5 min-w-0">
           <span id="playerTitle" class="text-xs font-bold text-on-surface truncate cursor-pointer hover:underline" onclick="App.lyrics.open('cover')">No Track Selected</span>
-          <span id="playerBufferEq" class="bv-eq bv-eq--mini text-primary hidden" aria-hidden="true">
+          <span id="playerBufferEq" class="bv-eq bv-eq--mini text-primary hidden shrink-0" aria-hidden="true">
             <span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.80s;"></span>
             <span class="bv-eq-bar" style="--bv-delay:.14s;--bv-dur:.72s;"></span>
             <span class="bv-eq-bar" style="--bv-delay:.26s;--bv-dur:.88s;"></span>
@@ -2033,48 +2090,48 @@
         </div>
         <span id="playerArtist" class="text-[11px] text-on-surface-variant truncate">Select a track to play</span>
       </div>
-      <button id="btnPlayerLike" type="button" class="text-on-surface-variant hover:text-primary transition-colors shrink-0" title="Favorite Track" aria-label="Favorite Track" aria-pressed="false">
+      <button id="btnPlayerLike" type="button" class="text-on-surface-variant hover:text-primary transition-colors shrink-0 p-1" title="Favorite Track" aria-label="Favorite Track" aria-pressed="false">
         <span class="material-symbols-outlined text-[18px]">favorite_border</span>
       </button>
     </div>
 
     <!-- Center: Playback Controls & Scrubber -->
-    <div class="flex flex-col items-center gap-1.5 w-1/2 max-w-xl">
+    <div class="bv-player-center">
       <!-- Buttons Row -->
-      <div class="flex items-center gap-5">
-        <button id="btnPlayerShuffle" type="button" class="text-on-surface-variant hover:text-primary transition-colors" title="Shuffle" aria-label="Shuffle" aria-pressed="false">
-          <span class="material-symbols-outlined text-[19px]">shuffle</span>
+      <div class="flex items-center justify-center gap-4">
+        <button id="btnPlayerShuffle" type="button" class="text-on-surface-variant hover:text-primary transition-colors p-1" title="Shuffle" aria-label="Shuffle" aria-pressed="false">
+          <span class="material-symbols-outlined text-[18px]">shuffle</span>
         </button>
-        <button id="btnPlayerPrev" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors" title="Previous Track" aria-label="Previous Track">
-          <span class="material-symbols-outlined text-[22px]">skip_previous</span>
+        <button id="btnPlayerPrev" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors p-1" title="Previous Track" aria-label="Previous Track">
+          <span class="material-symbols-outlined text-[21px]">skip_previous</span>
         </button>
-        <button id="btnPlayerPlay" type="button" class="w-10 h-10 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary flex items-center justify-center transition-all shadow-glow-primary hover:scale-105 active:scale-95" title="Play / Pause" aria-label="Play or Pause">
-          <span id="playerPlayIcon" class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+        <button id="btnPlayerPlay" type="button" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary flex items-center justify-center transition-all shadow-glow-primary hover:scale-105 active:scale-95 shrink-0" title="Play / Pause" aria-label="Play or Pause">
+          <span id="playerPlayIcon" class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
         </button>
-        <button id="btnPlayerNext" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors" title="Next Track" aria-label="Next Track">
-          <span class="material-symbols-outlined text-[22px]">skip_next</span>
+        <button id="btnPlayerNext" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors p-1" title="Next Track" aria-label="Next Track">
+          <span class="material-symbols-outlined text-[21px]">skip_next</span>
         </button>
-        <button id="btnPlayerRepeat" type="button" class="text-on-surface-variant hover:text-primary transition-colors" title="Repeat Mode" aria-label="Repeat Mode">
-          <span class="material-symbols-outlined text-[19px]">repeat</span>
+        <button id="btnPlayerRepeat" type="button" class="text-on-surface-variant hover:text-primary transition-colors p-1" title="Repeat Mode" aria-label="Repeat Mode">
+          <span class="material-symbols-outlined text-[18px]">repeat</span>
         </button>
       </div>
 
       <!-- Scrubber Seek Bar -->
-      <div class="w-full flex items-center gap-2.5">
-        <span id="playerCurrentTime" class="text-[11px] font-mono text-on-surface-variant tabular-nums w-8 text-right">0:00</span>
-        <div class="relative flex-1 flex items-center group">
+      <div class="w-full flex items-center gap-2.5 min-w-0">
+        <span id="playerCurrentTime" class="text-[11px] font-mono text-on-surface-variant tabular-nums w-9 text-right shrink-0">0:00</span>
+        <div class="relative flex-1 min-w-0 flex items-center group">
           <input id="playerSeek" type="range" min="0" max="100" value="0" step="0.1" aria-label="Seek track position" class="w-full cursor-pointer h-1 rounded-full"/>
         </div>
-        <span id="playerDuration" class="text-[11px] font-mono text-on-surface-variant tabular-nums w-8">0:00</span>
+        <span id="playerDuration" class="text-[11px] font-mono text-on-surface-variant tabular-nums w-9 shrink-0">0:00</span>
       </div>
     </div>
 
     <!-- Right: Download, Playlist, EQ, Queue, Mini Visualizer, Lyrics Drawer & Volume -->
-    <div class="flex items-center justify-end gap-2 w-1/4 min-w-[240px]">
+    <div class="bv-player-right">
       <!-- 1-Click Download Current Track Button -->
-      <button id="btnPlayerDownload" type="button" onclick="App.player.downloadCurrentTrack()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-primary/15 hover:bg-primary-container text-primary hover:text-on-primary-container text-xs font-bold transition-all border border-primary/30 shrink-0 disabled:opacity-40 disabled:pointer-events-none" title="Download current track to Library" aria-label="Download current track" disabled>
+      <button id="btnPlayerDownload" type="button" onclick="App.player.downloadCurrentTrack()" class="flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-primary/15 hover:bg-primary-container text-primary hover:text-on-primary-container text-xs font-bold transition-all border border-primary/30 shrink-0 disabled:opacity-40 disabled:pointer-events-none" title="Download current track to Library" aria-label="Download current track" disabled>
         <span id="playerDownloadIcon" class="material-symbols-outlined text-[16px]">download</span>
-        <span id="playerDownloadLabel" class="hidden xl:inline">Download</span>
+        <span id="playerDownloadLabel">Download</span>
       </button>
 
       <!-- Add Current Track to Playlist -->
@@ -2093,26 +2150,28 @@
       </button>
 
       <!-- Mini Visualizer Canvas -->
-      <canvas id="playerMiniVisualizer" width="50" height="20" class="hidden sm:block rounded opacity-80 shrink-0" title="Audio Spectrum" aria-hidden="true"></canvas>
+      <canvas id="playerMiniVisualizer" width="46" height="20" class="rounded opacity-80 shrink-0" title="Audio Spectrum" aria-hidden="true"></canvas>
 
       <!-- Lyrics View Toggle Button -->
-      <button id="btnToggleLyrics" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary text-xs font-semibold transition-all border border-white/5 shrink-0" title="Open Karaoke Lyrics (L)" aria-label="Open Karaoke Lyrics">
-        <span class="material-symbols-outlined text-[18px]">lyrics</span>
-        <span class="hidden md:inline">Lyrics</span>
+      <button id="btnToggleLyrics" type="button" class="flex items-center gap-1.5 h-8 px-2.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary text-xs font-semibold transition-all border border-white/5 shrink-0" title="Open Karaoke Lyrics (L)" aria-label="Open Karaoke Lyrics">
+        <span class="material-symbols-outlined text-[17px]">lyrics</span>
+        <span>Lyrics</span>
       </button>
 
+      <div class="bv-player-sep" aria-hidden="true"></div>
+
       <!-- Volume Controls -->
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="btnPlayerMute" data-alias="btnVolumeIcon" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors" title="Mute / Unmute" aria-label="Mute or Unmute">
-          <span class="material-symbols-outlined text-[20px]" id="volumeIconSpan">volume_up</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnPlayerMute" data-alias="btnVolumeIcon" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors p-1" title="Mute / Unmute" aria-label="Mute or Unmute">
+          <span class="material-symbols-outlined text-[19px]" id="volumeIconSpan">volume_up</span>
         </button>
-        <input id="playerVolume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" class="w-20 cursor-pointer h-1"/>
+        <input id="playerVolume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" class="w-16 cursor-pointer h-1"/>
       </div>
 
       <!-- Stop & Dismiss Player Bar Button -->
-      <div class="w-px h-5 bg-white/10 hidden sm:block shrink-0" aria-hidden="true"></div>
+      <div class="bv-player-sep" aria-hidden="true"></div>
       <button id="btnPlayerDismiss" type="button" class="w-8 h-8 rounded-full bg-surface-container-high/80 hover:bg-error/15 text-on-surface-variant hover:text-error flex items-center justify-center transition-colors shrink-0 border border-white/5 cursor-pointer" title="Stop &amp; Close Player" aria-label="Stop playback and hide player bar">
-        <span class="material-symbols-outlined text-[18px]">close</span>
+        <span class="material-symbols-outlined text-[17px]">close</span>
       </button>
     </div>
   </footer>
@@ -2707,9 +2766,9 @@
       </div>
       <div class="bv-eq-wrap p-3">
         <div class="flex items-center justify-between text-[10px] font-mono text-on-surface-variant mb-1.5">
-          <span>+10 dB</span>
+          <span>+12 dB</span>
           <span class="uppercase tracking-wider text-primary font-bold">Live Frequency Curve</span>
-          <span>-10 dB</span>
+          <span>-12 dB</span>
         </div>
         <svg id="eqCurveSvg" viewBox="0 0 300 68" class="w-full h-16 overflow-visible" aria-hidden="true"></svg>
       </div>
@@ -3449,9 +3508,18 @@
         regionBtns.forEach(btn => {
           btn.addEventListener('click', () => {
             const reg = btn.getAttribute('data-discover-region') || 'us';
+            const fromHome = Boolean(btn.closest && btn.closest('#homeRegionPills'));
             App.state.discoverRegion = reg;
             try { localStorage.setItem('beatvault_discover_region', reg); } catch (e) {}
+            if (fromHome && App.state.discoverQuery) {
+              App.state.discoverQuery = '';
+              App.state.discoverCategory = 'trending';
+              if (searchInput) searchInput.value = '';
+              if (clearBtn) clearBtn.classList.add('hidden');
+            }
+            App.state.homeTrendingTracks = [];
             this.syncRegionPills();
+            this.renderHome();
             this.loadHomeTrending();
             this.loadRecommendations();
             this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', reg);
@@ -3571,12 +3639,19 @@
       },
 
       async loadHomeTrending() {
+        const hSeq = (this._homeTrendingSeq = (this._homeTrendingSeq || 0) + 1);
+        const reg = App.state.discoverRegion || 'us';
+        const grid = document.getElementById('homeTrendingGrid');
+        if (grid && (!App.state.homeTrendingTracks || App.state.homeTrendingTracks.length === 0)) {
+          const lbl = this.regionLabels[reg] || reg.toUpperCase();
+          grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Loading ${lbl} live charts...</div>`;
+        }
         try {
           let res = null;
-          const reg = App.state.discoverRegion || 'us';
           if (window.pywebview && window.pywebview.api && window.pywebview.api.discover_music) {
             res = await window.pywebview.api.discover_music('', 'trending', 24, reg);
           }
+          if (hSeq !== this._homeTrendingSeq) return;
           if (res && res.success && Array.isArray(res.tracks)) {
             App.state.homeTrendingTracks = res.tracks;
             this.renderHome();
@@ -4572,20 +4647,21 @@
        MODULE: 5-BAND WEB AUDIO EQUALIZER (Lazy & Same-Origin Safe)
        ========================================================== */
     App.equalizer = {
-      freqs: [60, 230, 910, 3600, 14000],
-      labels: ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'],
+      freqs: [85, 250, 950, 3500, 10000],
+      labels: ['85Hz', '250Hz', '950Hz', '3.5kHz', '10kHz'],
       presets: {
         flat: [0, 0, 0, 0, 0],
-        bass: [6, 4, 0, -1, 1],
-        vocal: [-2, 1, 4, 3, 1],
-        electronic: [5, 3, -1, 3, 5],
-        rock: [4, 2, -1, 3, 4],
-        latenight: [2, 1, 0, -2, -3]
+        bass: [8, 5, 0, -1, 1],
+        vocal: [-3, 1, 5, 6, 2],
+        electronic: [7, 4, -1, 4, 6],
+        rock: [5, 3, -1, 4, 5],
+        latenight: [4, 2, 0, -3, -5]
       },
       enabled: false,
       preset: 'flat',
       gains: [0, 0, 0, 0, 0],
       filters: [],
+      compressor: null,
       ctx: null,
       connected: false,
 
@@ -4597,7 +4673,9 @@
             if (parsed && typeof parsed === 'object') {
               this.enabled = Boolean(parsed.enabled);
               if (parsed.preset && this.presets[parsed.preset]) this.preset = parsed.preset;
-              if (Array.isArray(parsed.gains) && parsed.gains.length === 5) this.gains = parsed.gains.map(Number);
+              if (Array.isArray(parsed.gains) && parsed.gains.length === 5) {
+                this.gains = parsed.gains.map(v => Math.max(-12, Math.min(12, Math.round(Number(v) || 0))));
+              }
             }
           }
         } catch (e) {}
@@ -4609,28 +4687,54 @@
         document.querySelectorAll('.eq-preset-btn').forEach(b => {
           b.addEventListener('click', () => this.applyPreset(b.getAttribute('data-eq') || 'flat'));
         });
+        if (App.player && App.player.audio) {
+          App.player.audio.addEventListener('play', () => this.onAudioPlay());
+          App.player.audio.addEventListener('playing', () => this.onAudioPlay());
+        }
+        const unlock = () => {
+          if (this.enabled) {
+            this.ensureNodes();
+            if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            this.syncFilters();
+          }
+        };
+        document.addEventListener('pointerdown', unlock, { passive: true });
+        document.addEventListener('keydown', unlock, { passive: true });
         this.syncUI();
       },
 
       ensureNodes() {
-        if (this.connected || !App.player || !App.player.audio) return false;
+        if (!App.player || !App.player.audio) return false;
+        if (this.connected) return true;
         try {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (!AudioCtx) return false;
-          this.ctx = new AudioCtx();
+          if (!this.ctx) this.ctx = new AudioCtx();
           const src = this.ctx.createMediaElementSource(App.player.audio);
           let prev = src;
           this.filters = this.freqs.map((f, i) => {
             const bq = this.ctx.createBiquadFilter();
             bq.type = i === 0 ? 'lowshelf' : (i === this.freqs.length - 1 ? 'highshelf' : 'peaking');
             bq.frequency.value = f;
-            bq.Q.value = 1.0;
+            bq.Q.value = (i === 0 || i === this.freqs.length - 1) ? 0.75 : 1.1;
             bq.gain.value = this.enabled ? (this.gains[i] || 0) : 0;
             prev.connect(bq);
             prev = bq;
             return bq;
           });
-          prev.connect(this.ctx.destination);
+          if (typeof this.ctx.createDynamicsCompressor === 'function') {
+            const comp = this.ctx.createDynamicsCompressor();
+            comp.threshold.value = -2.0;
+            comp.knee.value = 6.0;
+            comp.ratio.value = 4.0;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.15;
+            prev.connect(comp);
+            comp.connect(this.ctx.destination);
+            this.compressor = comp;
+          } else {
+            prev.connect(this.ctx.destination);
+          }
           this.connected = true;
           return true;
         } catch (e) {
@@ -4644,6 +4748,9 @@
         }
         if (this.ctx && this.ctx.state === 'suspended') {
           this.ctx.resume().catch(() => {});
+        }
+        if (this.connected) {
+          this.syncFilters();
         }
       },
 
@@ -4671,7 +4778,7 @@
       },
 
       setBand(idx, val) {
-        this.gains[idx] = parseFloat(val) || 0;
+        this.gains[idx] = Math.max(-12, Math.min(12, parseFloat(val) || 0));
         this.preset = 'custom';
         if (!this.enabled) {
           this.enabled = true;
@@ -4692,8 +4799,19 @@
       },
 
       syncFilters() {
+        const now = (this.ctx && typeof this.ctx.currentTime === 'number') ? this.ctx.currentTime : 0;
         this.filters.forEach((f, i) => {
-          if (f && f.gain) f.gain.value = this.enabled ? (this.gains[i] || 0) : 0;
+          if (!f || !f.gain) return;
+          const target = this.enabled ? Math.max(-12, Math.min(12, Number(this.gains[i]) || 0)) : 0;
+          try {
+            if (typeof f.gain.setTargetAtTime === 'function' && now > 0) {
+              f.gain.setTargetAtTime(target, now, 0.015);
+            } else {
+              f.gain.value = target;
+            }
+          } catch (_) {
+            f.gain.value = target;
+          }
         });
         try {
           localStorage.setItem('beatvault_eq_state_v1', JSON.stringify({
@@ -4713,10 +4831,10 @@
         const midY = h / 2;
         const stepX = (w - padX * 2) / 4;
         const pts = this.gains.map((g, idx) => {
-          const val = Math.max(-10, Math.min(10, Number(g) || 0));
+          const val = Math.max(-12, Math.min(12, Number(g) || 0));
           return {
             x: padX + idx * stepX,
-            y: midY - (val / 10) * (midY - 8),
+            y: midY - (val / 12) * (midY - 8),
           };
         });
         let d = `M ${pts[0].x} ${pts[0].y}`;
@@ -4775,12 +4893,12 @@
         const c = document.getElementById('eqSlidersContainer');
         if (!c) return;
         c.innerHTML = this.labels.map((lbl, i) => {
-          const g = Number(this.gains[i]) || 0;
-          const pct = Math.max(0, Math.min(100, ((g + 10) / 20) * 100));
+          const g = Math.max(-12, Math.min(12, Number(this.gains[i]) || 0));
+          const pct = Math.max(0, Math.min(100, ((g + 12) / 24) * 100));
           return `
             <div class="flex flex-col items-center gap-2 bg-surface-container rounded-xl p-2.5 border border-white/5">
               <span class="text-[10px] font-mono text-primary tabular-nums">${g > 0 ? '+' : ''}${g}dB</span>
-              <input type="range" min="-10" max="10" step="1" value="${g}" aria-label="${lbl} gain" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value); this.style.setProperty('--slider-progress',(((parseFloat(this.value)+10)/20)*100)+'%'); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
+              <input type="range" min="-12" max="12" step="1" value="${g}" aria-label="${lbl} gain" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value); this.style.setProperty('--slider-progress',(((parseFloat(this.value)+12)/24)*100)+'%'); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
               <span class="text-[10px] font-semibold text-on-surface-variant">${lbl}</span>
             </div>
           `;
@@ -9430,6 +9548,9 @@
           this.audio.removeAttribute('src');
           this.audio.load();
         }
+        if (App.equalizer && typeof App.equalizer.onAudioPlay === 'function') {
+          App.equalizer.onAudioPlay();
+        }
         this.isPlaying = false;
         this.loadingTrack = track;
         this.syncRowIndicators();
@@ -9506,6 +9627,7 @@
           if (typeof this._beginBuffering === 'function') {
             this._beginBuffering(true);
           }
+          if (this.audio) this.audio.crossOrigin = 'anonymous';
           this.audio.src = track._resolvedStreamUrl;
           audioSrcSet = true;
           usedOnlineFullStream = true;
@@ -9584,7 +9706,13 @@
             if (typeof this._beginBuffering === 'function') {
               this._beginBuffering(true);
             }
-            if (this.audio) this.audio.removeAttribute('crossorigin');
+            if (this.audio) {
+              if (!App.equalizer || !App.equalizer.connected) {
+                this.audio.removeAttribute('crossorigin');
+              } else {
+                this.audio.crossOrigin = 'anonymous';
+              }
+            }
             this.audio.src = track.preview_url || track.audio_preview;
             audioSrcSet = true;
             if (!filePath && window.pywebview && !window.__beatvaultMockPywebview) {

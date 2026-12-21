@@ -892,6 +892,27 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 UI token missing: {token}")
 
+    def test_v182_player_grid_layout_eq_cors_and_home_region_sync(self):
+        """Verify Desktop bottom bar 3-column CSS Grid, 5-Band EQ headroom/CORS wiring & Home region reset."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            ".bv-player-bar",
+            "grid-template-columns: minmax(210px, 1fr) minmax(280px, 1.35fr) auto",
+            '<footer id="appPlayerBar" class="hidden bv-player-bar',
+            '<audio id="audioPlayer" crossorigin="anonymous"',
+            "freqs: [85, 250, 950, 3500, 10000]",
+            "createDynamicsCompressor",
+            "setTargetAtTime",
+            'min="-12" max="12"',
+            "homeTrendingTracks",
+            "_homeTrendingSeq",
+            "App.equalizer.onAudioPlay()",
+            "!App.equalizer || !App.equalizer.connected",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop layout/EQ/region token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()

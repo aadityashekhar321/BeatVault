@@ -18,11 +18,11 @@ import requests
 logger = logging.getLogger("discover_service")
 
 SUPPORTED_REGIONS: Dict[str, Dict[str, str]] = {
-    "us": {"code": "us", "label": "Global / US"},
-    "in": {"code": "in", "label": "India"},
-    "gb": {"code": "gb", "label": "UK"},
-    "kr": {"code": "kr", "label": "Korea"},
-    "jp": {"code": "jp", "label": "Japan"},
+    "us": {"code": "us", "label": "Global / US", "lang": "en_us"},
+    "in": {"code": "in", "label": "India", "lang": "en_us"},
+    "gb": {"code": "gb", "label": "UK", "lang": "en_us"},
+    "kr": {"code": "kr", "label": "Korea", "lang": "ko_kr"},
+    "jp": {"code": "jp", "label": "Japan", "lang": "ja_jp"},
 }
 
 GENRE_QUERIES: Dict[str, str] = {
@@ -39,17 +39,72 @@ GENRE_QUERIES: Dict[str, str] = {
     "workout": "workout gym pump hits",
 }
 
+_REGIONAL_GENRE_QUERIES: Dict[str, Dict[str, str]] = {
+    "in": {
+        "trending": "hindi punjabi",
+        "pop": "bollywood pop",
+        "hip-hop": "indian hip hop",
+        "desi": "bollywood hits",
+        "electronic": "bollywood remix",
+        "lofi": "indian lofi",
+        "rock": "indian rock",
+        "indie": "indian indie",
+        "r&b": "indian r&b",
+        "jazz": "indian fusion",
+        "workout": "punjabi hits",
+    },
+    "kr": {
+        "trending": "k-pop",
+        "pop": "k-pop",
+        "hip-hop": "korean hip hop",
+        "desi": "k-pop",
+        "electronic": "k-pop dance",
+        "lofi": "korean lofi",
+        "rock": "k-rock",
+        "indie": "k-indie",
+        "r&b": "korean r&b",
+        "jazz": "korean jazz",
+        "workout": "k-pop workout",
+    },
+    "jp": {
+        "trending": "j-pop",
+        "pop": "j-pop",
+        "hip-hop": "japanese hip hop",
+        "desi": "j-pop",
+        "electronic": "japanese electronic",
+        "lofi": "japanese lofi",
+        "rock": "j-rock",
+        "indie": "japanese indie",
+        "r&b": "japanese r&b",
+        "jazz": "japanese jazz",
+        "workout": "anime rock",
+    },
+    "gb": {
+        "trending": "uk top hits",
+        "pop": "uk pop",
+        "hip-hop": "uk rap",
+        "desi": "uk bhangra",
+        "electronic": "uk house",
+        "lofi": "uk chill",
+        "rock": "uk rock",
+        "indie": "uk indie",
+        "r&b": "uk r&b",
+        "jazz": "uk jazz",
+        "workout": "uk dance",
+    },
+}
+
 _GENRE_MATCH_KEYWORDS: Dict[str, Tuple[str, ...]] = {
-    "pop": ("pop", "dance pop", "synth"),
-    "hip-hop": ("hip-hop", "hip hop", "rap", "trap", "punjabi"),
+    "pop": ("pop", "dance pop", "synth", "k-pop", "j-pop", "팝", "ポップ"),
+    "hip-hop": ("hip-hop", "hip hop", "rap", "trap", "punjabi", "힙합", "랩", "ヒップホップ", "ラップ"),
     "desi": ("indian", "bollywood", "hindi", "punjabi", "desi", "tollywood", "tamil", "filmi", "bhangra"),
-    "electronic": ("electronic", "dance", "house", "edm", "techno"),
-    "lofi": ("chill", "ambient", "downtempo", "lo-fi", "lofi", "easy listening"),
-    "rock": ("rock", "alternative", "metal", "punk"),
-    "indie": ("indie", "alternative", "singer/songwriter", "folk"),
-    "r&b": ("r&b", "soul", "funk"),
-    "jazz": ("jazz", "blues", "instrumental"),
-    "workout": ("hip-hop", "rap", "electronic", "dance", "fitness", "rock"),
+    "electronic": ("electronic", "dance", "house", "edm", "techno", "댄스", "일렉트로닉", "ダンス", "エレクトロニック"),
+    "lofi": ("chill", "ambient", "downtempo", "lo-fi", "lofi", "easy listening", "인디", "발라드", "イージーリスニング"),
+    "rock": ("rock", "alternative", "metal", "punk", "록", "메탈", "ロック", "オルタナティブ"),
+    "indie": ("indie", "alternative", "singer/songwriter", "folk", "인디", "얼터너티브", "포크", "インディー"),
+    "r&b": ("r&b", "soul", "funk", "소울", "알앤비", "ソウル"),
+    "jazz": ("jazz", "blues", "instrumental", "재즈", "ジャズ"),
+    "workout": ("hip-hop", "rap", "electronic", "dance", "fitness", "rock", "댄스", "힙합", "ダンス"),
 }
 
 _NOISE_VARIANT_RE = re.compile(
@@ -64,7 +119,10 @@ _CANONICAL_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-_GENERIC_GENRES = {"music", "single", "song", "audio", "unknown", "track", "vault local", "online stream", "30s preview"}
+_GENERIC_GENRES = {
+    "music", "음악", "ミュージック", "single", "song", "audio",
+    "unknown", "track", "vault local", "online stream", "30s preview",
+}
 
 
 class DiscoverService:
@@ -129,12 +187,13 @@ class DiscoverService:
 
     @staticmethod
     def _pick_specific_genre(raw_genres: Any, default: str = "Music") -> str:
+        skip = {"music", "음악", "ミュージック"}
         if isinstance(raw_genres, str):
             return raw_genres.strip() or default
         if isinstance(raw_genres, list):
             for g in raw_genres:
                 name = str(g.get("name", "") if isinstance(g, dict) else g).strip()
-                if name and name.lower() != "music":
+                if name and name.lower() not in skip:
                     return name
             if raw_genres:
                 first = raw_genres[0]
@@ -183,26 +242,32 @@ class DiscoverService:
         tracks: List[Dict[str, Any]] = []
         seen_keys = set()
 
-        # 1. Real-time regional streaming charts for Trending (and chart-backed Genre filtering)
+        # 1. Real-time regional streaming charts strictly for the requested region
         if not clean_query and clean_cat == "trending":
             tracks = self._fetch_rss_trending(clean_region, limit_val)
-            if not tracks and clean_region != "us":
-                tracks = self._fetch_rss_trending("us", limit_val)
-            if tracks:
-                result = {
-                    "success": True,
-                    "title": f"{region_label} Live Top {len(tracks)}",
-                    "chart_source": "Apple Music Most-Played Charts",
-                    "tracks": tracks,
+            if not tracks:
+                return {
+                    "success": False,
+                    "error": f"No live charts available for {region_label} right now",
+                    "tracks": [],
                     "category": clean_cat,
                     "query": clean_query,
                     "region": clean_region,
                 }
-                self._store_cache(cache_key, result)
-                return result
+            result = {
+                "success": True,
+                "title": f"{region_label} Live Top {len(tracks)}",
+                "chart_source": "Apple Music Most-Played Charts",
+                "tracks": tracks,
+                "category": clean_cat,
+                "query": clean_query,
+                "region": clean_region,
+            }
+            self._store_cache(cache_key, result)
+            return result
 
         if not clean_query and clean_cat != "trending":
-            live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 40))
+            live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 50))
             for t in live_chart:
                 if self._genre_matches_category(t.get("genre", ""), clean_cat):
                     key = f"{str(t.get('artist', '')).lower()}|{self._canonical_title(t.get('title'))}"
@@ -212,32 +277,42 @@ class DiscoverService:
                         if len(tracks) >= limit_val:
                             break
 
-        # 2. Online Search (or supplement remaining genre slots)
+        # 2. Online Search / Regional storefront genre supplement (strictly for clean_region)
         if len(tracks) < limit_val:
-            base_term = clean_query or GENRE_QUERIES.get(clean_cat, clean_cat or "top hits")
-            if not clean_query and clean_region == "in" and clean_cat in ("trending", "pop"):
-                base_term = f"indian {base_term}" if "indian" not in base_term else base_term
-            elif not clean_query and clean_region == "kr" and clean_cat in ("trending", "pop"):
-                base_term = "k-pop trending hits"
-            elif not clean_query and clean_region == "jp" and clean_cat in ("trending", "pop"):
-                base_term = "j-pop top hits"
+            regional_map = _REGIONAL_GENRE_QUERIES.get(clean_region, {})
+            base_term = clean_query or regional_map.get(clean_cat) or GENRE_QUERIES.get(clean_cat, clean_cat or "top hits")
 
             try:
+                search_params = {
+                    "term": base_term,
+                    "entity": "song",
+                    "country": clean_region,
+                    "limit": min(50, limit_val * 2),
+                }
                 resp = requests.get(
                     "https://itunes.apple.com/search",
-                    params={
-                        "term": base_term,
-                        "entity": "song",
-                        "country": clean_region,
-                        "limit": min(50, limit_val * 2),
-                    },
-                    timeout=(5, 8),
+                    params=search_params,
+                    timeout=(8, 12),
                 )
                 if resp.status_code != 200 and not tracks:
                     return {"success": False, "error": f"Discovery search returned status {resp.status_code}"}
 
-                if resp.status_code == 200:
-                    results = resp.json().get("results", [])
+                results = resp.json().get("results", []) if resp.status_code == 200 else []
+                # Apple disabled legacy iTunes Search for 'kr' (returns []); query Korean-prefixed catalog cleanly when 'kr' returns empty
+                if not results and clean_region == "kr":
+                    kr_resp = requests.get(
+                        "https://itunes.apple.com/search",
+                        params={
+                            "term": base_term,
+                            "entity": "song",
+                            "country": "us",
+                            "limit": min(50, limit_val * 2),
+                        },
+                        timeout=(8, 12),
+                    )
+                    if kr_resp.status_code == 200:
+                        results = kr_resp.json().get("results", [])
+                if results:
                     for item in results:
                         title = (item.get("trackName") or "").strip()
                         artist = (item.get("artistName") or "").strip()
@@ -264,6 +339,7 @@ class DiscoverService:
                             "duration_formatted": dur_fmt,
                             "cover_url": artwork,
                             "audio_preview": item.get("previewUrl", ""),
+                            "region": clean_region,
                             "source": "online",
                             "status": "queued",
                             "status_message": "Online",
@@ -277,6 +353,16 @@ class DiscoverService:
                 logger.error(f"Online music discovery error: {e}")
                 if not tracks:
                     return {"success": False, "error": str(e)}
+
+        if not tracks:
+            return {
+                "success": False,
+                "error": f"No tracks found for {region_label}",
+                "tracks": [],
+                "category": clean_cat,
+                "query": clean_query,
+                "region": clean_region,
+            }
 
         for idx, t in enumerate(tracks):
             t["index"] = idx + 1
@@ -295,8 +381,7 @@ class DiscoverService:
             "query": clean_query,
             "region": clean_region,
         }
-        if tracks:
-            self._store_cache(cache_key, result)
+        self._store_cache(cache_key, result)
         return result
 
     def _store_cache(self, cache_key: Tuple[str, str, str, int], result: Dict[str, Any]) -> None:
@@ -318,24 +403,30 @@ class DiscoverService:
 
         tracks: List[Dict[str, Any]] = []
         # 1. Primary: Official Apple Music Most-Played streaming chart
-        try:
-            modern_url = f"https://rss.marketingtools.apple.com/api/v2/{region}/music/most-played/{chart_limit}/songs.json"
-            modern_resp = requests.get(modern_url, timeout=(5, 9))
-            if modern_resp.status_code == 200:
-                payload = modern_resp.json() or {}
-                feed = payload.get("feed") if isinstance(payload, dict) else {}
-                if isinstance(feed, dict) and isinstance(feed.get("results"), list):
-                    tracks = self._parse_apple_most_played_results(feed["results"], region)
-                elif isinstance(feed, dict) and feed.get("entry") is not None:
-                    tracks = self._parse_legacy_itunes_entries(feed.get("entry"), region)
-        except Exception as e:
-            logger.warning(f"Apple Music Most-Played chart fetch failed for '{region}': {e}")
+        modern_url = f"https://rss.marketingtools.apple.com/api/v2/{region}/music/most-played/{chart_limit}/songs.json"
+        for attempt_timeout in ((12, 22), (15, 25)):
+            try:
+                modern_resp = requests.get(modern_url, timeout=attempt_timeout)
+                if modern_resp.status_code == 200:
+                    payload = modern_resp.json() or {}
+                    feed = payload.get("feed") if isinstance(payload, dict) else {}
+                    if isinstance(feed, dict) and isinstance(feed.get("results"), list):
+                        tracks = self._parse_apple_most_played_results(feed["results"], region)
+                    elif isinstance(feed, dict) and feed.get("entry") is not None:
+                        tracks = self._parse_legacy_itunes_entries(feed.get("entry"), region)
+                break
+            except requests.exceptions.Timeout as e:
+                logger.warning(f"Apple Music Most-Played timeout for '{region}' (timeout={attempt_timeout}): {e}")
+                continue
+            except Exception as e:
+                logger.warning(f"Apple Music Most-Played chart fetch failed for '{region}': {e}")
+                break
 
-        # 2. Fallback: Legacy iTunes Store RSS (if primary fails or empty)
+        # 2. Fallback: Legacy iTunes Store RSS strictly for the selected region
         if not tracks:
             try:
                 rss_url = f"https://itunes.apple.com/{region}/rss/topsongs/limit={chart_limit}/json"
-                rss_resp = requests.get(rss_url, timeout=(5, 8))
+                rss_resp = requests.get(rss_url, timeout=(5, 10))
                 if rss_resp.status_code == 200:
                     payload = rss_resp.json() or {}
                     feed = payload.get("feed") if isinstance(payload, dict) else {}
@@ -377,6 +468,7 @@ class DiscoverService:
                 "duration_formatted": "--:--",
                 "cover_url": artwork,
                 "audio_preview": "",
+                "region": region,
                 "source": "online",
                 "status": "queued",
                 "status_message": f"#{idx + 1} Chart",
@@ -432,6 +524,7 @@ class DiscoverService:
                 "duration_formatted": dur_fmt,
                 "cover_url": artwork,
                 "audio_preview": preview_url,
+                "region": region,
                 "source": "online",
                 "status": "queued",
                 "status_message": f"#{idx + 1} Chart",
@@ -545,7 +638,16 @@ class DiscoverService:
             # Higher weight to top-ranked favorite/recently played artists
             queries.append({"term": a, "weight": max(3, 6 - idx), "kind": "artist"})
         for g in rot_genres[:2]:
-            region_hint = "hindi punjabi " if (clean_region == "in" and "bollywood" not in g.lower() and "hindi" not in g.lower() and "desi" not in g.lower()) else ""
+            region_hint = ""
+            gl_cur = g.lower()
+            if clean_region == "in" and not any(k in gl_cur for k in ("bollywood", "hindi", "desi", "punjabi", "indian")):
+                region_hint = "hindi punjabi "
+            elif clean_region == "kr" and "k-pop" not in gl_cur and "korean" not in gl_cur:
+                region_hint = "korean "
+            elif clean_region == "jp" and "j-pop" not in gl_cur and "japanese" not in gl_cur:
+                region_hint = "japanese "
+            elif clean_region == "gb" and "uk" not in gl_cur and "british" not in gl_cur:
+                region_hint = "uk "
             queries.append({"term": f"{region_hint}{g} hits", "weight": 3, "kind": "genre"})
         if not queries:
             if clean_region == "in":
@@ -555,6 +657,24 @@ class DiscoverService:
                     {"term": "indian indie chill", "weight": 2, "kind": "discovery"},
                     {"term": "bollywood acoustic soulful", "weight": 2, "kind": "discovery"},
                     {"term": "hindi sufi lo-fi", "weight": 2, "kind": "discovery"},
+                ]
+            elif clean_region == "kr":
+                fallback_pool = [
+                    {"term": "k-pop top hits", "weight": 2, "kind": "discovery"},
+                    {"term": "korean r&b chill", "weight": 2, "kind": "discovery"},
+                    {"term": "k-indie acoustic", "weight": 2, "kind": "discovery"},
+                ]
+            elif clean_region == "jp":
+                fallback_pool = [
+                    {"term": "j-pop top hits", "weight": 2, "kind": "discovery"},
+                    {"term": "japanese city pop chill", "weight": 2, "kind": "discovery"},
+                    {"term": "j-rock anime hits", "weight": 2, "kind": "discovery"},
+                ]
+            elif clean_region == "gb":
+                fallback_pool = [
+                    {"term": "uk top pop hits", "weight": 2, "kind": "discovery"},
+                    {"term": "uk house dance chill", "weight": 2, "kind": "discovery"},
+                    {"term": "uk indie alternative", "weight": 2, "kind": "discovery"},
                 ]
             else:
                 fallback_pool = [

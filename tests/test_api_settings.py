@@ -736,6 +736,66 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         self.assertTrue(all(t.get("match_reason") for t in rec0["tracks"]), "Each recommended track must expose a clear match_reason")
         self.assertNotEqual([t["title"] for t in rec0["tracks"]], [t["title"] for t in rec2["tracks"]], "Refresh variation must rotate ordering")
 
+    def test_v182_strict_regional_isolation_and_localized_genres(self):
+        """Ensure regional charts never silently leak US tracks and genre searches use localized storefront queries."""
+        import requests
+        from discover_service import DiscoverService
+
+        svc = DiscoverService(cache_ttl_sec=0.0)
+        calls = []
+
+        def fake_get_timeout(url, **kwargs):
+            calls.append((url, kwargs.get("timeout"), kwargs.get("params")))
+            if "rss.marketingtools.apple.com" in url:
+                raise requests.exceptions.Timeout("Apple RSS read timed out")
+            # Legacy iTunes RSS empty for non-US storefront
+            empty_rss = MagicMock(status_code=200)
+            empty_rss.json.return_value = {"feed": {"entry": []}}
+            return empty_rss
+
+        with patch("discover_service.requests.get", side_effect=fake_get_timeout):
+            kr_res = svc.discover_music(category="trending", region="kr", limit=10)
+
+        rss_calls = [c for c in calls if "rss.marketingtools.apple.com" in c[0]]
+        self.assertEqual(len(rss_calls), 2, f"Expected initial (12, 22) + 1 retry (15, 25) for KR Most-Played, got {rss_calls}")
+        self.assertEqual(rss_calls[0][1], (12, 22))
+        self.assertEqual(rss_calls[1][1], (15, 25))
+        self.assertTrue(all("/kr/" in c[0] for c in rss_calls), f"Must stay strictly on KR URL, never leak /us/: {rss_calls}")
+        self.assertFalse(kr_res.get("success"))
+        self.assertEqual(kr_res.get("tracks"), [])
+
+        # Verify regionalized genre queries + region metadata tag
+        seen_genre_calls = []
+
+        def fake_genre_get(url, **kwargs):
+            seen_genre_calls.append((url, kwargs.get("params")))
+            r = MagicMock(status_code=200)
+            r.json.return_value = {
+                "results": [
+                    {
+                        "trackId": 991,
+                        "trackName": "Regional Hit",
+                        "artistName": "Local Artist",
+                        "trackTimeMillis": 195000,
+                        "primaryGenreName": "Hip-Hop/Rap",
+                    }
+                ]
+            }
+            return r
+
+        with patch("discover_service.requests.get", side_effect=fake_genre_get):
+            kr_hh = svc.discover_music(category="hip-hop", region="kr", limit=5)
+            in_hh = svc.discover_music(category="hip-hop", region="in", limit=5)
+            jp_rock = svc.discover_music(category="rock", region="jp", limit=5)
+
+        self.assertTrue(kr_hh["success"] and kr_hh["tracks"][0]["region"] == "kr")
+        self.assertTrue(in_hh["success"] and in_hh["tracks"][0]["region"] == "in")
+        self.assertTrue(jp_rock["success"] and jp_rock["tracks"][0]["region"] == "jp")
+        search_params = [p for _, p in seen_genre_calls if p and "term" in p]
+        self.assertTrue(any(p["country"] == "kr" and "korean hip hop" in p["term"].lower() for p in search_params))
+        self.assertTrue(any(p["country"] == "in" and "indian hip hop" in p["term"].lower() for p in search_params))
+        self.assertTrue(any(p["country"] == "jp" and "j-rock" in p["term"].lower() for p in search_params))
+
 
 if __name__ == "__main__":
     unittest.main()
