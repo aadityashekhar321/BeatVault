@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.7.10")
+        self.assertEqual(initial["app_version"], "1.7.11")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.7.10")
+                self.assertEqual(health["version"], "1.7.11")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.7.10",
+            "ANDROID v1.7.11",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.7.10",
+                "1.7.11",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.7.10 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.7.11 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2087,10 +2087,10 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def test_v1710_settings_ui_and_storage_stats_api(self):
-        """Verify Android v1.7.10 Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
+        """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.7.10")
+        self.assertEqual(__version__, "1.7.11")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2130,7 +2130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.7.10")
+        self.assertEqual(__version__, "1.7.11")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2269,6 +2269,160 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn('id="miniPlayer" class="mini-player hidden"', mob_html)
         self.assertIn('id="miniDismissBtn"', mob_html)
         self.assertIn("stopAndDismissPlayback", mob_html)
+
+    def test_v1711_local_playback_reliability_hardening(self):
+        """Verify atomic saf_cache copy, truncated file recovery, cross-folder URI resolution, and Kotlin/JS hardening."""
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        import mobile_server_bridge
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1711_")
+        prev_saf_lister = ffmpeg_bridge._saf_lister
+        prev_materializer = ffmpeg_bridge._saf_materializer
+        prev_resolver = ffmpeg_bridge._content_uri_resolver
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            api.save_settings({
+                "storageMode": "saf",
+                "customTreeUri": "content://com.android.externalstorage.documents/tree/primary%3AMusic",
+                "customTreeLabel": "Music",
+            })
+
+            doc_uri = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FAnthem.mp3"
+            payload = b"ID3v2-TEST-AUDIO" * 1024  # 16384 bytes
+            copy_calls = []
+
+            ffmpeg_bridge._saf_lister = lambda _tree: [{
+                "uri": doc_uri,
+                "name": "Anthem.mp3",
+                "size_bytes": len(payload),
+                "last_modified_ms": 1700000000000,
+                "lrc_uri": "",
+            }]
+
+            def full_copy(uri, dest_path):
+                self.assertEqual(uri, doc_uri)
+                self.assertIn(".saf_", os.path.basename(dest_path))
+                time.sleep(0.03)
+                with open(dest_path, "wb") as out_f:
+                    out_f.write(payload)
+                copy_calls.append(dest_path)
+                return True
+
+            ffmpeg_bridge._saf_materializer = full_copy
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(lambda _: api.materialize_saf_uri(doc_uri), range(6)))
+
+            self.assertEqual(len(set(results)), 1)
+            cache_path = results[0]
+            self.assertIsNotNone(cache_path)
+            self.assertEqual(os.path.getsize(cache_path), len(payload))
+            self.assertEqual(len(copy_calls), 1)
+
+            # Truncated partial file in saf_cache must be detected and re-materialized cleanly.
+            with open(cache_path, "wb") as corrupt_f:
+                corrupt_f.write(b"PARTIAL")
+            with api._saf_materialize_guard:
+                api._materialized_uri_cache.pop(doc_uri, None)
+
+            recovered = api.materialize_saf_uri(doc_uri)
+            self.assertEqual(recovered, cache_path)
+            self.assertEqual(os.path.getsize(cache_path), len(payload))
+            self.assertEqual(len(copy_calls), 2)
+
+            # Failed/incomplete SAF copy must return None and leave no partial cache or temp file behind.
+            os.remove(cache_path)
+            with api._saf_materialize_guard:
+                api._materialized_uri_cache.pop(doc_uri, None)
+
+            def short_copy(_uri, dest_path):
+                with open(dest_path, "wb") as out_f:
+                    out_f.write(b"SHORT")
+                return True
+
+            ffmpeg_bridge._saf_materializer = short_copy
+            self.assertIsNone(api.materialize_saf_uri(doc_uri))
+            self.assertFalse(os.path.exists(cache_path))
+            leftover_tmps = [
+                n for n in os.listdir(os.path.dirname(cache_path)) if n.startswith(".saf_")
+            ]
+            self.assertEqual(leftover_tmps, [])
+
+            # Cross-subfolder / cross-mode fallback via resolve_content_uri_meta
+            legacy_uri = "content://media/external/audio/media/9999"
+            legacy_payload = b"LEGACY-MEDIASTORE-AUDIO" * 512
+            api.save_settings({"storageMode": "private", "customTreeUri": ""})
+            ffmpeg_bridge._content_uri_resolver = lambda u: (
+                {"found": True, "uri": u, "name": "LegacySong.mp3", "size_bytes": len(legacy_payload)}
+                if u == legacy_uri
+                else None
+            )
+
+            def legacy_copy(_u, dest_path):
+                with open(dest_path, "wb") as out_f:
+                    out_f.write(legacy_payload)
+                return True
+
+            ffmpeg_bridge._saf_materializer = legacy_copy
+            legacy_cached = api.materialize_saf_uri(legacy_uri)
+            self.assertIsNotNone(legacy_cached)
+            self.assertEqual(os.path.getsize(legacy_cached), len(legacy_payload))
+
+            # Path safety check for app_files/Music and public external Music subfolders
+            app_music_mp3 = os.path.join(app_dir, "Music", "Downloaded.mp3")
+            self.assertTrue(mobile_server_bridge._is_path_allowed(api, app_music_mp3))
+            outside_path = os.path.join(os.path.abspath(os.sep), "bv_outside_untrusted", "outside.mp3")
+            self.assertFalse(mobile_server_bridge._is_path_allowed(api, outside_path))
+
+            old_sub = api._default_music_dir
+            try:
+                api._default_music_dir = "/storage/emulated/0/Music/BeatVault"
+                self.assertTrue(
+                    mobile_server_bridge._is_path_allowed(api, "/storage/emulated/0/Music/Hindi/Old.mp3")
+                )
+                self.assertFalse(
+                    mobile_server_bridge._is_path_allowed(api, "/storage/emulated/0/Music/Hindi/secret.txt")
+                )
+            finally:
+                api._default_music_dir = old_sub
+        finally:
+            ffmpeg_bridge._saf_lister = prev_saf_lister
+            ffmpeg_bridge._saf_materializer = prev_materializer
+            ffmpeg_bridge._content_uri_resolver = prev_resolver
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
+        with open(os.path.join(kotlin_dir, "StorageHelper.kt"), encoding="utf-8") as sf:
+            kt_storage = sf.read()
+        self.assertIn("fun resolveContentUriMetaJson", kt_storage)
+        with open(os.path.join(kotlin_dir, "AndroidHostBridge.kt"), encoding="utf-8") as hf:
+            kt_bridge = hf.read()
+        self.assertIn("fun resolveContentUriMetaJson", kt_bridge)
+        with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as mf:
+            kt_main = mf.read()
+        for token in (
+            "Unexpected EOF while reading audio stream",
+            "Premature online stream EOF",
+            "private, max-age=120",
+        ):
+            self.assertIn(token, kt_main)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            mob_html = fh.read()
+        for token in (
+            "Boolean(App.player.playing || App.player.loadingTrackKey)",
+            "withStreamQueryParam",
+            "_localRetryAttempted",
+            "Unable to play local audio file",
+            "25 * 1024 * 1024",
+        ):
+            self.assertIn(token, mob_html)
 
 
 if __name__ == "__main__":

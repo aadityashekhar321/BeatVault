@@ -2105,7 +2105,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.7.10</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.7.11</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -2673,11 +2673,11 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.10 · Native Audio Core + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.7.11 · Native Audio Core + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
-        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.7.10</div>
+        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.7.11</div>
         <button type="button" id="updatePreviewNotes" class="update-preview-pill hidden">
           <span id="updatePreviewText"></span>
           <span class="mono" style="color:var(--accent);flex-shrink:0;" aria-hidden="true">›</span>
@@ -2976,7 +2976,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.10</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.7.11</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -5289,7 +5289,7 @@
             window.BeatVaultAndroid.setPlaybackForegroundState(false, '', '', '');
           } else {
             window.BeatVaultAndroid.setPlaybackForegroundState(
-              Boolean(App.player.playing),
+              Boolean(App.player.playing || App.player.loadingTrackKey),
               track.title || 'BeatVault Audio',
               track.artist || 'Unknown Artist',
               track.album || 'BeatVault Vault'
@@ -5385,7 +5385,7 @@
           var resp = await fetch(streamUrl, ac ? { signal: ac.signal } : undefined);
           if (!resp.ok) return;
           var buf = await resp.arrayBuffer();
-          if (!buf || buf.byteLength === 0 || buf.byteLength > 45 * 1024 * 1024) return;
+          if (!buf || buf.byteLength === 0 || buf.byteLength > 25 * 1024 * 1024) return;
           if (!SPECTRUM_AUDIO_CTX) {
             var Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
@@ -6055,6 +6055,25 @@
         });
       }
 
+      function withStreamQueryParam(rawUrl, key, val) {
+        var s = String(rawUrl || '');
+        if (!s.startsWith('/api/stream')) return s;
+        var parts = s.split('?');
+        var base = parts[0];
+        var kept = [];
+        if (parts.length > 1 && parts[1]) {
+          parts.slice(1).join('?').split('&').forEach(function (kv) {
+            if (!kv) return;
+            var k = kv.split('=')[0];
+            if (k !== key && k !== '_r' && k !== '_pb') {
+              kept.push(kv);
+            }
+          });
+        }
+        kept.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(val)));
+        return base + '?' + kept.join('&');
+      }
+
       async function loadAndPlayCurrent(opts) {
         var mySeq = (App.player.loadSeq = (App.player.loadSeq || 0) + 1);
         var options = opts || {};
@@ -6062,6 +6081,8 @@
         if (!track) return;
 
         track._streamRetryAttempted = false;
+        track._localRetryAttempted = false;
+        track._spectrumRequestedSeq = 0;
         track._previewFallbackUsed = false;
         audioEl.pause();
         audioEl.removeAttribute('src');
@@ -6156,7 +6177,9 @@
 
         initSpectrumAudioContext();
         App.player.mediaEventsSeq = mySeq;
-        audioEl.src = track.stream_url;
+        audioEl.src = track.stream_url.startsWith('/api/stream')
+          ? withStreamQueryParam(track.stream_url, '_pb', mySeq + '_' + Number(track.size_bytes || 0))
+          : track.stream_url;
 
         if (options.resumeTime > 0) {
           var targetSec = Number(options.resumeTime);
@@ -6173,8 +6196,6 @@
             }
           }, { once: true });
         }
-
-        maybeAnalyzeActiveTrackSpectrum(track);
 
         if (options.autoplay === false) {
           audioEl.load();
@@ -7248,7 +7269,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.7.10';
+          var curVer = res.current_version || '1.7.11';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -7385,7 +7406,7 @@
                 if (previewBox) previewBox.classList.add('hidden');
                 if (isManual) {
                   var curB = Number(res.current_build_number || App.buildNumber || 0);
-                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.10') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.7.11') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                   if (res.apk_download_url) {
                     dlBtn.textContent = 'Re-download APK from GitHub Release';
                     dlBtn.classList.remove('hidden');
@@ -7752,7 +7773,18 @@
           App.player.playing = true;
           syncPlayerUI();
         });
-        audioEl.addEventListener('playing', function () { clearAudioBufferLoader('playing'); });
+        audioEl.addEventListener('playing', function () {
+          clearAudioBufferLoader('playing');
+          var activeTrack = App.player.queue[App.player.index];
+          if (
+            activeTrack &&
+            activeTrack._spectrumRequestedSeq !== App.player.loadSeq &&
+            !(activeTrack.size_bytes && activeTrack.size_bytes > 25 * 1024 * 1024)
+          ) {
+            activeTrack._spectrumRequestedSeq = App.player.loadSeq;
+            maybeAnalyzeActiveTrackSpectrum(activeTrack);
+          }
+        });
         audioEl.addEventListener('pause', function () {
           if (App.player.mediaEventsSeq !== App.player.loadSeq) return;
           clearAudioBufferLoader('pause');
@@ -7764,6 +7796,37 @@
           clearAudioBufferLoader('error');
           var curTrack = App.player.queue[App.player.index];
           var seqAtError = App.player.loadSeq;
+          var currentSrc = audioEl.getAttribute('src') || '';
+          var isLocalTrack = Boolean(
+            curTrack && (
+              curTrack.file_path ||
+              currentSrc.startsWith('/api/stream') ||
+              (curTrack.stream_url && curTrack.stream_url.startsWith('/api/stream'))
+            )
+          );
+          if (isLocalTrack && curTrack && !curTrack._localRetryAttempted) {
+            curTrack._localRetryAttempted = true;
+            var baseStream = curTrack.stream_url || currentSrc;
+            if (baseStream.startsWith('/api/stream')) {
+              var resumeSec = Number(audioEl.currentTime || 0);
+              var retrySrc = withStreamQueryParam(baseStream, '_r', Date.now());
+              App.player.loadingTrackKey = getTrackStableKey(curTrack);
+              syncInspectorRowPlayStates();
+              syncPlayerUI();
+              if (resumeSec > 0.5) {
+                audioEl.addEventListener('loadedmetadata', function () {
+                  var dur = audioEl.duration || 0;
+                  if (dur > 0 && App.player.loadSeq === seqAtError && App.player.queue[App.player.index] === curTrack) {
+                    audioEl.currentTime = Math.min(dur, resumeSec);
+                  }
+                }, { once: true });
+              }
+              App.player.mediaEventsSeq = seqAtError;
+              audioEl.src = retrySrc;
+              audioEl.play().catch(function () {});
+              return;
+            }
+          }
           if (curTrack && !curTrack.file_path && curTrack._fullStreamResolved && !curTrack._streamRetryAttempted) {
             curTrack._streamRetryAttempted = true;
             App.player.loadingTrackKey = getTrackStableKey(curTrack);
@@ -7807,7 +7870,12 @@
           App.player.loadingTrackKey = '';
           App.player.playing = false;
           syncPlayerUI();
-          showToast('Unable to play this audio stream', true);
+          showToast(
+            isLocalTrack
+              ? 'Unable to play local audio file — check Save Folder or refresh Library'
+              : 'Unable to play this audio stream',
+            true
+          );
         });
         audioEl.addEventListener('ended', function () {
           if (App.player.mediaEventsSeq !== App.player.loadSeq) return;

@@ -87,6 +87,10 @@ class AndroidHostBridge(private val context: Context) {
         return StorageHelper.copyContentUriToFile(context, docUriStr, destPath)
     }
 
+    fun resolveContentUriMetaJson(docUriStr: String): String {
+        return StorageHelper.resolveContentUriMetaJson(context, docUriStr)
+    }
+
     fun deleteSafFile(audioDocUriStr: String, lrcDocUriStr: String): Boolean {
         return StorageHelper.deleteSafDocument(context, audioDocUriStr, lrcDocUriStr)
     }

@@ -201,6 +201,39 @@ def list_saf_files(tree_uri: str) -> List[Dict[str, Any]]:
     return []
 
 
+_content_uri_resolver: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None
+
+
+def set_content_uri_resolver(callback: Optional[Callable[[str], Optional[Dict[str, Any]]]]) -> None:
+    """Register a host/test resolver for content:// document metadata."""
+    global _content_uri_resolver
+    _content_uri_resolver = callback
+
+
+def resolve_content_uri_meta(doc_uri: str) -> Optional[Dict[str, Any]]:
+    """Resolve filename and byte size for any accessible content:// URI."""
+    if not doc_uri or not str(doc_uri).startswith("content://"):
+        return None
+    if _android_host is not None:
+        try:
+            raw = _android_host.resolveContentUriMetaJson(str(doc_uri))
+            if isinstance(raw, str) and raw.strip():
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("found"):
+                    return parsed
+        except Exception as e:
+            logger.warning(f"resolve_content_uri_meta warning: {e}")
+            return None
+    if _content_uri_resolver is not None:
+        try:
+            res = _content_uri_resolver(str(doc_uri))
+            if isinstance(res, dict) and (res.get("found") or res.get("uri") or res.get("name")):
+                return res
+        except Exception:
+            return None
+    return None
+
+
 def materialize_saf_file(doc_uri: str, dest_path: str) -> bool:
     if not doc_uri or not dest_path:
         return False

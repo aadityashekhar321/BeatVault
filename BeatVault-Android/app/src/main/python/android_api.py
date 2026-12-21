@@ -55,6 +55,9 @@ class AndroidAppAPI:
         self._detector_cache_lock = threading.Lock()
         self._saf_index_lock = threading.Lock()
         self._update_check_lock = threading.Lock()
+        self._saf_materialize_guard = threading.Lock()
+        self._saf_materialize_locks: Dict[str, threading.Lock] = {}
+        self._materialized_uri_cache: Dict[str, Tuple[str, int]] = {}
         self._cached_detector: Optional[DuplicateDetector] = None
         self._cached_saf_sig: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self._saf_index_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
@@ -681,32 +684,93 @@ class AndroidAppAPI:
         return os.path.join(cache_dir, f"{digest}{ext}")
 
     def materialize_saf_uri(self, doc_uri: str) -> Optional[str]:
+        import tempfile
+
         if not doc_uri or not str(doc_uri).startswith("content://"):
             return None
+        doc_uri_str = str(doc_uri).strip()
+        with self._saf_materialize_guard:
+            cached_entry = self._materialized_uri_cache.get(doc_uri_str)
+        if cached_entry:
+            cached_path, expected_sz = cached_entry
+            try:
+                if os.path.isfile(cached_path):
+                    actual_sz = os.path.getsize(cached_path)
+                    if actual_sz > 0 and (expected_sz <= 0 or actual_sz == expected_sz):
+                        return cached_path
+            except OSError:
+                pass
+            with self._saf_materialize_guard:
+                self._materialized_uri_cache.pop(doc_uri_str, None)
+
         settings = self.get_settings().get("settings", {})
         tree_uri = str(settings.get("custom_tree_uri") or "").strip()
         match = None
         if tree_uri:
             saf_entries = self._list_saf_files_cached(tree_uri, force_refresh=False)
-            match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
+            match = next((e for e in saf_entries if e.get("uri") == doc_uri_str), None)
             if not match:
                 saf_entries = self._list_saf_files_cached(tree_uri, force_refresh=True)
-                match = next((e for e in saf_entries if e.get("uri") == doc_uri), None)
-        elif settings.get("export_public_music") and doc_uri.startswith("content://media/"):
+                match = next((e for e in saf_entries if e.get("uri") == doc_uri_str), None)
+        if not match and doc_uri_str.startswith("content://media/"):
             public_sub = str(settings.get("public_subfolder") or "BeatVault")
             ms_entries = self._query_owned_mediastore_audio(public_sub)
-            match = next((e for e in ms_entries if e.get("uri") == doc_uri), None)
+            match = next((e for e in ms_entries if e.get("uri") == doc_uri_str), None)
+        if not match:
+            fallback_meta = ffmpeg_bridge.resolve_content_uri_meta(doc_uri_str)
+            if isinstance(fallback_meta, dict) and (
+                fallback_meta.get("found") or fallback_meta.get("uri") or fallback_meta.get("name")
+            ):
+                match = {
+                    "uri": doc_uri_str,
+                    "name": str(fallback_meta.get("name") or ""),
+                    "size_bytes": int(fallback_meta.get("size_bytes") or 0),
+                    "last_modified_ms": int(fallback_meta.get("last_modified_ms") or 0),
+                    "lrc_uri": str(fallback_meta.get("lrc_uri") or ""),
+                }
 
         if not match:
             return None
 
         cache_path = self._find_saf_cache_path(match)
+        cache_dir = os.path.dirname(cache_path)
+        os.makedirs(cache_dir, exist_ok=True)
+        expected_size = int(match.get("size_bytes") or 0)
+        with self._saf_materialize_guard:
+            path_lock = self._saf_materialize_locks.setdefault(cache_path, threading.Lock())
+
         newly_copied = False
-        if not (os.path.isfile(cache_path) and os.path.getsize(cache_path) > 0):
-            ok = ffmpeg_bridge.materialize_saf_file(doc_uri, cache_path)
-            if not ok or not os.path.isfile(cache_path):
-                return None
-            newly_copied = True
+        with path_lock:
+            cur_size = 0
+            if os.path.isfile(cache_path):
+                try:
+                    cur_size = os.path.getsize(cache_path)
+                except OSError:
+                    cur_size = 0
+            needs_copy = cur_size <= 0 or (expected_size > 0 and cur_size != expected_size)
+            if needs_copy:
+                ext = os.path.splitext(cache_path)[1] or ".bin"
+                fd, tmp_path = tempfile.mkstemp(prefix=".saf_", suffix=ext, dir=cache_dir)
+                os.close(fd)
+                try:
+                    ok = ffmpeg_bridge.materialize_saf_file(doc_uri_str, tmp_path)
+                    tmp_size = os.path.getsize(tmp_path) if ok and os.path.isfile(tmp_path) else 0
+                    if not ok or tmp_size <= 0 or (expected_size > 0 and tmp_size != expected_size):
+                        return None
+                    os.replace(tmp_path, cache_path)
+                    newly_copied = True
+                finally:
+                    if os.path.exists(tmp_path):
+                        try:
+                            os.remove(tmp_path)
+                        except OSError:
+                            pass
+            try:
+                final_size = expected_size if expected_size > 0 else os.path.getsize(cache_path)
+            except OSError:
+                final_size = 0
+            with self._saf_materialize_guard:
+                self._materialized_uri_cache[doc_uri_str] = (cache_path, final_size)
 
         lrc_uri = str(match.get("lrc_uri") or "")
         if lrc_uri:

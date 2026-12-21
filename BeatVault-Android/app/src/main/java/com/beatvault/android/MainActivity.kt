@@ -48,6 +48,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -80,7 +81,11 @@ class MainActivity : AppCompatActivity() {
         override fun read(): Int {
             if (remaining <= 0L) return -1
             val b = raf.read()
-            if (b >= 0) remaining--
+            if (b >= 0) {
+                remaining--
+            } else {
+                throw IOException("Unexpected EOF while reading audio stream")
+            }
             return b
         }
 
@@ -89,7 +94,11 @@ class MainActivity : AppCompatActivity() {
             val toRead = len.toLong().coerceAtMost(remaining).toInt()
             if (toRead <= 0) return -1
             val n = raf.read(b, off, toRead)
-            if (n > 0) remaining -= n
+            if (n > 0) {
+                remaining -= n
+            } else if (n < 0) {
+                throw IOException("Unexpected EOF while reading audio stream")
+            }
             return n
         }
 
@@ -519,7 +528,8 @@ class MainActivity : AppCompatActivity() {
         val headers = HashMap<String, String>().apply {
             put("Accept-Ranges", "bytes")
             put("Content-Length", contentLen.toString())
-            put("Cache-Control", "no-store")
+            put("Cache-Control", "private, max-age=120")
+            put("ETag", "\"$fileSize-${file.lastModified()}\"")
             put("Access-Control-Allow-Origin", APP_ORIGIN)
             if (statusCode == 206) {
                 put("Content-Range", "bytes $start-$end/$fileSize")
@@ -701,10 +711,53 @@ class MainActivity : AppCompatActivity() {
                 return WebResourceResponse(cleanMime, null, statusCode, reason, respHeaders, ByteArrayInputStream(ByteArray(0)))
             }
 
+            val expectedLength = if (statusCode == 200 || statusCode == 206) {
+                cl?.toLongOrNull() ?: -1L
+            } else {
+                -1L
+            }
+            val contentEncoding = readyConn.contentEncoding?.trim()?.lowercase() ?: ""
+            val checkExactLength = expectedLength > 0L && (contentEncoding.isEmpty() || contentEncoding == "identity")
             val buffered = BufferedInputStream(readyConn.inputStream, 32768)
             val stream = object : FilterInputStream(buffered) {
                 @Volatile
                 private var closed = false
+                private var bytesRead = 0L
+
+                private fun verifyCompleteOnEof() {
+                    if (checkExactLength && bytesRead < expectedLength) {
+                        throw IOException("Premature online stream EOF ($bytesRead/$expectedLength)")
+                    }
+                }
+
+                override fun read(): Int {
+                    val b = super.read()
+                    if (b >= 0) {
+                        bytesRead++
+                    } else {
+                        verifyCompleteOnEof()
+                    }
+                    return b
+                }
+
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    val n = super.read(b, off, len)
+                    if (n > 0) {
+                        bytesRead += n.toLong()
+                    } else if (n < 0) {
+                        verifyCompleteOnEof()
+                    }
+                    return n
+                }
+
+                override fun skip(n: Long): Long {
+                    val skipped = super.skip(n)
+                    if (skipped > 0L) {
+                        bytesRead += skipped
+                    }
+                    return skipped
+                }
+
                 override fun close() {
                     if (closed) return
                     closed = true

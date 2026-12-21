@@ -63,9 +63,19 @@ def _is_path_allowed(api: AndroidAppAPI, target_path: str) -> bool:
         api.get_settings().get("settings", {}).get("destination_folder") or api.get_default_folder()
     )
     default_dir = os.path.realpath(api.get_default_folder())
+    app_music_dir = os.path.realpath(os.path.join(api._app_files_dir, "Music"))
     saf_cache_dir = os.path.realpath(os.path.join(api._app_files_dir, "cache", "saf_cache"))
     tmp_dir = os.path.realpath(tempfile.gettempdir())
-    for allowed in (music_dir, default_dir, saf_cache_dir, tmp_dir):
+    allowed_roots = [music_dir, default_dir, app_music_dir, saf_cache_dir, tmp_dir]
+    audio_exts = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".webm"}
+    if os.path.splitext(real_target)[1].lower() in audio_exts:
+        for base_dir in (music_dir, default_dir):
+            norm_base = os.path.splitdrive(base_dir)[1].replace("\\", "/")
+            if norm_base.startswith(("/storage/", "/sdcard/", "/mnt/")):
+                parent = os.path.dirname(base_dir)
+                if os.path.basename(parent).lower() == "music":
+                    allowed_roots.append(os.path.realpath(parent))
+    for allowed in allowed_roots:
         try:
             if os.path.commonpath([allowed, real_target]) == allowed:
                 return True

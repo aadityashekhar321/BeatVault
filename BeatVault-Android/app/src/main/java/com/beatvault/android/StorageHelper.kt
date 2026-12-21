@@ -397,19 +397,95 @@ object StorageHelper {
 
     fun copyContentUriToFile(context: Context, docUriStr: String, destPath: String): Boolean {
         if (docUriStr.isBlank() || destPath.isBlank()) return false
+        val destFile = File(destPath)
         return try {
-            val destFile = File(destPath)
             destFile.parentFile?.mkdirs()
             val uri = Uri.parse(docUriStr)
+            var copied = false
             context.contentResolver.openInputStream(uri)?.use { input ->
                 destFile.outputStream().use { output ->
                     input.copyTo(output)
                 }
-            } ?: return false
-            destFile.exists() && destFile.length() > 0L
+                copied = true
+            }
+            if (!copied || !destFile.exists() || destFile.length() <= 0L) {
+                try { destFile.delete() } catch (_: Exception) {}
+                return false
+            }
+            true
         } catch (e: Exception) {
+            try { destFile.delete() } catch (_: Exception) {}
             Log.e(TAG, "copyContentUriToFile failed: ${e.message}")
             false
+        }
+    }
+
+    fun resolveContentUriMetaJson(context: Context, docUriStr: String): String {
+        val result = JSONObject()
+        result.put("found", false)
+        if (docUriStr.isBlank() || !docUriStr.startsWith("content://")) {
+            return result.toString()
+        }
+        return try {
+            val uri = Uri.parse(docUriStr)
+            val auth = uri.authority ?: ""
+            val isMedia = auth == "media"
+            val isExternalDocs = auth == "com.android.externalstorage.documents"
+            if (!isMedia && !isExternalDocs) {
+                return result.toString()
+            }
+            if (isExternalDocs) {
+                val hasPerm = context.contentResolver.persistedUriPermissions.any {
+                    it.isReadPermission && docUriStr.startsWith(it.uri.toString())
+                }
+                val matchesSaved = getSavedTreeUri(context)?.let {
+                    docUriStr.startsWith(it.toString())
+                } == true
+                if (!hasPerm && !matchesSaved) {
+                    return result.toString()
+                }
+            }
+            var displayName = ""
+            var sizeBytes = 0L
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx) ?: ""
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        sizeBytes = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+            if (displayName.isBlank()) {
+                displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: ""
+            }
+            if (sizeBytes <= 0L) {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    if (pfd.statSize > 0L) {
+                        sizeBytes = pfd.statSize
+                    }
+                }
+            }
+            result.put("found", displayName.isNotBlank() || sizeBytes > 0L)
+            result.put("uri", docUriStr)
+            result.put("name", displayName)
+            result.put("size_bytes", sizeBytes)
+            result.put("last_modified_ms", 0L)
+            result.put("lrc_uri", "")
+            result.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "resolveContentUriMetaJson failed: ${e.message}")
+            result.put("found", false)
+            result.toString()
         }
     }
 
