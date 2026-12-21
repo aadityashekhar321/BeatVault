@@ -659,6 +659,15 @@ class AppAPI:
             logger.error(f"Error scanning library folder: {e}")
             return {"success": False, "error": str(e)}
 
+    def get_temp_cache_stats(self) -> Dict[str, Any]:
+        """Returns current temporary staging & updater cache size on disk without scanning audio library."""
+        cache_bytes = sum(self._measure_path_bytes(p) for p in self._get_temp_cache_paths())
+        return {
+            "success": True,
+            "cache_bytes": cache_bytes,
+            "cache_mb": round(cache_bytes / (1024 * 1024), 2),
+        }
+
     def clear_cache(self) -> Dict[str, Any]:
         """Safely clears BeatVault temporary download/cache files on disk without touching saved music."""
         with self._download_lock:

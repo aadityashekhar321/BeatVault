@@ -456,6 +456,10 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         const r = await fetch('/api/clear_cache', {method: 'POST'});
                         return await r.json();
                       },
+                      get_temp_cache_stats: async () => {
+                        const r = await fetch('/api/get_temp_cache_stats');
+                        return await r.json();
+                      },
                       download_update_asset: async (download_url) => {
                         const r = await fetch('/api/download_update_asset', {
                           method: 'POST',
@@ -559,6 +563,22 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/get_version_info":
                 self._send_json(app_api.get_version_info())
+
+            elif parsed.path == "/api/get_temp_cache_stats":
+                self._send_json(app_api.get_temp_cache_stats())
+
+            elif parsed.path == "/tailwind.bundle.css":
+                bundle_path = os.path.join(current_dir, "gui", "tailwind.bundle.css")
+                if os.path.isfile(bundle_path):
+                    with open(bundle_path, "rb") as tf:
+                        css_bytes = tf.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/css; charset=utf-8")
+                    self.send_header("Content-Length", str(len(css_bytes)))
+                    self.end_headers()
+                    self._safe_write_body(css_bytes)
+                else:
+                    self._send_empty(404)
 
             elif parsed.path == "/favicon.ico":
                 self._send_empty(204)

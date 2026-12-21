@@ -5,14 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>BeatVault - Studio-Grade Lossless Music &amp; Synced Lyrics Engine</title>
   
-  <!-- Fonts & Icons -->
+  <!-- Fonts & Local Bundled Tailwind CSS (Offline-Resilient) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="tailwind.bundle.css"/>
   <script id="tailwind-config">
     try {
       const savedAccent = localStorage.getItem('beatvault_theme_accent');
@@ -20,62 +18,6 @@
         document.documentElement.setAttribute('data-accent', savedAccent);
       }
     } catch (e) {}
-    if (typeof tailwind !== 'undefined') {
-      tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          colors: {
-            "surface": "#0f131c",
-            "surface-dim": "#0f131c",
-            "surface-bright": "#353942",
-            "surface-container-lowest": "#0a0e16",
-            "surface-container-low": "#181c24",
-            "surface-container": "#1c2028",
-            "surface-container-high": "#262a33",
-            "surface-container-highest": "#31353e",
-            "on-surface": "#dfe2ee",
-            "on-surface-variant": "#bccbb9",
-            "inverse-surface": "#dfe2ee",
-            "inverse-on-surface": "#2c3039",
-            "outline": "#869585",
-            "outline-variant": "#3d4a3d",
-            "surface-tint": "rgb(var(--primary-rgb) / <alpha-value>)",
-            "primary": "rgb(var(--primary-rgb) / <alpha-value>)",
-            "on-primary": "var(--on-primary)",
-            "primary-container": "rgb(var(--primary-container-rgb) / <alpha-value>)",
-            "on-primary-container": "var(--on-primary-container)",
-            "inverse-primary": "#006e2d",
-            "secondary": "#4cd7f6",
-            "on-secondary": "#003640",
-            "secondary-container": "#03b5d3",
-            "on-secondary-container": "#00424e",
-            "tertiary": "#d0bcff",
-            "on-tertiary": "#3c0091",
-            "tertiary-container": "#af8eff",
-            "on-tertiary-container": "#4400a4",
-            "error": "#ffb4ab",
-            "on-error": "#690005",
-            "error-container": "#93000a",
-            "on-error-container": "#ffdad6",
-            "background": "#0f131c",
-            "on-background": "#dfe2ee"
-          },
-          fontFamily: {
-            sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
-            mono: ["JetBrains Mono", "Cascadia Code", "Consolas", "monospace"]
-          },
-          boxShadow: {
-            "glow-primary": "0 0 24px rgb(var(--primary-container-rgb) / 0.35)",
-            "glow-secondary": "0 0 24px rgba(76, 215, 246, 0.30)",
-            "glow-accent": "0 0 32px rgb(var(--primary-container-rgb) / 0.22)",
-            "elevation-1": "0 2px 10px rgba(0, 0, 0, 0.35)",
-            "elevation-2": "0 10px 30px rgba(0, 0, 0, 0.50)"
-          }
-        }
-      }
-    };
-    }
   </script>
 
   <style>
@@ -132,6 +74,85 @@
     }
     input[type="checkbox"] {
       accent-color: var(--primary-container);
+    }
+
+    /* Settings Custom Toggle Switches & Quality Radio Indicators */
+    .bv-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .bv-switch input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      margin: 0;
+      cursor: pointer;
+    }
+    .bv-switch-track {
+      width: 44px;
+      height: 24px;
+      border-radius: 9999px;
+      background: #11151e;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 2px;
+      display: flex;
+      align-items: center;
+      transition: background-color 0.18s ease, border-color 0.18s ease;
+    }
+    .bv-switch-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #94a3b8;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+    }
+    .bv-switch input:checked + .bv-switch-track {
+      background: rgb(var(--primary-rgb) / 0.18);
+      border-color: rgb(var(--primary-rgb) / 0.65);
+    }
+    .bv-switch input:checked + .bv-switch-track .bv-switch-thumb {
+      transform: translateX(20px);
+      background: var(--primary);
+    }
+    .bv-switch input:focus-visible + .bv-switch-track {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    .bv-setting-row:has(input:checked) {
+      border-color: rgb(var(--primary-rgb) / 0.24);
+    }
+    .bv-radio-ring {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      border: 2px solid rgba(188, 203, 185, 0.48);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: border-color 0.16s ease;
+    }
+    .bv-radio-ring.is-checked {
+      border-color: var(--primary);
+    }
+    .bv-radio-ring.is-checked::after {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 9999px;
+      background: var(--primary);
+      box-shadow: 0 0 8px rgb(var(--primary-rgb) / 0.55);
+    }
+    .bv-select-chevron {
+      position: relative;
+    }
+    .bv-select-chevron select {
+      padding-right: 2.25rem;
     }
 
     /* Tabular figures for telemetry, timers, and speeds */
@@ -238,7 +259,9 @@
         transform: scaleY(0.62) !important;
         opacity: 0.72 !important;
       }
-      .bv-progress-rail {
+      .bv-progress-rail,
+      .bv-switch-track,
+      .bv-switch-thumb {
         transition: none !important;
       }
       #nowPlayingModal,
@@ -383,7 +406,8 @@
     #mainWrapper button:focus-visible,
     #nowPlayingModal button:focus-visible,
     #duplicateModal button:focus-visible,
-    #updateModal button:focus-visible {
+    #updateModal button:focus-visible,
+    #confirmResetModal button:focus-visible {
       outline: 2px solid var(--primary);
       outline-offset: 2px;
     }
@@ -599,7 +623,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.8</span>
+          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.9</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -1135,97 +1159,99 @@
       <!-- ======================================================== -->
       <!-- VIEW 5: APP SETTINGS & STORAGE CONFIGURATION             -->
       <!-- ======================================================== -->
-      <section id="view-settings" class="view-panel hidden flex flex-col gap-8">
+      <section id="view-settings" class="view-panel hidden flex flex-col gap-7">
         <!-- Settings Header Row -->
         <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div class="flex flex-col gap-1">
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.8-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.9-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
-            <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, and worker concurrency.</p>
+            <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, metadata tagging, and worker concurrency.</p>
           </div>
-          <div class="flex items-center gap-3">
-            <span id="settingsAutoSaveStatus" class="px-3.5 py-2 rounded-xl bg-surface-container-high text-primary text-xs font-semibold flex items-center gap-1.5 border border-primary/20" aria-live="polite">
-              <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+          <div class="flex items-center gap-3 shrink-0">
+            <span id="settingsAutoSaveStatus" class="px-3.5 py-2 rounded-xl bg-surface-container-high text-primary text-xs font-semibold flex items-center gap-1.5 border border-primary/20 whitespace-nowrap" aria-live="polite">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 14.2-3.8-3.8 1.4-1.4 2.4 2.4 5.2-5.2 1.4 1.4-6.6 6.6Z"/></svg>
               <span>Auto-Saved</span>
             </span>
-            <button id="btnResetSettings" type="button" class="px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all flex items-center gap-2 border border-white/5">
-              <span class="material-symbols-outlined text-[17px]">restart_alt</span>
+            <button id="btnResetSettings" type="button" class="px-4 py-2 rounded-xl bg-surface-container-high hover:bg-error-container/30 text-on-surface hover:text-error text-xs font-semibold transition-all flex items-center gap-2 border border-white/10 hover:border-error/40 cursor-pointer whitespace-nowrap">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
               <span>Reset Defaults</span>
             </button>
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <!-- Left Column -->
-          <div class="flex flex-col gap-6">
+          <!-- Left Column: Audio Quality + Storage -->
+          <div class="flex flex-col gap-6 min-w-0">
             <!-- Audio Quality Profile Card -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary">
-                    <span class="material-symbols-outlined text-[22px]">high_quality</span>
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15v-6l2.5 3.5L12 9v6"/><path d="M15 15v-6h1.5a2 2 0 0 1 0 4H15"/></svg>
                   </div>
-                  <div>
+                  <div class="min-w-0">
                     <h3 class="text-sm font-bold text-on-surface">Audio Quality &amp; Transcoding</h3>
                     <p class="text-[11px] text-on-surface-variant">Select default bitrate &amp; stream encoding</p>
                   </div>
                 </div>
-                <span id="settingsQualityModeBadge" class="px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-bold">MP3 192 KBPS</span>
+                <span id="settingsQualityModeBadge" class="px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[11px] font-bold shrink-0 whitespace-nowrap">MP3 192 KBPS</span>
               </div>
 
               <!-- Quality Options -->
               <div class="flex flex-col gap-2.5" id="settingsQualityOptions">
                 <!-- 320 kbps -->
-                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between transition-all" data-quality="320">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <span class="material-symbols-outlined text-on-surface-variant text-[20px]">radio_button_unchecked</span>
-                    <div class="flex flex-col min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span class="text-xs font-bold text-on-surface">Ultra Quality (320 kbps)</span>
+                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between gap-3 transition-all" data-quality="320" aria-pressed="false">
+                  <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <span class="bv-radio-ring" aria-hidden="true"></span>
+                    <div class="flex flex-col min-w-0 gap-0.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold text-on-surface whitespace-nowrap">Ultra Quality (320 kbps)</span>
                       </div>
-                      <span class="text-[11px] text-on-surface-variant truncate">320 kbps MP3 • Constant Bitrate (CBR)</span>
+                      <span class="text-[11px] text-on-surface-variant leading-snug">320 kbps MP3 • Constant Bitrate (CBR)</span>
                     </div>
                   </div>
-                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums">~7.2 MB/song</span>
+                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums whitespace-nowrap">~7.2 MB/song</span>
                 </button>
 
                 <!-- 192 kbps -->
-                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-highest border border-primary/40 shadow-sm flex items-center justify-between transition-all" data-quality="192">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings: 'FILL' 1;">radio_button_checked</span>
-                    <div class="flex flex-col min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span class="text-xs font-bold text-on-surface">Standard (192 kbps)</span>
-                        <span class="px-2 py-0.2 rounded bg-primary-container text-on-primary-container text-[10px] font-bold">RECOMMENDED</span>
+                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-highest border border-primary/40 shadow-sm flex items-center justify-between gap-3 transition-all" data-quality="192" aria-pressed="true">
+                  <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <span class="bv-radio-ring is-checked" aria-hidden="true"></span>
+                    <div class="flex flex-col min-w-0 gap-0.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold text-on-surface whitespace-nowrap">Standard (192 kbps)</span>
+                        <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container text-[10px] font-bold shrink-0">RECOMMENDED</span>
                       </div>
-                      <span class="text-[11px] text-on-surface-variant truncate">192 kbps MP3 • Balanced fidelity &amp; size</span>
+                      <span class="text-[11px] text-on-surface-variant leading-snug">192 kbps MP3 • Balanced fidelity &amp; size</span>
                     </div>
                   </div>
-                  <span class="text-xs font-bold text-primary shrink-0 tabular-nums">~4.3 MB/song</span>
+                  <span class="text-xs font-bold text-primary shrink-0 tabular-nums whitespace-nowrap">~4.3 MB/song</span>
                 </button>
 
                 <!-- 128 kbps -->
-                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between transition-all" data-quality="128">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <span class="material-symbols-outlined text-on-surface-variant text-[20px]">radio_button_unchecked</span>
-                    <div class="flex flex-col min-w-0">
-                      <span class="text-xs font-bold text-on-surface">Storage Saver (128 kbps)</span>
-                      <span class="text-[11px] text-on-surface-variant truncate">128 kbps MP3 • Compact storage</span>
+                <button type="button" class="settings-quality-card text-left cursor-pointer w-full p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 flex items-center justify-between gap-3 transition-all" data-quality="128" aria-pressed="false">
+                  <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <span class="bv-radio-ring" aria-hidden="true"></span>
+                    <div class="flex flex-col min-w-0 gap-0.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold text-on-surface whitespace-nowrap">Storage Saver (128 kbps)</span>
+                      </div>
+                      <span class="text-[11px] text-on-surface-variant leading-snug">128 kbps MP3 • Compact storage</span>
                     </div>
                   </div>
-                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums">~2.8 MB/song</span>
+                  <span class="text-xs font-semibold text-on-surface-variant shrink-0 tabular-nums whitespace-nowrap">~2.8 MB/song</span>
                 </button>
               </div>
 
               <!-- Master Quality Note -->
               <div class="p-3 rounded-xl bg-surface-container-lowest flex items-start gap-2.5 border border-white/5">
-                <span class="material-symbols-outlined text-secondary text-[18px] shrink-0 mt-0.5">info</span>
+                <svg class="text-secondary shrink-0 mt-0.5" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
                 <p class="text-[11px] text-on-surface-variant leading-relaxed">
-                  <strong class="text-secondary font-bold">STUDIO TRANSCODE ENGINE:</strong> Downloads transcode via FFmpeg to 128, 192, or 320 kbps CBR MP3 with ID3 metadata and cover art. Local .flac files are natively supported in Offline Library playback.
+                  <strong class="text-secondary font-bold">STUDIO TRANSCODE ENGINE:</strong> Desktop downloads transcode via FFmpeg to 128, 192, or 320 kbps CBR MP3 with ID3 tags and cover art. Local <code class="font-mono text-on-surface">.flac</code> files are natively supported in Offline Library playback.
                 </p>
               </div>
             </div>
@@ -1233,26 +1259,29 @@
             <!-- Storage & Mount Configuration -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
               <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-secondary">
-                  <span class="material-symbols-outlined text-[22px]">folder_managed</span>
+                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-secondary shrink-0">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 </div>
                 <div>
                   <h3 class="text-sm font-bold text-on-surface">Storage &amp; File System</h3>
-                  <p class="text-[11px] text-on-surface-variant">Destination folder mount &amp; paths</p>
+                  <p class="text-[11px] text-on-surface-variant">Destination folder mount &amp; naming paths</p>
                 </div>
               </div>
 
               <div class="p-3.5 rounded-xl bg-surface-container-lowest flex flex-col gap-2.5 border border-white/5">
-                <label for="settingDestinationFolder" class="text-[11px] font-bold text-on-surface-variant">DESTINATION FOLDER</label>
+                <label for="settingDestinationFolder" class="text-[11px] font-bold tracking-wider text-on-surface-variant uppercase">Destination Folder</label>
                 <div class="flex flex-wrap xl:flex-nowrap items-center justify-between gap-2">
-                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 min-w-[200px] border border-white/5 focus:outline-none focus:border-primary/40" value="" placeholder="Default: Music/BeatVault Downloads"/>
-                  <div class="flex items-center gap-2 shrink-0">
-                    <button id="btnOpenDestFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1 border border-white/5" title="Open Destination Folder in File Explorer" aria-label="Open destination folder">
-                      <span class="material-symbols-outlined text-[16px]">folder_open</span>
+                  <input id="settingDestinationFolder" type="text" class="text-xs font-mono text-on-surface bg-surface-container-low px-3 py-2 rounded-lg flex-1 min-w-[180px] border border-white/10 focus:outline-none focus:border-primary/60" value="" placeholder="Default: Music/BeatVault Downloads"/>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="btnApplyDestFolder" type="button" class="hidden px-3 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container text-xs font-bold transition-all shrink-0 cursor-pointer" title="Apply typed folder path">
+                      Apply
+                    </button>
+                    <button id="btnOpenDestFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/10 cursor-pointer" title="Open Destination Folder in File Explorer" aria-label="Open destination folder">
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h9a2 2 0 0 1 2 2v2"/><path d="M5 19h14a2 2 0 0 0 1.9-1.4l1.5-5a2 2 0 0 0-1.9-2.6H9a2 2 0 0 0-1.9 1.4L5 19Z"/></svg>
                       <span>Open</span>
                     </button>
-                    <button id="btnChangeFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1 border border-white/5">
-                      <span class="material-symbols-outlined text-[16px]">drive_folder_upload</span>
+                    <button id="btnChangeFolder" type="button" class="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/10 cursor-pointer" title="Browse folder on Windows">
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8"/><path d="m8 17 4-4 4 4"/><path d="M20 19a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/></svg>
                       <span>Change</span>
                     </button>
                   </div>
@@ -1261,122 +1290,137 @@
               </div>
 
               <!-- Filename Template Selector -->
-              <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
+              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
                 <label for="settingFilenameTemplate" class="flex flex-col min-w-0 cursor-pointer">
                   <span class="text-xs font-bold text-on-surface">Filename Template</span>
                   <span class="text-[11px] text-on-surface-variant">Pattern used when saving tracks to disk</span>
                 </label>
-                <div class="relative shrink-0">
-                  <select id="settingFilenameTemplate" class="appearance-none bg-surface-container-high text-on-surface text-xs font-semibold pl-3 pr-8 py-1.5 rounded-lg border border-white/5 focus:outline-none cursor-pointer">
+                <div class="bv-select-chevron relative shrink-0">
+                  <select id="settingFilenameTemplate" class="appearance-none bg-surface-container-high text-on-surface text-xs font-semibold pl-3 pr-9 py-2 min-w-[172px] rounded-lg border border-white/10 focus:outline-none focus:border-primary/60 cursor-pointer">
                     <option value="title_artist">Title — Artist</option>
                     <option value="artist_title">Artist — Title</option>
                     <option value="title_only">Title Only</option>
                     <option value="track_title_artist">01. Title — Artist</option>
                   </select>
-                  <span class="material-symbols-outlined text-on-surface-variant text-[16px] absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">expand_more</span>
+                  <svg class="text-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                 </div>
               </div>
 
               <!-- Clear Temporary Cache Action -->
-              <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
-                <div class="flex flex-col min-w-0">
-                  <span class="text-xs font-bold text-on-surface">Temporary Staging Cache</span>
-                  <span class="text-[11px] text-on-surface-variant">Clears leftover staging &amp; updater temp files without touching saved songs</span>
+              <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container-low border border-white/5">
+                <div class="flex flex-col min-w-0 gap-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-bold text-on-surface">Temporary Staging Cache</span>
+                    <span id="settingsTempCacheSizeBadge" class="px-2 py-0.5 rounded-md bg-surface-container-highest text-secondary font-mono text-[10px] font-bold tabular-nums">Checking...</span>
+                  </div>
+                  <span class="text-[11px] text-on-surface-variant leading-snug">Clears leftover staging &amp; updater temp files without touching saved songs</span>
                 </div>
-                <button id="btnClearTempCache" type="button" class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/5 cursor-pointer">
-                  <span class="material-symbols-outlined text-[15px] text-secondary">cleaning_services</span>
+                <button id="btnClearTempCache" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 border border-white/10 cursor-pointer whitespace-nowrap">
+                  <svg class="text-secondary" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                   <span>Clear Temp Cache</span>
                 </button>
               </div>
             </div>
+          </div>
 
-            <!-- Performance & Concurrency Slider -->
+          <!-- Right Column: Metadata + Concurrency + Theme + Studio Info -->
+          <div class="flex flex-col gap-6 min-w-0">
+            <!-- Metadata & Synced Lyrics Engine Toggles -->
+            <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-3">
+              <div class="flex items-center gap-3 mb-1">
+                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-bold text-on-surface">Metadata &amp; Lyrics Engine</h3>
+                  <p class="text-[11px] text-on-surface-variant">Tagging, LRC timecodes, cover art &amp; duplicate guard</p>
+                </div>
+              </div>
+
+              <!-- Toggle: Embed Lyrics -->
+              <label for="toggleEmbedLyrics" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
+                <div class="flex flex-col min-w-0 gap-0.5">
+                  <span class="text-xs font-bold text-on-surface">Embed Synced .LRC Lyrics</span>
+                  <span class="text-[11px] text-on-surface-variant leading-snug">Writes time-coded lyric frames inside audio metadata for BeatVault player</span>
+                </div>
+                <span class="bv-switch">
+                  <input id="toggleEmbedLyrics" type="checkbox" role="switch" checked/>
+                  <span class="bv-switch-track" aria-hidden="true"><span class="bv-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <!-- Toggle: Save External .LRC File -->
+              <label for="toggleSaveLrcFile" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
+                <div class="flex flex-col min-w-0 gap-0.5">
+                  <span class="text-xs font-bold text-on-surface">Save External .LRC File</span>
+                  <span class="text-[11px] text-on-surface-variant leading-snug">Writes a companion .lrc file next to each track for external music players</span>
+                </div>
+                <span class="bv-switch">
+                  <input id="toggleSaveLrcFile" type="checkbox" role="switch" checked/>
+                  <span class="bv-switch-track" aria-hidden="true"><span class="bv-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <!-- Toggle: Embed Artwork -->
+              <label for="toggleEmbedArtwork" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
+                <div class="flex flex-col min-w-0 gap-0.5">
+                  <span class="text-xs font-bold text-on-surface">Embed Ultra-HD Album Artwork</span>
+                  <span class="text-[11px] text-on-surface-variant leading-snug">Embeds highest available cover art (up to 1400×1400) inside tags</span>
+                </div>
+                <span class="bv-switch">
+                  <input id="toggleEmbedArtwork" type="checkbox" role="switch" checked/>
+                  <span class="bv-switch-track" aria-hidden="true"><span class="bv-switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <!-- Toggle: Auto-Skip Duplicates -->
+              <label for="toggleAutoSkipDupes" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
+                <div class="flex flex-col min-w-0 gap-0.5">
+                  <span class="text-xs font-bold text-on-surface">Auto-Skip Existing Songs</span>
+                  <span class="text-[11px] text-on-surface-variant leading-snug">Automatically skips tracks already in your vault instead of prompting</span>
+                </div>
+                <span class="bv-switch">
+                  <input id="toggleAutoSkipDupes" type="checkbox" role="switch" checked/>
+                  <span class="bv-switch-track" aria-hidden="true"><span class="bv-switch-thumb"></span></span>
+                </span>
+              </label>
+            </div>
+
+            <!-- Performance & Concurrency Slider (Balanced into Right Column) -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-tertiary">
-                    <span class="material-symbols-outlined text-[22px]">speed</span>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-tertiary shrink-0">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
                   </div>
                   <div>
                     <h3 class="text-sm font-bold text-on-surface">Performance &amp; Concurrency</h3>
                     <p class="text-[11px] text-on-surface-variant">Thread pool &amp; CPU allocation limits</p>
                   </div>
                 </div>
-                <span id="settingConcurrencyBadge" class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-bold">2 WORKERS</span>
+                <span id="settingConcurrencyBadge" class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-bold shrink-0 whitespace-nowrap">2 WORKERS</span>
               </div>
 
               <div class="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3 border border-white/5">
                 <div class="flex items-center justify-between text-xs">
                   <label for="settingConcurrencySlider" class="font-bold text-on-surface">Parallel Download Workers</label>
-                  <span id="settingConcurrencyLabel" class="text-primary font-bold">2 Active Threads</span>
+                  <span id="settingConcurrencyLabel" class="text-primary font-bold tabular-nums">2 Active Threads</span>
                 </div>
                 <input id="settingConcurrencySlider" type="range" min="1" max="4" value="2" class="w-full cursor-pointer"/>
-                <div class="flex justify-between text-[11px] text-on-surface-variant font-medium" id="concurrencyTickLabels">
-                  <button type="button" data-concurrency="1" class="concurrency-tick-btn hover:text-on-surface transition-colors">1 (Eco)</button>
-                  <button type="button" data-concurrency="2" class="concurrency-tick-btn text-primary font-bold transition-colors">2 (Balanced)</button>
-                  <button type="button" data-concurrency="3" class="concurrency-tick-btn hover:text-on-surface transition-colors">3 (Optimal)</button>
-                  <button type="button" data-concurrency="4" class="concurrency-tick-btn hover:text-on-surface transition-colors">4 (Max)</button>
+                <div class="grid grid-cols-4 gap-1.5 text-[11px] text-on-surface-variant font-medium" id="concurrencyTickLabels">
+                  <button type="button" data-concurrency="1" aria-pressed="false" class="concurrency-tick-btn px-2 py-1.5 rounded-lg border border-transparent hover:bg-surface-container-high hover:text-on-surface transition-all cursor-pointer text-center">1 (Eco)</button>
+                  <button type="button" data-concurrency="2" aria-pressed="true" class="concurrency-tick-btn px-2 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary font-bold transition-all cursor-pointer text-center">2 (Balanced)</button>
+                  <button type="button" data-concurrency="3" aria-pressed="false" class="concurrency-tick-btn px-2 py-1.5 rounded-lg border border-transparent hover:bg-surface-container-high hover:text-on-surface transition-all cursor-pointer text-center">3 (Optimal)</button>
+                  <button type="button" data-concurrency="4" aria-pressed="false" class="concurrency-tick-btn px-2 py-1.5 rounded-lg border border-transparent hover:bg-surface-container-high hover:text-on-surface transition-all cursor-pointer text-center">4 (Max)</button>
                 </div>
               </div>
-            </div>
-          </div>
-
-          <!-- Right Column -->
-          <div class="flex flex-col gap-6">
-            <!-- Metadata & Synced Lyrics Engine Toggles -->
-            <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-3.5">
-              <div class="flex items-center gap-3 mb-1">
-                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary">
-                  <span class="material-symbols-outlined text-[22px]">lyrics</span>
-                </div>
-                <div>
-                  <h3 class="text-sm font-bold text-on-surface">Metadata &amp; Lyrics Engine</h3>
-                  <p class="text-[11px] text-on-surface-variant">Tagging, LRC timecodes &amp; album covers</p>
-                </div>
-              </div>
-
-              <!-- Toggle: Embed Lyrics -->
-              <label for="toggleEmbedLyrics" class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
-                <div class="flex flex-col min-w-0 pr-3">
-                  <span class="text-xs font-bold text-on-surface">Embed Synced .LRC Lyrics</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">Writes time-coded lyric frames directly into audio metadata</span>
-                </div>
-                <input id="toggleEmbedLyrics" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer shrink-0"/>
-              </label>
-
-              <!-- Toggle: Save External .LRC File -->
-              <label for="toggleSaveLrcFile" class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
-                <div class="flex flex-col min-w-0 pr-3">
-                  <span class="text-xs font-bold text-on-surface">Save External .LRC File</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">Writes a companion .lrc lyrics file next to each track</span>
-                </div>
-                <input id="toggleSaveLrcFile" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer shrink-0"/>
-              </label>
-
-              <!-- Toggle: Embed Artwork -->
-              <label for="toggleEmbedArtwork" class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
-                <div class="flex flex-col min-w-0 pr-3">
-                  <span class="text-xs font-bold text-on-surface">Embed Ultra-HD Album Artwork</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">Fetches high-resolution 1400×1400 cover art</span>
-                </div>
-                <input id="toggleEmbedArtwork" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer shrink-0"/>
-              </label>
-
-              <!-- Toggle: Auto-Skip Duplicates -->
-              <label for="toggleAutoSkipDupes" class="flex items-center justify-between p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
-                <div class="flex flex-col min-w-0 pr-3">
-                  <span class="text-xs font-bold text-on-surface">Auto-Skip Existing Songs</span>
-                  <span class="text-[11px] text-on-surface-variant truncate">Bypasses duplicate confirmation prompts automatically</span>
-                </div>
-                <input id="toggleAutoSkipDupes" type="checkbox" checked class="h-4 w-4 accent-primary-container rounded cursor-pointer shrink-0"/>
-              </label>
             </div>
 
             <!-- Studio Theme Accent Swatches -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-3.5">
               <div class="flex items-center gap-3 mb-1">
-                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary">
-                  <span class="material-symbols-outlined text-[22px]">palette</span>
+                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>
                 </div>
                 <div>
                   <h3 class="text-sm font-bold text-on-surface">Studio Theme Accent</h3>
@@ -1386,52 +1430,55 @@
 
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                 <!-- Sonic Emerald (Default) -->
-                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-primary/60 transition-all cursor-pointer" data-theme-accent="green">
+                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-high border border-primary/60 shadow-sm transition-all cursor-pointer" data-theme-accent="green" aria-pressed="true">
                   <span class="w-6 h-6 rounded-full bg-[#53e076] shadow-[0_0_12px_rgba(83,224,118,0.5)] group-hover:scale-110 transition-transform"></span>
-                  <span class="text-[10px] font-bold text-on-surface">Sonic Green</span>
+                  <span class="text-[10px] font-bold text-on-surface whitespace-nowrap">Sonic Green</span>
                 </button>
                 <!-- Cyber Cyan -->
-                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="cyan">
+                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="cyan" aria-pressed="false">
                   <span class="w-6 h-6 rounded-full bg-[#4cd7f6] shadow-[0_0_12px_rgba(76,215,246,0.5)] group-hover:scale-110 transition-transform"></span>
-                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface">Cyber Cyan</span>
+                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface whitespace-nowrap">Cyber Cyan</span>
                 </button>
                 <!-- Neon Purple -->
-                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="purple">
+                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="purple" aria-pressed="false">
                   <span class="w-6 h-6 rounded-full bg-[#af8eff] shadow-[0_0_12px_rgba(175,142,255,0.5)] group-hover:scale-110 transition-transform"></span>
-                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface">Neon Purple</span>
+                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface whitespace-nowrap">Neon Purple</span>
                 </button>
                 <!-- Sunset Amber -->
-                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="orange">
+                <button type="button" class="theme-accent-btn group flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 transition-all cursor-pointer" data-theme-accent="orange" aria-pressed="false">
                   <span class="w-6 h-6 rounded-full bg-[#fb923c] shadow-[0_0_12px_rgba(251,146,60,0.5)] group-hover:scale-110 transition-transform"></span>
-                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface">Sunset Amber</span>
+                  <span class="text-[10px] font-medium text-on-surface-variant group-hover:text-on-surface whitespace-nowrap">Sunset Amber</span>
                 </button>
               </div>
             </div>
 
             <!-- App Information Card & Update Sync -->
-            <div class="bg-surface-container-low rounded-2xl p-5 shadow-sm border border-white/5 flex items-center justify-between gap-4">
-              <div class="flex items-center gap-3.5">
-                <div class="w-11 h-11 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
-                  <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]" onerror="App.ui.fallbackImage(this)"/>
-                </div>
-                <div class="flex flex-col">
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                    <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.8</span>
+            <div class="bg-surface-container-low rounded-2xl p-5 shadow-sm border border-white/5 flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <div class="w-11 h-11 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
+                    <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]" onerror="App.ui.fallbackImage(this)"/>
                   </div>
-                  <p class="text-[11px] text-on-surface-variant">FFmpeg 6.1 Audio Core • Python Pywebview Desktop</p>
+                  <div class="flex flex-col min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
+                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.9</span>
+                    </div>
+                    <p class="text-[11px] text-on-surface-variant">Bundled FFmpeg Audio Core • Python PyWebView Desktop</p>
+                  </div>
                 </div>
+                <button id="btnCheckUpdatesManual" type="button" class="px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all flex items-center gap-1.5 border border-white/10 shrink-0 cursor-pointer whitespace-nowrap">
+                  <svg id="checkUpdatesIcon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                  <span id="checkUpdatesEq" class="bv-eq bv-eq--btn bv-eq--api text-primary hidden" aria-hidden="true">
+                    <span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.78s;"></span>
+                    <span class="bv-eq-bar" style="--bv-delay:.12s;--bv-dur:.72s;"></span>
+                    <span class="bv-eq-bar" style="--bv-delay:.24s;--bv-dur:.84s;"></span>
+                    <span class="bv-eq-bar" style="--bv-delay:.18s;--bv-dur:.76s;"></span>
+                  </span>
+                  <span id="checkUpdatesText">Check Updates</span>
+                </button>
               </div>
-              <button id="btnCheckUpdatesManual" type="button" class="px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all flex items-center gap-1.5 border border-white/5">
-                <span id="checkUpdatesIcon" class="material-symbols-outlined text-[16px]">sync</span>
-                <span id="checkUpdatesEq" class="bv-eq bv-eq--btn bv-eq--api text-primary hidden" aria-hidden="true">
-                  <span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.78s;"></span>
-                  <span class="bv-eq-bar" style="--bv-delay:.12s;--bv-dur:.72s;"></span>
-                  <span class="bv-eq-bar" style="--bv-delay:.24s;--bv-dur:.84s;"></span>
-                  <span class="bv-eq-bar" style="--bv-delay:.18s;--bv-dur:.76s;"></span>
-                </span>
-                <span id="checkUpdatesText">Check Updates</span>
-              </button>
+              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.7.9</p>
             </div>
           </div>
         </div>
@@ -1948,6 +1995,34 @@
   </div>
 
   <!-- ============================================================ -->
+  <!-- CONFIRM SETTINGS RESET MODAL DIALOG                          -->
+  <!-- ============================================================ -->
+  <div id="confirmResetModal" role="dialog" aria-modal="true" aria-labelledby="confirmResetTitle" inert class="modal-overlay fixed inset-0 bg-black/70 backdrop-blur-md z-[60] flex items-center justify-center p-4">
+    <div class="bg-surface-container rounded-2xl p-6 lg:p-7 shadow-2xl border border-white/10 max-w-md w-full flex flex-col gap-5">
+      <div class="flex items-center gap-3.5">
+        <div class="w-11 h-11 rounded-xl bg-error-container/30 border border-error/30 flex items-center justify-center text-error shrink-0">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </div>
+        <div>
+          <h3 id="confirmResetTitle" class="text-base font-bold text-on-surface">Restore Default Settings?</h3>
+          <p class="text-xs text-on-surface-variant">Your downloaded songs will NOT be deleted</p>
+        </div>
+      </div>
+      <p class="text-xs text-on-surface-variant leading-relaxed">
+        This resets audio bitrate to <strong class="text-on-surface">192 kbps MP3</strong>, worker concurrency to <strong class="text-on-surface">2</strong>, filename template, lyrics/artwork switches, studio accent, and restores the default <code class="font-mono text-on-surface">Music/BeatVault Downloads</code> folder.
+      </p>
+      <div class="flex items-center justify-end gap-3">
+        <button id="btnCancelResetModal" type="button" class="px-4 py-2 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all border border-white/10 cursor-pointer">
+          Cancel
+        </button>
+        <button id="btnConfirmResetModal" type="button" class="px-5 py-2 rounded-xl bg-error-container hover:bg-error text-on-error-container hover:text-on-error text-xs font-bold transition-all cursor-pointer">
+          Restore Defaults
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
   <!-- UPDATE AVAILABLE MODAL DIALOG                                -->
   <!-- ============================================================ -->
   <div id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" inert class="modal-overlay fixed inset-0 bg-black/70 backdrop-blur-md z-[60] flex items-center justify-center p-4">
@@ -1965,11 +2040,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.8</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.9</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.8</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.7.9</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -2608,6 +2683,9 @@
         const target = document.getElementById(`view-${viewId}`);
         if (target) {
           target.classList.remove('hidden');
+        }
+        if (viewId === 'settings' && App.settings && typeof App.settings.refreshTempCacheStats === 'function') {
+          App.settings.refreshTempCacheStats();
         }
 
         const nextHash = `#${viewId}`;
@@ -5366,6 +5444,9 @@
           btn.setAttribute('aria-pressed', String(isCurrent));
           btn.classList.toggle('text-primary', isCurrent);
           btn.classList.toggle('font-bold', isCurrent);
+          btn.classList.toggle('border-primary/30', isCurrent);
+          btn.classList.toggle('bg-primary/10', isCurrent);
+          btn.classList.toggle('border-transparent', !isCurrent);
           btn.classList.toggle('text-on-surface-variant', !isCurrent);
         });
       },
@@ -5419,7 +5500,7 @@
         const cards = document.querySelectorAll('.settings-quality-card');
         cards.forEach(card => {
           const cardQ = card.getAttribute('data-quality');
-          const icon = card.querySelector('.material-symbols-outlined');
+          const ring = card.querySelector('.bv-radio-ring');
           const isMatch = cardQ === quality;
           card.setAttribute('aria-pressed', String(isMatch));
           card.classList.toggle('bg-surface-container-highest', isMatch);
@@ -5427,10 +5508,8 @@
           card.classList.toggle('shadow-sm', isMatch);
           card.classList.toggle('bg-surface-container-low', !isMatch);
           card.classList.toggle('border-white/5', !isMatch);
-          if (icon) {
-            icon.textContent = isMatch ? 'radio_button_checked' : 'radio_button_unchecked';
-            icon.classList.toggle('text-primary', isMatch);
-            icon.classList.toggle('text-on-surface-variant', !isMatch);
+          if (ring) {
+            ring.classList.toggle('is-checked', isMatch);
           }
         });
 
@@ -5536,6 +5615,7 @@
           clearTempCacheBtn.addEventListener('click', async () => {
             if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.clear_cache) {
               App.ui.showToast('Temporary staging cache cleared', 'info');
+              this.refreshTempCacheStats();
               return;
             }
             clearTempCacheBtn.disabled = true;
@@ -5551,40 +5631,97 @@
               App.ui.showToast('Error clearing temporary cache', 'error');
             } finally {
               clearTempCacheBtn.disabled = false;
+              this.refreshTempCacheStats();
             }
           });
         }
 
         const folderInputEl = document.getElementById('settingDestinationFolder');
+        const applyDestBtn = document.getElementById('btnApplyDestFolder');
         if (folderInputEl) {
           const commitFolderChange = async () => {
-            const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
-            const check = await this.validateFolderPath(val);
-            if (!check.valid) {
-              App.ui.showToast(check.reason || 'Invalid folder path — reverted to default', 'error');
-              this.applyFolderToUI(check.resolved_path);
-              await this.save({ silent: true, rescanFolder: true });
-              return;
+            if (this._commitInFlight) return;
+            this._commitInFlight = true;
+            try {
+              const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
+              if (applyDestBtn) applyDestBtn.classList.add('hidden');
+              const check = await this.validateFolderPath(val);
+              if (!check.valid) {
+                const errMsg = check.reason || 'Invalid folder path — reverted to default folder.';
+                App.ui.showToast(errMsg, 'error');
+                this.applyFolderToUI(check.resolved_path, { preserveStatus: true });
+                await this.save({ silent: true, rescanFolder: true, preserveStatus: true });
+                const statusEl = document.getElementById('settingFolderStatus');
+                if (statusEl) {
+                  statusEl.textContent = errMsg;
+                  statusEl.className = 'text-[11px] font-medium leading-snug text-error';
+                  clearTimeout(this._folderStatusTimer);
+                  this._folderStatusTimer = setTimeout(() => {
+                    if (statusEl.classList.contains('text-error')) {
+                      statusEl.className = 'hidden text-[11px] font-medium leading-snug';
+                      statusEl.textContent = '';
+                    }
+                  }, 6000);
+                }
+                return;
+              }
+              this.applyFolderToUI(check.resolved_path || val);
+              await this.save({ rescanFolder: true });
+            } finally {
+              this._commitInFlight = false;
             }
-            this.applyFolderToUI(check.resolved_path || val);
-            await this.save({ rescanFolder: true });
           };
           folderInputEl.addEventListener('input', () => {
+            clearTimeout(this._folderStatusTimer);
             const val = folderInputEl.value.trim().replace(/^["']|["']$/g, '');
-            this.showFolderValidationMessage(val, false);
+            const savedVal = String(this._savedDestFolder || '').trim();
+            const isDirty = Boolean(val && savedVal && val !== savedVal) || Boolean(val && !savedVal);
+            if (applyDestBtn) applyDestBtn.classList.toggle('hidden', !isDirty);
+            this.showFolderValidationMessage(val, !isDirty);
+            if (isDirty) {
+              this.setAutoSaveBadge('pending');
+            } else {
+              this.setAutoSaveBadge('saved');
+            }
           });
           folderInputEl.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.isComposing) {
               e.preventDefault();
-              folderInputEl.blur();
+              commitFolderChange();
             }
           });
           folderInputEl.addEventListener('change', commitFolderChange);
+          if (applyDestBtn) {
+            applyDestBtn.addEventListener('mousedown', (e) => e.preventDefault());
+            applyDestBtn.addEventListener('click', () => commitFolderChange());
+          }
         }
 
         const resetBtn = document.getElementById('btnResetSettings');
         if (resetBtn) {
-          resetBtn.addEventListener('click', () => this.resetDefaults());
+          resetBtn.addEventListener('click', () => this.openResetConfirmModal());
+        }
+        const cancelResetModalBtn = document.getElementById('btnCancelResetModal');
+        if (cancelResetModalBtn) {
+          cancelResetModalBtn.addEventListener('click', () => this.closeResetConfirmModal());
+        }
+        const confirmResetModalBtn = document.getElementById('btnConfirmResetModal');
+        if (confirmResetModalBtn) {
+          confirmResetModalBtn.addEventListener('click', async () => {
+            confirmResetModalBtn.disabled = true;
+            try {
+              this.closeResetConfirmModal();
+              await this.resetDefaults();
+            } finally {
+              confirmResetModalBtn.disabled = false;
+            }
+          });
+        }
+        const confirmResetModal = document.getElementById('confirmResetModal');
+        if (confirmResetModal) {
+          confirmResetModal.addEventListener('click', (e) => {
+            if (e.target === confirmResetModal) this.closeResetConfirmModal();
+          });
         }
 
         // Theme Accent Buttons
@@ -5604,15 +5741,89 @@
         this.hydrateFromCache();
       },
 
-      applyFolderToUI(folder) {
+      setAutoSaveBadge(state) {
+        const autoSaveStatus = document.getElementById('settingsAutoSaveStatus');
+        if (!autoSaveStatus) return;
+        autoSaveStatus.classList.remove('text-primary', 'border-primary/20', 'text-secondary', 'border-secondary/35', 'text-error', 'border-error/40');
+        if (state === 'saving') {
+          autoSaveStatus.classList.add('text-primary', 'border-primary/20');
+          autoSaveStatus.innerHTML = `<svg class="animate-spin" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span>Saving...</span>`;
+        } else if (state === 'pending') {
+          autoSaveStatus.classList.add('text-secondary', 'border-secondary/35');
+          autoSaveStatus.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Pending Apply</span>`;
+        } else if (state === 'error') {
+          autoSaveStatus.classList.add('text-error', 'border-error/40');
+          autoSaveStatus.innerHTML = `<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span>Save Failed</span>`;
+        } else {
+          autoSaveStatus.classList.add('text-primary', 'border-primary/20');
+          autoSaveStatus.innerHTML = `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 14.2-3.8-3.8 1.4-1.4 2.4 2.4 5.2-5.2 1.4 1.4-6.6 6.6Z"/></svg><span>Auto-Saved</span>`;
+        }
+      },
+
+      async refreshTempCacheStats() {
+        const badge = document.getElementById('settingsTempCacheSizeBadge');
+        if (!badge) return;
+        try {
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.get_temp_cache_stats) {
+            const res = await window.pywebview.api.get_temp_cache_stats();
+            const bytes = Number((res && res.cache_bytes) || 0);
+            badge.textContent = bytes > 0 ? `${App.ui.formatBytes(bytes)} Cached` : '0 B Clean';
+          } else {
+            badge.textContent = '0 B Clean';
+          }
+        } catch (_) {
+          badge.textContent = '0 B Clean';
+        }
+      },
+
+      openResetConfirmModal() {
+        const modal = document.getElementById('confirmResetModal');
+        if (!modal) {
+          this.resetDefaults();
+          return;
+        }
+        this._resetLastFocus = document.activeElement;
+        modal.inert = false;
+        modal.classList.add('active');
+        if (App.ui && typeof App.ui.syncBackgroundInert === 'function') {
+          App.ui.syncBackgroundInert();
+        }
+        const cancelBtn = document.getElementById('btnCancelResetModal');
+        if (cancelBtn && typeof cancelBtn.focus === 'function') {
+          cancelBtn.focus({ preventScroll: true });
+        }
+      },
+
+      closeResetConfirmModal() {
+        const modal = document.getElementById('confirmResetModal');
+        const wasActive = Boolean(modal && modal.classList.contains('active'));
+        if (modal) {
+          modal.classList.remove('active');
+          modal.inert = true;
+        }
+        if (App.ui && typeof App.ui.syncBackgroundInert === 'function') {
+          App.ui.syncBackgroundInert();
+        }
+        if (wasActive && this._resetLastFocus && typeof this._resetLastFocus.focus === 'function') {
+          this._resetLastFocus.focus({ preventScroll: true });
+        }
+        this._resetLastFocus = null;
+      },
+
+      applyFolderToUI(folder, options = {}) {
         if (!folder) return;
         if (!App.state.settings) App.state.settings = {};
         App.state.settings.destinationFolder = folder;
         App.state.settings.destination_folder = folder;
+        this._savedDestFolder = folder;
 
         const folderInput = document.getElementById('settingDestinationFolder');
         if (folderInput) folderInput.value = folder;
-        this.showFolderValidationMessage(folder, true);
+        const applyBtn = document.getElementById('btnApplyDestFolder');
+        if (applyBtn) applyBtn.classList.add('hidden');
+        if (!(options && options.preserveStatus)) {
+          this.showFolderValidationMessage(folder, true);
+        }
       },
 
       showFolderValidationMessage(folder, hideWhenValid = true) {
@@ -5627,7 +5838,7 @@
           statusEl.className = 'hidden text-[11px] font-medium leading-snug';
           statusEl.textContent = '';
         } else {
-          statusEl.textContent = 'Press Enter or click outside to apply folder path.';
+          statusEl.textContent = 'Press Enter or click Apply to update folder path.';
           statusEl.className = 'text-[11px] font-medium leading-snug text-secondary';
         }
       },
@@ -5759,6 +5970,7 @@
         if (App.inspector && App.state.loadedTracks && App.state.loadedTracks.length > 0) {
           App.inspector.renderTrackRows();
         }
+        this.refreshTempCacheStats();
       },
 
       async save(options = {}) {
@@ -5776,12 +5988,7 @@
         const embedArt = document.getElementById('toggleEmbedArtwork');
         const autoSkip = document.getElementById('toggleAutoSkipDupes');
 
-        const autoSaveStatus = document.getElementById('settingsAutoSaveStatus');
-        if (autoSaveStatus) {
-          autoSaveStatus.classList.remove('text-error', 'border-error/40');
-          autoSaveStatus.classList.add('text-primary', 'border-primary/20');
-          autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]">sync</span><span>Saving...</span>`;
-        }
+        this.setAutoSaveBadge('saving');
 
         const currentQ = this.normalizeAudioQuality(
           (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) ||
@@ -5824,30 +6031,22 @@
           try {
             const res = await window.pywebview.api.save_settings(App.state.settings);
             if (!res || res.success === false) {
-              if (autoSaveStatus) {
-                autoSaveStatus.classList.remove('text-primary', 'border-primary/20');
-                autoSaveStatus.classList.add('text-error', 'border-error/40');
-                autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]">error</span><span>Save Failed</span>`;
-              }
+              this.setAutoSaveBadge('error');
               App.ui.showToast((res && res.error) || 'Failed to save settings', 'error');
               return false;
             }
             if (res.settings && res.settings.destination_folder) {
               targetFolder = res.settings.destination_folder;
-              this.applyFolderToUI(targetFolder);
+              this.applyFolderToUI(targetFolder, { preserveStatus: Boolean(options && options.preserveStatus) });
             }
           } catch (e) {
             console.error('save_settings error:', e);
-            if (autoSaveStatus) {
-              autoSaveStatus.classList.remove('text-primary', 'border-primary/20');
-              autoSaveStatus.classList.add('text-error', 'border-error/40');
-              autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]">error</span><span>Save Failed</span>`;
-            }
+            this.setAutoSaveBadge('error');
             App.ui.showToast('Error saving settings', 'error');
             return false;
           }
         } else {
-          this.applyFolderToUI(targetFolder);
+          this.applyFolderToUI(targetFolder, { preserveStatus: Boolean(options && options.preserveStatus) });
         }
 
         try {
@@ -5868,11 +6067,7 @@
           }
         }
 
-        if (autoSaveStatus) {
-          autoSaveStatus.classList.remove('text-error', 'border-error/40');
-          autoSaveStatus.classList.add('text-primary', 'border-primary/20');
-          autoSaveStatus.innerHTML = `<span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">check_circle</span><span>Auto-Saved</span>`;
-        }
+        this.setAutoSaveBadge('saved');
 
         if (!silent) {
           App.ui.showToast('Application configuration saved', 'success');
@@ -5906,6 +6101,7 @@
         document.documentElement.setAttribute('data-accent', accent);
         document.querySelectorAll('.theme-accent-btn').forEach(btn => {
           const isCurrent = btn.getAttribute('data-theme-accent') === accent;
+          btn.setAttribute('aria-pressed', String(isCurrent));
           const labelSpan = btn.querySelector('span:last-child');
           if (isCurrent) {
             btn.classList.add('border-primary/60', 'bg-surface-container-high', 'shadow-sm');
@@ -8423,17 +8619,21 @@
         try {
           if (window.pywebview && window.pywebview.api && window.pywebview.api.get_version_info) {
             const vRes = await window.pywebview.api.get_version_info();
-            const info = vRes && vRes.info ? vRes.info : null;
+            const info = (vRes && vRes.info) ? vRes.info : (vRes && vRes.version ? vRes : null);
             if (info && info.version) {
               const buildNum = Number(info.build_number || 0);
               const badge = document.getElementById('appBuildBadge');
               const settingsBadge = document.getElementById('settingsVersionBadge');
               const sidebarBadge = document.getElementById('sidebarVersionBadge');
               const curEl = document.getElementById('modalCurrentVersion');
+              const statusEl = document.getElementById('settingsUpdateStatusText');
               if (badge) badge.textContent = buildNum > 0 ? `v${info.version} #${buildNum}` : `v${info.version}`;
               if (settingsBadge) settingsBadge.textContent = buildNum > 0 ? `v${info.version} (Build #${buildNum})` : `v${info.version}-STABLE`;
               if (sidebarBadge) sidebarBadge.textContent = `v${info.version}`;
               if (curEl) curEl.textContent = buildNum > 0 ? `v${info.version} (Build #${buildNum})` : `v${info.version}`;
+              if (statusEl && !this._hasCheckedOnce) {
+                statusEl.textContent = `Auto-update checks enabled on startup • Current v${info.version}` + (buildNum > 0 ? ` (Build #${buildNum})` : '');
+              }
             }
           }
         } catch (_) {}
@@ -8444,11 +8644,13 @@
         const btnManual = document.getElementById('btnCheckUpdatesManual');
         const updIcon = document.getElementById('checkUpdatesIcon');
         const updEq = document.getElementById('checkUpdatesEq');
+        const settingsUpdStatus = document.getElementById('settingsUpdateStatusText');
         const applyManualCheckUi = () => {
           if (btnManual) btnManual.disabled = true;
           if (updIcon) updIcon.classList.add('hidden');
           if (updEq) updEq.classList.remove('hidden');
           if (text) text.textContent = 'Checking...';
+          if (settingsUpdStatus) settingsUpdStatus.textContent = 'Checking GitHub Releases for latest Windows build...';
         };
         if (this._isChecking) {
           if (manual && !this._checkManualRequested) {
@@ -8475,23 +8677,29 @@
           let res = null;
           try {
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
-              res = { success: true, update_available: false, current_version: '1.7.8', latest_version: '1.7.8' };
+              res = { success: true, update_available: false, current_version: '1.7.9', latest_version: '1.7.9' };
             } else {
               res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
           } catch (e) { throw e; }
 
+          this._hasCheckedOnce = true;
           const isMan = Boolean(this._checkManualRequested);
           if (res && res.update_available) {
             this.latestRelease = res;
             const badge = document.getElementById('headerUpdateBadge');
             const badgeText = document.getElementById('headerUpdateText');
+            const isSameVer = Boolean(res.same_version_update);
+            const latBuild = Number(res.latest_build_number || 0);
             if (badgeText && res.latest_version) {
-              const isSameVer = Boolean(res.same_version_update);
-              const latBuild = Number(res.latest_build_number || 0);
               badgeText.textContent = (isSameVer && latBuild > 0)
                 ? `v${res.latest_version} #${latBuild}`
                 : `v${res.latest_version} Ready`;
+            }
+            if (settingsUpdStatus && res.latest_version) {
+              settingsUpdStatus.textContent = isSameVer
+                ? `New build available inside v${res.latest_version}${latBuild > 0 ? ' (Build #' + latBuild + ')' : ''} — Click Update badge above to install`
+                : `Update available: v${res.latest_version} — Click Update badge above to install`;
             }
             if (badge) badge.classList.remove('hidden');
             if (isMan) {
@@ -8499,13 +8707,20 @@
             } else {
               this.presentAutoUpdateModal(res);
             }
-          } else if (res && res.success === false && isMan) {
-            App.ui.showToast(res.error || 'Could not check for updates', 'error');
-          } else if (isMan) {
-            App.ui.showToast((res && res.status_message) || 'You are running the latest version of BeatVault', 'info');
+          } else if (res && res.success === false) {
+            if (settingsUpdStatus) settingsUpdStatus.textContent = res.error || 'Could not reach GitHub Releases right now.';
+            if (isMan) App.ui.showToast(res.error || 'Could not check for updates', 'error');
+          } else {
+            if (settingsUpdStatus) {
+              const curV = (res && res.current_version) || '1.7.9';
+              const curB = Number((res && res.current_build_number) || 0);
+              settingsUpdStatus.textContent = (res && res.status_message) || `Up to date • Running BeatVault v${curV}${curB > 0 ? ' (Build #' + curB + ')' : ''}`;
+            }
+            if (isMan) App.ui.showToast((res && res.status_message) || 'You are running the latest version of BeatVault', 'info');
           }
         } catch (e) {
           console.error('Update check error:', e);
+          if (settingsUpdStatus) settingsUpdStatus.textContent = 'Unable to check for updates right now.';
           if (this._checkManualRequested) {
             App.ui.showToast('Unable to check for updates right now', 'error');
           }
@@ -8660,7 +8875,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.7.8'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.7.9'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -8848,9 +9063,10 @@
       syncBackgroundInert() {
         const dupOpen = Boolean(document.getElementById('duplicateModal')?.classList.contains('active'));
         const updOpen = Boolean(document.getElementById('updateModal')?.classList.contains('active'));
+        const resetOpen = Boolean(document.getElementById('confirmResetModal')?.classList.contains('active'));
         const npModal = document.getElementById('nowPlayingModal');
         const npOpen = Boolean((App.state.lyrics && App.state.lyrics.isOpen) || (npModal && npModal.classList.contains('is-open')));
-        const anyDialogOpen = dupOpen || updOpen || npOpen;
+        const anyDialogOpen = dupOpen || updOpen || resetOpen || npOpen;
 
         ['appSidebar', 'appHeader', 'mainWrapper', 'appPlayerBar'].forEach(id => {
           const el = document.getElementById(id);
@@ -8858,7 +9074,7 @@
         });
 
         if (npModal) {
-          npModal.inert = !npOpen || dupOpen || updOpen;
+          npModal.inert = !npOpen || dupOpen || updOpen || resetOpen;
         }
       },
 
@@ -8917,14 +9133,17 @@
           const isEditable = target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
           const dup = document.getElementById('duplicateModal');
           const upd = document.getElementById('updateModal');
+          const rst = document.getElementById('confirmResetModal');
           const isDupOpen = Boolean(dup && dup.classList.contains('active'));
           const isUpdOpen = Boolean(upd && upd.classList.contains('active'));
+          const isRstOpen = Boolean(rst && rst.classList.contains('active'));
 
           // Guard: Ignore shortcuts if target is INPUT, TEXTAREA, SELECT, or contenteditable (except Escape which blurs/closes)
           if (isEditable) {
             if (e.key === 'Escape') {
               target.blur();
               if (dup && dup.classList.contains('active')) App.ui.resolveDuplicate('skip');
+              else if (isRstOpen && App.settings && App.settings.closeResetConfirmModal) App.settings.closeResetConfirmModal();
               else if (isUpdOpen && App.updates && App.updates.closeModal) App.updates.closeModal();
               else App.lyrics.close();
             }
@@ -8934,7 +9153,7 @@
           // Contain Tab cycle strictly inside open dialog modals
           if (e.key === 'Tab') {
             const npModal = (App.state.lyrics && App.state.lyrics.isOpen) ? document.getElementById('nowPlayingModal') : null;
-            const activeDialog = isDupOpen ? dup : (isUpdOpen ? upd : npModal);
+            const activeDialog = isDupOpen ? dup : (isRstOpen ? rst : (isUpdOpen ? upd : npModal));
             if (activeDialog) {
               const focusables = Array.from(activeDialog.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'))
                 .filter(el => el.offsetParent !== null);
@@ -8954,10 +9173,11 @@
           }
 
           // Suppress playback/view/search shortcuts while confirmation/update dialogs are open
-          if (isDupOpen || isUpdOpen) {
+          if (isDupOpen || isRstOpen || isUpdOpen) {
             if (e.key === 'Escape') {
               e.preventDefault();
               if (dup && dup.classList.contains('active')) App.ui.resolveDuplicate('skip');
+              else if (isRstOpen && App.settings && App.settings.closeResetConfirmModal) App.settings.closeResetConfirmModal();
               else if (isUpdOpen && App.updates && App.updates.closeModal) App.updates.closeModal();
             }
             return;
@@ -9494,13 +9714,14 @@
           async select_folder() { return ''; },
           async open_folder() { return { success: true }; },
           async clear_cache() { return { success: true, freed_bytes: 0, freed_mb: 0 }; },
+          async get_temp_cache_stats() { return { success: true, cache_bytes: 0, cache_mb: 0 }; },
           async get_default_folder() { return ''; },
           async get_audio_data(file_path) { return { success: true, data_url: null }; },
           async get_online_stream_url(title, artist, track_id, url) { return { success: false, stream_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.8' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.7.9' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.7.8' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.7.9' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

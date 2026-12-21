@@ -387,8 +387,14 @@ class TestLegacyFeaturesAdapted(unittest.TestCase):
         self.assertIn('data-theme-accent="orange"', self.html)
         self.assertIn("setThemeAccent", self.html)
         self.assertIn("beatvault_theme_accent", self.html)
-        self.assertIn('rgb(var(--primary-rgb) / <alpha-value>)', self.html)
-        self.assertIn('rgb(var(--primary-container-rgb) / <alpha-value>)', self.html)
+        self.assertIn('--primary-rgb', self.html)
+        self.assertIn('--primary-container-rgb', self.html)
+        css_bundle_path = os.path.join(PROJECT_ROOT, "gui", "tailwind.bundle.css")
+        self.assertTrue(os.path.isfile(css_bundle_path), "Bundled offline Tailwind CSS file gui/tailwind.bundle.css must exist")
+        with open(css_bundle_path, "r", encoding="utf-8") as cf:
+            css_bundle = cf.read()
+        self.assertIn('rgb(var(--primary-rgb)', css_bundle)
+        self.assertIn('rgb(var(--primary-container-rgb)', css_bundle)
         for accent in ("green", "cyan", "purple", "orange"):
             self.assertIn(f'html[data-accent="{accent}"]', self.html)
         self.assertIn("window.App = App;", self.html, "App must be attached to window.App so pywebviewready reloads persisted settings")
@@ -426,14 +432,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.7.8")
+        self.assertEqual(__version__, "1.7.9")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.8-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.8</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.8</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.8</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.7.9-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.7.9</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.7.9</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.7.9</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -522,11 +528,11 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertEqual(save_res["settings"]["audioQuality"], "192")
 
         # Desktop GUI Quality Card Checks: 192 kbps must be active by default, 320 kbps inactive
-        card_192 = re.search(r'data-quality="192"[\s\S]*?radio_button_checked', self.gui_html)
-        self.assertTrue(card_192, "192 kbps quality card must have radio_button_checked in GUI HTML by default")
+        card_192 = re.search(r'data-quality="192"[\s\S]*?bv-radio-ring is-checked', self.gui_html)
+        self.assertTrue(card_192, "192 kbps quality card must have bv-radio-ring is-checked in GUI HTML by default")
 
-        card_320 = re.search(r'data-quality="320"[\s\S]*?radio_button_unchecked', self.gui_html)
-        self.assertTrue(card_320, "320 kbps quality card must have radio_button_unchecked in GUI HTML by default")
+        card_320 = re.search(r'data-quality="320"[\s\S]*?class="bv-radio-ring"', self.gui_html)
+        self.assertTrue(card_320, "320 kbps quality card must have unchecked bv-radio-ring in GUI HTML by default")
 
         # No mock tracks should contain hardcoded OPUS 320k
         self.assertNotIn('quality: "OPUS 320k"', self.gui_html, "Mock tracks must not have hardcoded OPUS 320k")
@@ -803,9 +809,17 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.7.8",
+            "v1.7.9",
+            "tailwind.bundle.css",
+            'id="btnApplyDestFolder"',
+            'id="settingsTempCacheSizeBadge"',
+            'id="settingsUpdateStatusText"',
+            'id="confirmResetModal"',
+            "get_temp_cache_stats",
+            ".bv-switch",
+            ".bv-radio-ring",
         ):
-            self.assertIn(token, gui_html, f"Expected v1.7.8 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected v1.7.9 UI token missing: {token}")
 
         main_py_path = os.path.join(PROJECT_ROOT, "main.py")
         with open(main_py_path, "r", encoding="utf-8") as mf:

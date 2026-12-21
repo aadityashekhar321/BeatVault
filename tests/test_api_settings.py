@@ -503,11 +503,19 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
                     urllib.request.urlopen(f"{base}/assets/../version.py", timeout=3)
                 self.assertEqual(ctx_404.exception.code, 404)
 
-                # Browser Mode status & downloads endpoints
+                # Browser Mode status, downloads, temp cache & bundled Tailwind endpoints
                 with urllib.request.urlopen(f"{base}/api/get_status", timeout=3) as r:
                     self.assertEqual(r.status, 200)
                 with urllib.request.urlopen(f"{base}/api/get_downloads", timeout=3) as r:
                     self.assertEqual(r.status, 200)
+                with urllib.request.urlopen(f"{base}/api/get_temp_cache_stats", timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+                    cache_payload = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(cache_payload["success"])
+                    self.assertIn("cache_bytes", cache_payload)
+                with urllib.request.urlopen(f"{base}/tailwind.bundle.css", timeout=3) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("text/css", r.headers.get("Content-Type", ""))
 
                 # Byte-range streaming inside allowed folder
                 req = urllib.request.Request(
