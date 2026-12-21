@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.8.0")
+        self.assertEqual(initial["app_version"], "1.8.1")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.8.0")
+                self.assertEqual(health["version"], "1.8.1")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.8.0",
+            "ANDROID v1.8.1",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.8.0",
+                "1.8.1",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.8.0 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.8.1 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2090,7 +2090,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.0")
+        self.assertEqual(__version__, "1.8.1")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2130,7 +2130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.0")
+        self.assertEqual(__version__, "1.8.1")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2515,6 +2515,129 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(token, mob_html)
         self.assertNotIn("effectiveSec + 0.25", mob_html)
+
+    def test_v181_discover_recommendations_playlists_eq_and_mobile_ui(self):
+        """Verify Android v1.8.1 Discover, Recommendations, persistent playlists, router endpoints, version bump & mobile UI."""
+        from unittest.mock import MagicMock, patch
+        from version import __version__
+
+        self.assertEqual(__version__, "1.8.1")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v181_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            # 1. Persistent user playlists via BeatVaultLocalRouter (GET + POST)
+            pl_payload = {
+                "playlists": [
+                    {
+                        "id": "pl_mobile_1",
+                        "name": "Gym Rush",
+                        "description": "High BPM offline + cloud",
+                        "tracks": [
+                            {
+                                "id": "m_1",
+                                "title": "Starboy",
+                                "artist": "The Weeknd",
+                                "duration_sec": 230,
+                                "source_url": "https://music.example/starboy",
+                            }
+                        ],
+                    }
+                ]
+            }
+            status, saved = router.dispatch_api("POST", "/api/save_user_playlists", json.dumps(pl_payload))
+            self.assertEqual(status, 200)
+            self.assertTrue(saved["success"])
+            self.assertEqual(saved["count"], 1)
+
+            # Recreate API instance to confirm disk persistence across restarts
+            api2 = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router2 = BeatVaultLocalRouter(api=api2, static_root=MOBILE_GUI_DIR)
+            status2, loaded = router2.dispatch_api("GET", "/api/get_user_playlists", "")
+            self.assertEqual(status2, 200)
+            self.assertTrue(loaded["success"])
+            self.assertEqual(loaded["playlists"][0]["name"], "Gym Rush")
+            self.assertEqual(loaded["playlists"][0]["description"], "High BPM offline + cloud")
+            self.assertEqual(loaded["playlists"][0]["tracks"][0]["duration_sec"], 230)
+
+            # 2. Discover & Recommendations endpoints via POST and GET
+            mock_search = MagicMock(status_code=200)
+            mock_search.json.return_value = {
+                "results": [
+                    {
+                        "trackId": 555,
+                        "trackName": "Aaja Ve",
+                        "artistName": "AP Dhillon",
+                        "collectionName": "Single",
+                        "primaryGenreName": "Punjabi Pop",
+                        "trackTimeMillis": 195000,
+                        "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100x100bb.jpg",
+                        "previewUrl": "https://example.com/p.m4a",
+                    }
+                ]
+            }
+            with patch("discover_service.requests.get", return_value=mock_search):
+                d_st, d_res = router2.dispatch_api(
+                    "POST",
+                    "/api/discover_music",
+                    json.dumps({"query": "", "category": "desi", "limit": 12, "region": "in"}),
+                )
+                self.assertEqual(d_st, 200)
+                self.assertTrue(d_res["success"])
+                self.assertEqual(d_res["region"], "in")
+                self.assertEqual(d_res["tracks"][0]["title"], "Aaja Ve")
+
+                g_st, g_res = router2.dispatch_api("GET", "/api/discover_music?category=pop&region=us&limit=5", "")
+                self.assertEqual(g_st, 200)
+                self.assertTrue(g_res["success"])
+
+                r_st, r_res = router2.dispatch_api(
+                    "POST",
+                    "/api/get_recommendations",
+                    json.dumps({"seed_artists": ["AP Dhillon"], "region": "in", "limit": 8}),
+                )
+                self.assertEqual(r_st, 200)
+                self.assertTrue(r_res["success"])
+                self.assertEqual(r_res["reason"], "Inspired by AP Dhillon")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        # 3. Android Gradle version bump check
+        gradle_path = os.path.join(ANDROID_DIR, "app", "build.gradle.kts")
+        with open(gradle_path, encoding="utf-8") as gf:
+            gradle_src = gf.read()
+        self.assertIn("versionCode = 188", gradle_src)
+        self.assertIn('versionName = "1.8.1"', gradle_src)
+
+        # 4. Android mobile UI tokens (Home, Discover, Playlist, conditional Inspect, 5-band EQ, zero window.prompt)
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        self.assertNotIn("window.prompt(", mob_html)
+        for token in (
+            'id="view-home" class="view-panel active"',
+            'id="view-discover"',
+            'id="view-playlist"',
+            'id="headerSettingsBtn"',
+            'id="ingestInspectBanner"',
+            'id="homeInspectResumeBanner"',
+            'id="insBackIngestBtn"',
+            'id="insClearLoadedBtn"',
+            'id="addToPlaylistDialog" closedby="any"',
+            'id="playlistFormDialog" closedby="any"',
+            'id="equalizerDialog" closedby="any"',
+            'id="npDownloadBtn"',
+            'id="npEqBtn"',
+            "upNextQueue",
+            "ANDROID v1.8.1",
+        ):
+            self.assertIn(token, mob_html, f"Expected Android v1.8.1 token missing: {token}")
 
 
 if __name__ == "__main__":

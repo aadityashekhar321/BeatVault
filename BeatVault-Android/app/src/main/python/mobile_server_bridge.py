@@ -196,6 +196,22 @@ class BeatVaultLocalRouter:
                 return (200, api.cancel_download())
             if route == "/api/get_version_info":
                 return (200, api.get_version_info())
+            if route == "/api/get_user_playlists":
+                return (200, api.get_user_playlists())
+            if route == "/api/discover_music":
+                try:
+                    lim = int(qs.get("limit", ["24"])[0])
+                except ValueError:
+                    lim = 24
+                return (
+                    200,
+                    api.discover_music(
+                        qs.get("query", [""])[0],
+                        qs.get("category", qs.get("genre", ["trending"]))[0],
+                        lim,
+                        qs.get("region", ["us"])[0],
+                    ),
+                )
             return (404, {"success": False, "error": "Unknown API endpoint"})
 
         if upper_method == "POST":
@@ -282,6 +298,31 @@ class BeatVaultLocalRouter:
                 )
             if route == "/api/get_library_tracks":
                 return (200, api.get_library_tracks(payload.get("folder_path", "")))
+            if route == "/api/discover_music":
+                return (
+                    200,
+                    api.discover_music(
+                        payload.get("query", ""),
+                        payload.get("category", "trending"),
+                        payload.get("limit", 24),
+                        payload.get("region", "us"),
+                    ),
+                )
+            if route == "/api/get_recommendations":
+                return (
+                    200,
+                    api.get_recommendations(
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("limit", 18),
+                        payload.get("region", "us"),
+                    ),
+                )
+            if route == "/api/get_user_playlists":
+                return (200, api.get_user_playlists())
+            if route == "/api/save_user_playlists":
+                return (200, api.save_user_playlists(payload.get("playlists", [])))
             if route == "/api/get_storage_stats":
                 return (200, api.get_storage_stats(payload.get("folder_path", "")))
             if route == "/api/delete_library_track":

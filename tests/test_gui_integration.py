@@ -437,14 +437,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.8.0")
+        self.assertEqual(__version__, "1.8.1")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.0-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.0</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.0</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.0</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.1-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.1</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.1</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.1</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -814,7 +814,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.8.0",
+            "v1.8.1",
             "tailwind.bundle.css",
             'id="btnApplyDestFolder"',
             'id="settingsTempCacheSizeBadge"',
@@ -828,7 +828,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "save_lyrics_offset",
             "requestAnimationFrame",
         ):
-            self.assertIn(token, gui_html, f"Expected v1.8.0 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected v1.8.1 UI token missing: {token}")
 
         main_py_path = os.path.join(PROJECT_ROOT, "main.py")
         with open(main_py_path, "r", encoding="utf-8") as mf:
@@ -853,6 +853,35 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             self.assertEqual(os.path.abspath(opened[0]), os.path.abspath(tmp_root))
         finally:
             shutil.rmtree(tmp_root, ignore_errors=True)
+
+    def test_v181_home_discover_playlists_upnext_eq_and_conditional_inspect(self):
+        """Verify Desktop v1.8.1 Home, Discover, Playlists, Up Next queue, 5-Band EQ, conditional Inspect, and native dialogs."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        self.assertNotIn("window.prompt(", gui_html, "Desktop GUI must use accessible native <dialog> modals instead of window.prompt()")
+        for token in (
+            "activeView: 'home'",
+            'id="view-home"',
+            'id="view-discover"',
+            'id="view-playlist"',
+            'id="navItemInspector"',
+            'id="navBadgeInspector"',
+            'id="btnClearInspector"',
+            'id="btnPlayAllLibrary"',
+            'id="addToPlaylistModal"',
+            'id="playlistFormModal"',
+            'id="equalizerModal"',
+            'closedby="any"',
+            "upNextQueue",
+            "App.equalizer",
+            "App.discover",
+            "App.playlists",
+            "App.queueManager",
+            "shrink-0",
+            "v1.8.1",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.1 UI token missing: {token}")
 
 
 if __name__ == "__main__":

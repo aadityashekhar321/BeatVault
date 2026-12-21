@@ -527,6 +527,89 @@
       .bv-skel-row { border: 1px solid CanvasText; }
     }
 
+    /* Studio Player Grids, Animated Row Equalizer & Accessible Dialogs */
+    .bv-media-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
+      gap: 1rem;
+    }
+    .bv-recent-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 0.75rem;
+    }
+    .bv-discover-row {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1.5fr) auto;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    @media (min-width: 768px) {
+      .bv-discover-row {
+        grid-template-columns: 38px minmax(0, 1.45fr) minmax(0, 0.75fr) auto;
+      }
+    }
+    .bv-inspector-grid {
+      display: grid;
+      grid-template-columns: 56px minmax(0, 1.45fr) auto;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    @media (min-width: 1280px) {
+      .bv-inspector-grid {
+        grid-template-columns: 56px minmax(0, 1.35fr) minmax(0, 0.7fr) auto;
+      }
+    }
+    .bv-library-grid {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1.5fr) auto;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    @media (min-width: 768px) {
+      .bv-library-grid {
+        grid-template-columns: 40px minmax(0, 1.5fr) minmax(112px, 0.7fr) auto;
+      }
+    }
+    @media (min-width: 1280px) {
+      .bv-library-grid {
+        grid-template-columns: 40px minmax(0, 1.35fr) minmax(0, 0.65fr) minmax(118px, 0.55fr) auto;
+      }
+    }
+    dialog.bv-dialog {
+      margin: auto;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 1.5rem;
+      background: #181c24;
+      color: #dfe2ee;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+      max-width: min(92vw, 28rem);
+      width: 100%;
+    }
+    dialog.bv-dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog.bv-dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(8px);
+    }
+    .bv-eq-slider {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      height: 112px;
+      width: 24px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .bv-eq-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.625rem;
+    }
+
     /* Modal Backdrop */
     .modal-overlay {
       opacity: 0;
@@ -557,13 +640,13 @@
     <div class="sidebar-section-pad flex flex-col gap-5 px-4">
       <!-- App Brand Row -->
       <div id="sidebarBrandRow" class="flex items-center justify-between gap-2 min-w-0">
-        <button type="button" onclick="App.nav.goTo('ingest')" class="flex items-center gap-3 min-w-0 rounded-xl text-left cursor-pointer shrink-0" title="Go to Audio Ingest" aria-label="BeatVault Home">
+        <button type="button" onclick="App.nav.goTo('home')" class="flex items-center gap-3 min-w-0 rounded-xl text-left cursor-pointer shrink-0" title="Go to BeatVault Home" aria-label="BeatVault Home">
           <div class="w-10 h-10 rounded-xl bg-surface-container-high p-1.5 flex items-center justify-center border border-white/10 shrink-0 shadow-sm">
             <img src="../assets/icon_transparent.png" alt="BeatVault" class="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgb(var(--primary-rgb)/0.4)]" onerror="App.ui.fallbackImage(this)"/>
           </div>
           <div class="sidebar-text flex flex-col min-w-0 transition-opacity duration-200">
             <span class="font-bold text-base tracking-tight text-on-surface truncate">BeatVault</span>
-            <span class="text-[10px] font-semibold tracking-wider uppercase text-primary">Studio Archival</span>
+            <span class="text-[10px] font-semibold tracking-wider uppercase text-primary">Player &amp; Archiver</span>
           </div>
         </button>
         <!-- Sidebar Collapse / Expand Toggle Button -->
@@ -578,16 +661,31 @@
       <div class="flex flex-col gap-1.5">
         <span class="sidebar-text px-3 text-[10px] font-bold tracking-widest uppercase text-on-surface-variant/60">Workspace</span>
         <nav class="flex flex-col gap-1.5" id="sidebarNav" aria-label="Workspace navigation">
+          <!-- Home -->
+          <a href="#home" data-nav="home" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-bold text-sm transition-all bg-primary-container text-on-primary-container shadow-md" title="Home &amp; For You Mix" aria-current="page">
+            <span class="material-symbols-outlined text-[21px] shrink-0" style="font-variation-settings: 'FILL' 1;">home</span>
+            <span class="sidebar-text truncate">Home</span>
+          </a>
+
+          <!-- Discover Online -->
+          <a href="#discover" data-nav="discover" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Discover &amp; Stream Online Music">
+            <span class="material-symbols-outlined text-[21px] shrink-0">explore</span>
+            <span class="sidebar-text truncate">Discover</span>
+          </a>
+
           <!-- Ingest -->
-          <a href="#ingest" data-nav="ingest" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-bold text-sm transition-all bg-primary-container text-on-primary-container shadow-md" title="Ingest Audio &amp; Links" aria-current="page">
-            <span class="material-symbols-outlined text-[21px] shrink-0" style="font-variation-settings: 'FILL' 1;">input</span>
+          <a href="#ingest" data-nav="ingest" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Ingest Audio &amp; Playlist Links">
+            <span class="material-symbols-outlined text-[21px] shrink-0">input</span>
             <span class="sidebar-text truncate">Ingest</span>
           </a>
 
-          <!-- Inspector -->
-          <a href="#inspector" data-nav="inspector" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Track &amp; Playlist Inspector">
-            <span class="material-symbols-outlined text-[21px] shrink-0">manage_search</span>
-            <span class="sidebar-text truncate">Inspector</span>
+          <!-- Conditional Inspector (revealed automatically when playlist/search tracks are loaded) -->
+          <a href="#inspector" data-nav="inspector" id="navItemInspector" class="hidden nav-item h-11 flex items-center justify-between px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Active Track &amp; Playlist Inspector">
+            <div class="nav-item-inner flex items-center gap-3.5 min-w-0">
+              <span class="material-symbols-outlined text-[21px] shrink-0">manage_search</span>
+              <span class="sidebar-text truncate">Inspect</span>
+            </div>
+            <span id="navBadgeInspector" class="sidebar-text px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold leading-none tabular-nums">0</span>
           </a>
 
           <!-- Queue / Downloads -->
@@ -615,6 +713,19 @@
           </a>
         </nav>
       </div>
+
+      <!-- Custom Playlists Sidebar Section -->
+      <div id="sidebarPlaylistsSection" class="sidebar-text flex flex-col gap-2 pt-3 border-t border-white/5">
+        <div class="flex items-center justify-between px-2">
+          <span class="text-[10px] font-bold tracking-widest uppercase text-on-surface-variant/60">Playlists</span>
+          <button id="btnCreatePlaylistSidebar" type="button" onclick="App.playlists.openCreateModal()" class="w-6 h-6 rounded-md hover:bg-surface-container-high text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors" title="Create Playlist" aria-label="Create new playlist">
+            <span class="material-symbols-outlined text-[16px]">add</span>
+          </button>
+        </div>
+        <div id="sidebarPlaylistList" class="flex flex-col gap-1 max-h-44 overflow-y-auto pr-1">
+          <!-- Populated dynamically by App.playlists -->
+        </div>
+      </div>
     </div>
 
     <!-- Bottom Status / Engine Quick Settings Link -->
@@ -623,7 +734,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.0</span>
+          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.1</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -650,7 +761,7 @@
       <search class="w-full">
         <div class="flex items-center gap-2.5 bg-surface-container-lowest px-3.5 py-2 rounded-xl w-full border border-white/5 focus-within:border-primary/50 transition-colors">
           <span class="material-symbols-outlined text-on-surface-variant text-[18px] shrink-0" aria-hidden="true">search</span>
-          <input id="globalSearchInput" type="text" aria-label="Global search or paste link" class="bg-transparent w-full text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none min-w-0" placeholder="Search or paste link (Ctrl+K)..."/>
+          <input id="globalSearchInput" type="text" aria-label="Global search or paste link" class="bg-transparent w-full text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none min-w-0" placeholder="Search songs, library, or paste link (Ctrl+K)..."/>
           <button id="globalSearchClear" type="button" class="hidden w-5 h-5 rounded-md flex items-center justify-center text-on-surface-variant hover:text-on-surface shrink-0 transition-colors" aria-label="Clear search">
             <span class="material-symbols-outlined text-[15px]">close</span>
           </button>
@@ -686,9 +797,226 @@
     <main class="w-full px-6 lg:px-8 pt-20 pb-8">
 
       <!-- ======================================================== -->
+      <!-- VIEW 0: HOME (MUSIC PLAYER DASHBOARD & FOR YOU)          -->
+      <!-- ======================================================== -->
+      <section id="view-home" class="view-panel flex flex-col gap-7">
+        <!-- Hero Greeting & Quick Actions -->
+        <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary/15 via-surface-container-low to-secondary/10 p-6 lg:p-8 border border-white/5 shadow-md">
+          <div class="pointer-events-none absolute -right-16 -top-16 w-72 h-72 rounded-full bg-primary/10 blur-3xl"></div>
+          <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div class="flex flex-col gap-1.5 min-w-0">
+              <span class="text-[11px] font-bold uppercase tracking-widest text-primary">BeatVault Studio Player</span>
+              <h1 id="homeGreetingTitle" class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">Good evening</h1>
+              <p class="text-xs text-on-surface-variant max-w-xl">Stream full-length online audio, discover regional charts, inspect full Spotify/YouTube playlists, and archive offline with synced lyrics.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button type="button" onclick="App.nav.goTo('discover')" class="px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-xs flex items-center gap-2 shadow-glow-primary transition-all">
+                <span class="material-symbols-outlined text-[18px]">explore</span>
+                <span>Discover Online</span>
+              </button>
+              <button type="button" onclick="App.nav.goTo('ingest')" class="px-4 py-2.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center gap-2 border border-white/10 transition-all">
+                <span class="material-symbols-outlined text-[18px] text-secondary">input</span>
+                <span>Ingest Link</span>
+              </button>
+              <button type="button" onclick="App.library.shuffleAll()" class="px-4 py-2.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center gap-2 border border-white/10 transition-all">
+                <span class="material-symbols-outlined text-[18px] text-primary">shuffle</span>
+                <span>Shuffle Vault</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recently Played -->
+        <div id="homeRecentSection" class="hidden flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-lg font-bold text-on-surface tracking-tight">Recently Played</h2>
+            <button type="button" onclick="App.player.clearRecentlyPlayed()" class="text-[11px] font-semibold text-on-surface-variant hover:text-on-surface transition-colors">Clear</button>
+          </div>
+          <div id="homeRecentGrid" class="bv-recent-grid"></div>
+        </div>
+
+        <!-- Made For You (Personalized Taste Mix) -->
+        <div id="homeRecommendedSection" class="flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex flex-col">
+              <h2 class="text-lg font-bold text-on-surface tracking-tight">Made For You</h2>
+              <span id="homeRecommendedReason" class="text-xs text-on-surface-variant">Personalized mix based on your listening</span>
+            </div>
+            <button type="button" onclick="App.discover.loadRecommendations(true)" class="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+              <span class="material-symbols-outlined text-[16px]">refresh</span>
+              <span>Refresh Mix</span>
+            </button>
+          </div>
+          <div id="homeRecommendedGrid" class="bv-media-grid"></div>
+        </div>
+
+        <!-- Trending Online Charts -->
+        <div class="flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex flex-col">
+              <div class="flex items-center gap-2">
+                <h2 class="text-lg font-bold text-on-surface tracking-tight">Trending Online</h2>
+                <span id="homeRegionBadge" class="px-2 py-0.5 rounded-full bg-surface-container-high border border-white/10 text-[10px] font-bold text-secondary uppercase">Global / US</span>
+              </div>
+              <span class="text-xs text-on-surface-variant">Click to stream full audio or download straight into your vault</span>
+            </div>
+            <button type="button" onclick="App.nav.goTo('discover')" class="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+              <span>See all</span>
+              <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+            </button>
+          </div>
+          <div id="homeTrendingGrid" class="bv-media-grid"></div>
+        </div>
+
+        <!-- Your Custom Playlists -->
+        <div id="homePlaylistsSection" class="flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-col">
+              <h2 class="text-lg font-bold text-on-surface tracking-tight">Your Playlists</h2>
+              <span class="text-xs text-on-surface-variant">Custom mixes across online streams &amp; offline tracks</span>
+            </div>
+            <button type="button" onclick="App.playlists.openCreateModal()" class="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+              <span class="material-symbols-outlined text-[16px]">add</span>
+              <span>New Playlist</span>
+            </button>
+          </div>
+          <div id="homePlaylistsGrid" class="bv-recent-grid"></div>
+        </div>
+
+        <!-- Offline Library Quick Access -->
+        <div class="flex flex-col gap-3.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-col">
+              <h2 class="text-lg font-bold text-on-surface tracking-tight">Your Offline Vault</h2>
+              <span id="homeLibrarySubtitle" class="text-xs text-on-surface-variant">Downloaded tracks ready for instant offline playback</span>
+            </div>
+            <button type="button" onclick="App.nav.goTo('library')" class="text-xs font-bold text-primary hover:underline flex items-center gap-1">
+              <span>Open Library</span>
+              <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+            </button>
+          </div>
+          <div id="homeLibraryGrid" class="bv-media-grid"></div>
+        </div>
+      </section>
+
+      <!-- ======================================================== -->
+      <!-- VIEW 0B: DISCOVER ONLINE MUSIC                           -->
+      <!-- ======================================================== -->
+      <section id="view-discover" class="view-panel hidden flex flex-col gap-6">
+        <div class="bg-surface-container-low rounded-2xl p-6 border border-white/5 shadow-md flex flex-col gap-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">Discover Online Audio</h1>
+              <p class="text-xs text-on-surface-variant mt-1">Search songs or browse charts across India &amp; Global storefronts. Stream full audio or archive offline.</p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <button id="btnDiscoverPlayAll" type="button" onclick="App.discover.playAll()" class="px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-xs flex items-center gap-2 shadow-glow-primary transition-all">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                <span>Play All</span>
+              </button>
+              <button id="btnDiscoverRefresh" type="button" onclick="App.discover.load(App.state.discoverQuery, App.state.discoverCategory, App.state.discoverRegion, true)" class="w-10 h-10 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/5 flex items-center justify-center transition-colors" title="Refresh Charts" aria-label="Refresh charts">
+                <span class="material-symbols-outlined text-[18px]">refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Search Input -->
+          <div class="flex items-center gap-3 bg-surface-container-lowest px-4 py-3 rounded-xl border border-white/10 focus-within:border-primary/60 transition-colors">
+            <span class="material-symbols-outlined text-on-surface-variant text-[20px] shrink-0" aria-hidden="true">search</span>
+            <input id="discoverSearchInput" type="text" aria-label="Search online songs or paste link" class="bg-transparent w-full text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none min-w-0" placeholder="Search songs, artists, albums, or paste URL..."/>
+            <button id="btnDiscoverClear" type="button" class="hidden text-xs text-on-surface-variant hover:text-on-surface px-2 py-1 shrink-0">Clear</button>
+            <button id="btnDiscoverSearch" type="button" onclick="App.discover.searchFromInput()" class="px-4 py-1.5 rounded-lg bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors shrink-0">Search</button>
+          </div>
+
+          <!-- Storefront Region Pills -->
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant mr-1">Region:</span>
+            <div id="discoverRegionPills" class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button type="button" data-discover-region="us" class="discover-region-btn px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-bold text-[11px] shrink-0 transition-all">Global / US</button>
+              <button type="button" data-discover-region="in" class="discover-region-btn px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">India</button>
+              <button type="button" data-discover-region="gb" class="discover-region-btn px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">UK</button>
+              <button type="button" data-discover-region="kr" class="discover-region-btn px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">Korea</button>
+              <button type="button" data-discover-region="jp" class="discover-region-btn px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">Japan</button>
+            </div>
+          </div>
+
+          <!-- Genre / Mood Pills -->
+          <div class="flex items-center gap-2 overflow-x-auto pb-1" id="discoverCategoryPills" role="tablist" aria-label="Discover Genres">
+            <button type="button" role="tab" aria-selected="true" data-discover-cat="trending" class="discover-cat-btn px-4 py-1.5 rounded-full bg-primary-container text-on-primary-container font-bold text-xs shrink-0 transition-all">Trending</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="pop" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Pop</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="hip-hop" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Hip-Hop</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="desi" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Bollywood &amp; Desi</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="electronic" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Electronic</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="lofi" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Lo-Fi &amp; Chill</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="rock" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Rock</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="indie" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Indie</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="r&b" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">R&amp;B</button>
+            <button type="button" role="tab" aria-selected="false" data-discover-cat="jazz" class="discover-cat-btn px-4 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-xs shrink-0 transition-all">Jazz</button>
+          </div>
+
+          <!-- Search History Chips -->
+          <div id="discoverHistoryBar" class="hidden flex-wrap items-center gap-2 pt-1 border-t border-white/5">
+            <span class="text-[11px] font-semibold text-on-surface-variant">Recent:</span>
+            <div id="discoverHistoryChips" class="flex flex-wrap items-center gap-1.5"></div>
+            <button type="button" onclick="App.discover.clearHistory()" class="ml-auto text-[11px] text-on-surface-variant hover:text-error transition-colors">Clear</button>
+          </div>
+        </div>
+
+        <!-- Results Container -->
+        <div class="bg-surface-container-low rounded-2xl p-4 border border-white/5 shadow-md">
+          <div class="flex items-center justify-between px-4 pb-3 border-b border-white/5">
+            <span id="discoverResultsHeading" class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Trending Tracks</span>
+            <span id="discoverResultsCount" class="text-xs text-on-surface-variant tabular-nums">0 tracks</span>
+          </div>
+          <div id="discoverTrackList" class="flex flex-col gap-1.5 mt-2"></div>
+        </div>
+      </section>
+
+      <!-- ======================================================== -->
+      <!-- VIEW 0C: CUSTOM PLAYLIST DETAIL                          -->
+      <!-- ======================================================== -->
+      <section id="view-playlist" class="view-panel hidden flex flex-col gap-6">
+        <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary/15 via-surface-container-low to-surface-container p-6 lg:p-8 border border-white/5 shadow-md flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div class="flex items-center gap-5 min-w-0">
+            <div id="playlistViewCover" class="w-28 h-28 rounded-2xl bg-surface-container-highest border border-white/10 overflow-hidden shrink-0 flex items-center justify-center shadow-lg">
+              <span class="material-symbols-outlined text-4xl text-primary">queue_music</span>
+            </div>
+            <div class="flex flex-col gap-1.5 min-w-0">
+              <span class="text-[11px] font-bold uppercase tracking-widest text-primary">Custom Playlist</span>
+              <h1 id="playlistViewTitle" class="text-2xl lg:text-4xl font-extrabold text-on-surface tracking-tight truncate">My Playlist</h1>
+              <p id="playlistViewMeta" class="text-xs text-on-surface-variant">0 tracks</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button type="button" onclick="App.playlists.playActive()" class="px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-xs flex items-center gap-2 shadow-glow-primary transition-all">
+              <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+              <span>Play</span>
+            </button>
+            <button type="button" onclick="App.playlists.shuffleActive()" class="px-4 py-2.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center gap-1.5 border border-white/10 transition-all">
+              <span class="material-symbols-outlined text-[17px] text-primary">shuffle</span>
+              <span>Shuffle</span>
+            </button>
+            <button type="button" onclick="App.playlists.downloadActive()" class="px-4 py-2.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center gap-1.5 border border-white/10 transition-all" title="Download tracks not yet in your offline library">
+              <span class="material-symbols-outlined text-[17px] text-secondary">download</span>
+              <span>Download Missing</span>
+            </button>
+            <button type="button" onclick="App.playlists.openRenameModal()" class="w-10 h-10 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-all" title="Rename Playlist" aria-label="Rename playlist">
+              <span class="material-symbols-outlined text-[18px]">edit</span>
+            </button>
+            <button type="button" onclick="App.playlists.deleteActive()" class="w-10 h-10 rounded-full bg-surface-container-high hover:bg-error/20 text-on-surface-variant hover:text-error border border-white/10 flex items-center justify-center transition-all" title="Delete Playlist" aria-label="Delete playlist">
+              <span class="material-symbols-outlined text-[18px]">delete</span>
+            </button>
+          </div>
+        </div>
+        <div class="bg-surface-container-low rounded-2xl p-4 border border-white/5 shadow-md">
+          <div id="playlistViewTracks" class="flex flex-col gap-1.5"></div>
+        </div>
+      </section>
+
+      <!-- ======================================================== -->
       <!-- VIEW 1: INGESTION & AUDIO GATEWAY                        -->
       <!-- ======================================================== -->
-      <section id="view-ingest" class="view-panel flex flex-col gap-6">
+      <section id="view-ingest" class="view-panel hidden flex flex-col gap-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
           <!-- Left Column: Audio Gateway Form -->
           <div class="lg:col-span-7 xl:col-span-8 flex flex-col min-w-0">
@@ -904,6 +1232,10 @@
                 <span id="selectionSummary" class="text-xs text-secondary font-medium tabular-nums">0 of 0 tracks selected</span>
               </div>
               <div class="flex items-center gap-3">
+                <button type="button" id="btnClearInspector" onclick="App.inspector.clearLoaded()" class="flex items-center gap-1.5 rounded-xl bg-surface-container-high hover:bg-surface-bright px-4 py-2.5 text-xs font-semibold text-on-surface-variant hover:text-on-surface border border-white/10 transition-all" title="Clear inspected tracks and return to Ingest">
+                  <span class="material-symbols-outlined text-[16px]">close</span>
+                  <span>Clear</span>
+                </button>
                 <button id="btnDownloadSelected" type="button" class="flex items-center gap-2 rounded-xl bg-primary-container px-6 py-2.5 text-xs font-bold text-on-primary-container shadow-glow-primary hover:bg-primary hover:text-on-primary transition-all">
                   <span class="material-symbols-outlined text-[18px]">download</span>
                   <span id="downloadBtnText">Download Selected (0 Tracks • 0.0 MB)</span>
@@ -934,7 +1266,7 @@
             </div>
 
             <!-- Table Header -->
-            <div class="grid grid-cols-[56px_minmax(0,1.5fr)_124px] xl:grid-cols-[56px_minmax(0,1.4fr)_minmax(0,0.8fr)_124px] items-center gap-4 px-4 py-3 text-[11px] font-bold uppercase text-on-surface-variant border-b border-white/5">
+            <div class="bv-inspector-grid px-4 py-3 text-[11px] font-bold uppercase text-on-surface-variant border-b border-white/5">
               <div class="flex items-center gap-2">
                 <span>#</span>
               </div>
@@ -1081,6 +1413,10 @@
                   </div>
                 </div>
               </div>
+              <button id="btnPlayAllLibrary" type="button" onclick="App.library.playAll()" class="px-5 py-3 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-bold text-xs flex items-center gap-2 border border-white/10 transition-all">
+                <span class="material-symbols-outlined text-[19px] text-primary" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                <span>Play All</span>
+              </button>
               <button id="btnShuffleAll" type="button" class="px-6 py-3 rounded-full bg-primary-container text-on-primary-container font-bold text-xs flex items-center gap-2.5 shadow-glow-primary hover:bg-primary hover:text-on-primary transition-all">
                 <span class="material-symbols-outlined text-[19px]" style="font-variation-settings: 'FILL' 1;">shuffle</span>
                 <span>Shuffle All Tracks</span>
@@ -1142,7 +1478,7 @@
 
           <!-- Wide Offline Track Table -->
           <div class="bg-surface-container-low rounded-2xl p-4 shadow-md border border-white/5">
-            <div class="grid grid-cols-[40px_minmax(0,1.5fr)_136px] md:grid-cols-[40px_minmax(0,1.6fr)_minmax(122px,0.75fr)_136px] xl:grid-cols-[40px_minmax(0,1.4fr)_minmax(0,0.7fr)_minmax(124px,0.6fr)_136px] items-center gap-3 px-4 py-3 text-on-surface-variant text-[11px] font-bold uppercase tracking-wider border-b border-white/5">
+            <div class="bv-library-grid px-4 py-3 text-on-surface-variant text-[11px] font-bold uppercase tracking-wider border-b border-white/5">
               <div>#</div>
               <div>Title &amp; Artist</div>
               <div class="hidden xl:block">Album</div>
@@ -1166,7 +1502,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.0-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.1-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, metadata tagging, and worker concurrency.</p>
@@ -1462,7 +1798,7 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                       <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.0</span>
+                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.1</span>
                     </div>
                     <p class="text-[11px] text-on-surface-variant">Bundled FFmpeg Audio Core • Python PyWebView Desktop</p>
                   </div>
@@ -1478,7 +1814,7 @@
                   <span id="checkUpdatesText">Check Updates</span>
                 </button>
               </div>
-              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.8.0</p>
+              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.8.1</p>
             </div>
           </div>
         </div>
@@ -1548,19 +1884,40 @@
       </div>
     </div>
 
-    <!-- Right: Mini Visualizer, Lyrics Drawer & Volume -->
-    <div class="flex items-center justify-end gap-3 w-1/4 min-w-[235px]">
+    <!-- Right: Download, Playlist, EQ, Queue, Mini Visualizer, Lyrics Drawer & Volume -->
+    <div class="flex items-center justify-end gap-2 w-1/4 min-w-[240px]">
+      <!-- 1-Click Download Current Track Button -->
+      <button id="btnPlayerDownload" type="button" onclick="App.player.downloadCurrentTrack()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-primary/15 hover:bg-primary-container text-primary hover:text-on-primary-container text-xs font-bold transition-all border border-primary/30 shrink-0 disabled:opacity-40 disabled:pointer-events-none" title="Download current track to Library" aria-label="Download current track" disabled>
+        <span id="playerDownloadIcon" class="material-symbols-outlined text-[16px]">download</span>
+        <span id="playerDownloadLabel" class="hidden xl:inline">Download</span>
+      </button>
+
+      <!-- Add Current Track to Playlist -->
+      <button id="btnPlayerPlaylistAdd" type="button" onclick="App.playlists.openPickerForCurrent()" class="w-8 h-8 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors border border-white/5 shrink-0" title="Add to Playlist" aria-label="Add current track to playlist">
+        <span class="material-symbols-outlined text-[18px]">library_add</span>
+      </button>
+
+      <!-- 5-Band Equalizer Button -->
+      <button id="btnPlayerEq" type="button" onclick="App.equalizer.openModal()" class="w-8 h-8 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors border border-white/5 shrink-0" title="5-Band Audio Equalizer" aria-label="Open audio equalizer" aria-pressed="false">
+        <span class="material-symbols-outlined text-[18px]">equalizer</span>
+      </button>
+
+      <!-- Play Queue Drawer Button -->
+      <button id="btnPlayerQueue" type="button" onclick="App.player.toggleQueueDrawer()" class="w-8 h-8 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors border border-white/5 shrink-0" title="Up Next Queue (Q)" aria-label="Toggle playback queue drawer">
+        <span class="material-symbols-outlined text-[18px]">queue_music</span>
+      </button>
+
       <!-- Mini Visualizer Canvas -->
-      <canvas id="playerMiniVisualizer" width="50" height="20" class="hidden sm:block rounded opacity-80" title="Audio Spectrum" aria-hidden="true"></canvas>
+      <canvas id="playerMiniVisualizer" width="50" height="20" class="hidden sm:block rounded opacity-80 shrink-0" title="Audio Spectrum" aria-hidden="true"></canvas>
 
       <!-- Lyrics View Toggle Button -->
-      <button id="btnToggleLyrics" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary text-xs font-semibold transition-all border border-white/5" title="Open Karaoke Lyrics (L)" aria-label="Open Karaoke Lyrics">
+      <button id="btnToggleLyrics" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary text-xs font-semibold transition-all border border-white/5 shrink-0" title="Open Karaoke Lyrics (L)" aria-label="Open Karaoke Lyrics">
         <span class="material-symbols-outlined text-[18px]">lyrics</span>
         <span class="hidden md:inline">Lyrics</span>
       </button>
 
       <!-- Volume Controls -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0">
         <button id="btnPlayerMute" data-alias="btnVolumeIcon" type="button" class="text-on-surface-variant hover:text-on-surface transition-colors" title="Mute / Unmute" aria-label="Mute or Unmute">
           <span class="material-symbols-outlined text-[20px]" id="volumeIconSpan">volume_up</span>
         </button>
@@ -1613,8 +1970,15 @@
         </button>
       </div>
 
-      <!-- Right: Studio Quick Controls (Sleep, Open Location, Queue Drawer) -->
+      <!-- Right: Studio Quick Controls (Sleep, Equalizer, Add Playlist, Open Location, Queue Drawer) -->
       <div class="flex items-center justify-end gap-2 shrink-0 lg:justify-self-end">
+        <button id="btnModalEq" type="button" onclick="App.equalizer.openModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-bold text-on-surface-variant hover:text-primary transition-colors" title="5-Band Equalizer" aria-label="Open audio equalizer" aria-pressed="false">
+          <span class="material-symbols-outlined text-[15px]">equalizer</span>
+          <span class="hidden xl:inline">EQ</span>
+        </button>
+        <button id="btnModalPlaylistAdd" type="button" onclick="App.playlists.openPickerForCurrent()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-semibold text-on-surface-variant hover:text-primary transition-colors" title="Add to Playlist" aria-label="Add current track to playlist">
+          <span class="material-symbols-outlined text-[15px]">library_add</span>
+        </button>
         <button id="btnModalSleep" type="button" onclick="App.player.cycleSleepTimer()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/5 text-[11px] font-mono font-bold text-on-surface-variant hover:text-on-surface transition-colors" title="Sleep Timer (15m / 30m / End of Track)" aria-label="Sleep timer" aria-pressed="false">
           <span class="material-symbols-outlined text-[15px]">bedtime</span>
           <span id="modalSleepLabel">Sleep</span>
@@ -1681,15 +2045,21 @@
             </button>
           </div>
 
-          <!-- Big Track Title + Favorite -->
+          <!-- Big Track Title + Download + Favorite -->
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0 flex-1">
               <h2 id="artworkTrackTitle" class="text-3xl sm:text-4xl font-extrabold text-on-surface tracking-tight leading-tight line-clamp-2">No Track Selected</h2>
-              <p id="artworkTrackSubtitle" class="mt-2 text-sm sm:text-base text-on-surface-variant font-medium truncate">Select any track from Library, Inspector, or Queue to play</p>
+              <p id="artworkTrackSubtitle" class="mt-2 text-sm sm:text-base text-on-surface-variant font-medium truncate">Select any track from Home, Discover, Library, or Queue to play</p>
             </div>
-            <button id="btnArtworkLike" type="button" class="w-11 h-11 rounded-full bg-surface-container-high hover:bg-surface-bright flex items-center justify-center text-on-surface-variant hover:text-primary transition-all border border-white/10 shrink-0" title="Favorite Track" aria-label="Favorite Track" aria-pressed="false">
-              <span class="material-symbols-outlined text-[22px]">favorite_border</span>
-            </button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="btnModalDownload" type="button" onclick="App.player.downloadCurrentTrack()" class="h-11 px-4 rounded-full bg-primary/15 hover:bg-primary-container text-primary hover:text-on-primary-container flex items-center gap-2 text-xs font-bold transition-all border border-primary/30 shrink-0 disabled:opacity-40 disabled:pointer-events-none" title="Download Track to Library" aria-label="Download track to library" disabled>
+                <span id="modalDownloadIcon" class="material-symbols-outlined text-[20px]">download</span>
+                <span id="modalDownloadLabel">Download</span>
+              </button>
+              <button id="btnArtworkLike" type="button" class="w-11 h-11 rounded-full bg-surface-container-high hover:bg-surface-bright flex items-center justify-center text-on-surface-variant hover:text-primary transition-all border border-white/10 shrink-0" title="Favorite Track" aria-label="Favorite Track" aria-pressed="false">
+                <span class="material-symbols-outlined text-[22px]">favorite_border</span>
+              </button>
+            </div>
           </div>
 
           <!-- Live Spectrum Analyzer Panel -->
@@ -2043,11 +2413,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.0</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.1</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.8.0</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.8.1</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -2084,6 +2454,79 @@
       </div>
     </div>
   </div>
+
+  <!-- ============================================================ -->
+  <!-- ACCESSIBLE TOP-LAYER DIALOGS (Playlists & 5-Band Equalizer)  -->
+  <!-- ============================================================ -->
+  <dialog id="addToPlaylistModal" class="bv-dialog" closedby="any" aria-labelledby="addToPlaylistModalTitle">
+    <div class="p-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between gap-3">
+        <h1 id="addToPlaylistModalTitle" class="text-base font-extrabold text-on-surface">Add to Playlist</h1>
+        <form method="dialog">
+          <button type="submit" class="w-8 h-8 rounded-full hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center" aria-label="Close">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </form>
+      </div>
+      <div id="addToPlaylistTrackLabel" class="text-xs text-on-surface-variant truncate">Select a playlist</div>
+      <div id="addToPlaylistList" class="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1"></div>
+      <form onsubmit="event.preventDefault(); App.playlists.createAndAdd();" class="flex items-center gap-2 pt-3 border-t border-white/5">
+        <input id="newPlaylistQuickInput" type="text" aria-label="New playlist name" class="flex-1 bg-surface-container-lowest px-3 py-2 rounded-xl text-xs text-on-surface border border-white/10 focus:outline-none focus:border-primary/60 min-w-0" placeholder="New playlist name..."/>
+        <button type="submit" class="px-3.5 py-2 rounded-xl bg-primary-container text-on-primary-container text-xs font-bold hover:bg-primary hover:text-on-primary transition-colors shrink-0">Create</button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="playlistFormModal" class="bv-dialog" closedby="any" aria-labelledby="playlistFormTitle">
+    <form onsubmit="event.preventDefault(); App.playlists.submitFormModal();" class="p-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between gap-3">
+        <h1 id="playlistFormTitle" class="text-base font-extrabold text-on-surface">Create Playlist</h1>
+        <button type="button" onclick="App.playlists.closeFormModal()" class="w-8 h-8 rounded-full hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center" aria-label="Close">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+      <input id="playlistFormInput" type="text" autofocus required maxlength="100" aria-label="Playlist name" placeholder="Enter playlist name..." class="w-full bg-surface-container-lowest px-4 py-2.5 rounded-xl text-sm text-on-surface border border-white/10 focus:outline-none focus:border-primary/60"/>
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button type="button" onclick="App.playlists.closeFormModal()" class="px-4 py-2 rounded-xl bg-surface-container-high hover:bg-surface-bright text-xs font-semibold text-on-surface transition-colors">Cancel</button>
+        <button type="submit" id="playlistFormSubmitBtn" class="px-5 py-2 rounded-xl bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-xs font-bold shadow-glow-primary transition-colors">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="equalizerModal" class="bv-dialog" closedby="any" aria-labelledby="equalizerModalTitle">
+    <div class="p-6 flex flex-col gap-5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-primary text-[22px]">equalizer</span>
+          <h1 id="equalizerModalTitle" class="text-base font-extrabold text-on-surface">5-Band Audio Equalizer</h1>
+        </div>
+        <div class="flex items-center gap-3">
+          <label class="bv-switch" title="Enable / Bypass Equalizer">
+            <input type="checkbox" id="eqEnabledToggle" aria-label="Enable Audio Equalizer"/>
+            <span class="bv-switch-track"><span class="bv-switch-thumb"></span></span>
+          </label>
+          <form method="dialog">
+            <button type="submit" class="w-8 h-8 rounded-full hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center" aria-label="Close">
+              <span class="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </form>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2" id="eqPresetButtons" role="group" aria-label="Equalizer presets">
+        <button type="button" data-eq="flat" class="eq-preset-btn px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">Flat</button>
+        <button type="button" data-eq="bass" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Bass Boost</button>
+        <button type="button" data-eq="vocal" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Vocal</button>
+        <button type="button" data-eq="electronic" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Electronic</button>
+        <button type="button" data-eq="rock" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Rock</button>
+        <button type="button" data-eq="latenight" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Late Night</button>
+      </div>
+      <div id="eqSlidersContainer" class="bv-eq-grid pt-1"></div>
+      <div class="flex items-center justify-between text-[11px] text-on-surface-variant pt-1 border-t border-white/5">
+        <span id="eqStatusNote">Studio Direct (Bypass) — works on local &amp; online streams</span>
+        <button type="button" onclick="App.equalizer.reset()" class="font-bold text-primary hover:underline">Reset</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- ============================================================ -->
   <!-- FLOATING TOAST NOTIFICATION CONTAINER                        -->
@@ -2437,10 +2880,22 @@
       _initialized: false,
       _bridgeConnectedPromise: null,
       state: {
-        activeView: 'ingest',
+        activeView: 'home',
         sidebarCollapsed: false,
         currentPlaylist: null,
         loadedTracks: [],
+        discoverTracks: [],
+        homeTrendingTracks: [],
+        recommendedTracks: [],
+        recommendedReason: '',
+        discoverCategory: 'trending',
+        discoverQuery: '',
+        discoverRegion: 'us',
+        playlists: [],
+        activePlaylistId: null,
+        searchHistory: [],
+        upNextQueue: [],
+        recentlyPlayed: [],
         playbackQueue: [],
         currentPlayback: null,
         isDownloading: false,
@@ -2496,6 +2951,12 @@
           if (this.library && typeof this.library.syncFromDisk === 'function') {
             await this.library.syncFromDisk();
           }
+          if (this.playlists && typeof this.playlists.syncFromBackend === 'function') {
+            await this.playlists.syncFromBackend();
+          }
+          if (this.discover && typeof this.discover.refreshHomeFeeds === 'function') {
+            this.discover.refreshHomeFeeds();
+          }
           if (this.updates && typeof this.updates.hydrateBuildBadge === 'function') {
             await this.updates.hydrateBuildBadge();
           }
@@ -2516,6 +2977,10 @@
         this.inspector.init();
         this.queue.init();
         this.library.init();
+        this.discover.init();
+        this.playlists.init();
+        this.equalizer.init();
+        this.queueManager.init();
         this.player.init();
         this.lyrics.init();
         this.visualizer.init();
@@ -2543,7 +3008,20 @@
        MODULE: NAVIGATION & COLLAPSIBLE SIDEBAR
        ========================================================== */
     App.nav = {
-      validViews: ['ingest', 'inspector', 'queue', 'library', 'settings'],
+      validViews: ['home', 'discover', 'ingest', 'inspector', 'queue', 'library', 'settings', 'playlist'],
+
+      syncInspectorNav() {
+        const navItem = document.getElementById('navItemInspector');
+        const badge = document.getElementById('navBadgeInspector');
+        const count = (App.state.loadedTracks && App.state.loadedTracks.length) || 0;
+        const hasTracks = count > 0 || App.state.activeView === 'inspector';
+        if (navItem) {
+          navItem.classList.toggle('hidden', !hasTracks);
+        }
+        if (badge) {
+          badge.textContent = String(count);
+        }
+      },
 
       init() {
         // Sidebar Toggle
@@ -2578,10 +3056,11 @@
           }
         });
 
-        // Initialize active view from hash or default to 'ingest'
+        // Initialize active view from hash or default to 'home'
         const rawHash = window.location.hash.replace('#', '');
-        const initHash = this.validViews.includes(rawHash) ? rawHash : 'ingest';
+        const initHash = this.validViews.includes(rawHash) ? rawHash : 'home';
         this.goTo(initHash, true);
+        this.syncInspectorNav();
       },
 
       toggleSidebar() {
@@ -2656,12 +3135,13 @@
 
       goTo(viewId, force = false) {
         if (!viewId || !this.validViews.includes(viewId)) {
-          viewId = 'ingest';
+          viewId = 'home';
         }
-        if (!force && App.state.activeView === viewId) {
+        if (!force && App.state.activeView === viewId && viewId !== 'playlist') {
           return;
         }
         App.state.activeView = viewId;
+        this.syncInspectorNav();
 
         // Update active nav class, ARIA state, and filled icon variation
         const navLinks = document.querySelectorAll('#sidebarNav a');
@@ -2689,7 +3169,22 @@
         if (target) {
           target.classList.remove('hidden');
         }
-        if (viewId === 'settings' && App.settings && typeof App.settings.refreshTempCacheStats === 'function') {
+
+        if (viewId === 'home' && App.discover) {
+          App.discover.renderHome();
+          if (App.playlists) App.playlists.renderSidebar();
+        } else if (viewId === 'discover' && App.discover) {
+          App.discover.renderHistory();
+          if (!App.state.discoverTracks || App.state.discoverTracks.length === 0) {
+            App.discover.load(App.state.discoverQuery, App.state.discoverCategory, App.state.discoverRegion);
+          } else {
+            App.discover.render();
+          }
+        } else if (viewId === 'playlist' && App.playlists) {
+          App.playlists.renderActive();
+        } else if (viewId === 'library' && App.library) {
+          App.library.render();
+        } else if (viewId === 'settings' && App.settings && typeof App.settings.refreshTempCacheStats === 'function') {
           App.settings.refreshTempCacheStats();
         }
 
@@ -2699,6 +3194,1260 @@
         }
         const prefersReduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+      }
+    };
+
+    /* ==========================================================
+       MODULE: ONLINE DISCOVERY, HOME DASHBOARD & RECOMMENDATIONS
+       ========================================================== */
+    App.discover = {
+      isLoading: false,
+      _loadSeq: 0,
+      regionLabels: { us: 'Global / US', in: 'India', gb: 'UK', kr: 'Korea', jp: 'Japan' },
+
+      init() {
+        try {
+          const savedRegion = localStorage.getItem('beatvault_discover_region');
+          if (savedRegion && this.regionLabels[savedRegion]) {
+            App.state.discoverRegion = savedRegion;
+          }
+        } catch (e) {}
+
+        const searchInput = document.getElementById('discoverSearchInput');
+        const clearBtn = document.getElementById('btnDiscoverClear');
+        if (searchInput) {
+          searchInput.addEventListener('input', () => {
+            if (clearBtn) clearBtn.classList.toggle('hidden', !searchInput.value.trim());
+          });
+          searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              this.searchFromInput();
+            }
+          });
+        }
+        if (clearBtn && searchInput) {
+          clearBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearBtn.classList.add('hidden');
+            App.state.discoverQuery = '';
+            this.load('', App.state.discoverCategory || 'trending', App.state.discoverRegion);
+          });
+        }
+
+        const regionBtns = document.querySelectorAll('.discover-region-btn');
+        regionBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            const reg = btn.getAttribute('data-discover-region') || 'us';
+            App.state.discoverRegion = reg;
+            try { localStorage.setItem('beatvault_discover_region', reg); } catch (e) {}
+            this.syncRegionPills();
+            this.loadHomeTrending();
+            this.loadRecommendations();
+            this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', reg);
+          });
+        });
+
+        const pills = document.querySelectorAll('.discover-cat-btn');
+        pills.forEach(btn => {
+          btn.addEventListener('click', () => {
+            const cat = btn.getAttribute('data-discover-cat') || 'trending';
+            App.state.discoverCategory = cat;
+            App.state.discoverQuery = '';
+            if (searchInput) searchInput.value = '';
+            if (clearBtn) clearBtn.classList.add('hidden');
+            pills.forEach(p => {
+              const active = p === btn;
+              p.setAttribute('aria-selected', String(active));
+              p.classList.toggle('bg-primary-container', active);
+              p.classList.toggle('text-on-primary-container', active);
+              p.classList.toggle('font-bold', active);
+              p.classList.toggle('bg-surface-container-high', !active);
+              p.classList.toggle('text-on-surface-variant', !active);
+              p.classList.toggle('font-semibold', !active);
+            });
+            this.load('', cat, App.state.discoverRegion);
+          });
+        });
+
+        try {
+          const sh = localStorage.getItem('beatvault_search_history');
+          if (sh) App.state.searchHistory = JSON.parse(sh) || [];
+        } catch (e) {}
+
+        this.syncRegionPills();
+        this.updateGreeting();
+        this.renderHistory();
+        this.renderHome();
+        if (App.ingest && App.ingest.isRealApiReady()) {
+          this.refreshHomeFeeds();
+        }
+      },
+
+      syncRegionPills() {
+        const reg = App.state.discoverRegion || 'us';
+        document.querySelectorAll('.discover-region-btn').forEach(b => {
+          const active = b.getAttribute('data-discover-region') === reg;
+          b.classList.toggle('bg-primary-container', active);
+          b.classList.toggle('text-on-primary-container', active);
+          b.classList.toggle('font-bold', active);
+          b.classList.toggle('bg-surface-container-high', !active);
+          b.classList.toggle('text-on-surface-variant', !active);
+          b.classList.toggle('font-semibold', !active);
+        });
+        const badge = document.getElementById('homeRegionBadge');
+        if (badge) badge.textContent = this.regionLabels[reg] || reg.toUpperCase();
+      },
+
+      refreshHomeFeeds() {
+        this.loadHomeTrending();
+        this.loadRecommendations();
+        if (App.state.activeView === 'discover') {
+          this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', App.state.discoverRegion);
+        }
+      },
+
+      recordSearchHistory(query) {
+        const q = (query || '').trim();
+        if (!q) return;
+        const list = (App.state.searchHistory || []).filter(x => x.toLowerCase() !== q.toLowerCase());
+        list.unshift(q);
+        App.state.searchHistory = list.slice(0, 12);
+        try { localStorage.setItem('beatvault_search_history', JSON.stringify(App.state.searchHistory)); } catch (e) {}
+        this.renderHistory();
+      },
+
+      clearHistory() {
+        App.state.searchHistory = [];
+        try { localStorage.removeItem('beatvault_search_history'); } catch (e) {}
+        this.renderHistory();
+      },
+
+      renderHistory() {
+        const bar = document.getElementById('discoverHistoryBar');
+        const wrap = document.getElementById('discoverHistoryChips');
+        if (!bar || !wrap) return;
+        const items = App.state.searchHistory || [];
+        if (items.length === 0) {
+          bar.classList.add('hidden');
+          bar.classList.remove('flex');
+          wrap.innerHTML = '';
+          return;
+        }
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        wrap.innerHTML = items.slice(0, 8).map(q => `
+          <button type="button" onclick="App.discover.runHistoryQuery('${esc(q).replace(/'/g, '&#39;')}')" class="px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-bright text-[11px] text-on-surface-variant hover:text-primary border border-white/5 transition-colors">${esc(q)}</button>
+        `).join('');
+      },
+
+      runHistoryQuery(q) {
+        const inp = document.getElementById('discoverSearchInput');
+        const clearBtn = document.getElementById('btnDiscoverClear');
+        if (inp) inp.value = q;
+        if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+        App.state.discoverQuery = q;
+        this.load(q, App.state.discoverCategory || 'trending', App.state.discoverRegion);
+      },
+
+      formatDurationLabel(track) {
+        if (!track) return '--:--';
+        const fmt = track.duration_formatted || track.duration || '';
+        if (!fmt || fmt === '0:00' || (fmt === '0:30' && (!track.duration_ms || track.duration_ms === 30000))) {
+          return '--:--';
+        }
+        return fmt;
+      },
+
+      async loadHomeTrending() {
+        try {
+          let res = null;
+          const reg = App.state.discoverRegion || 'us';
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.discover_music) {
+            res = await window.pywebview.api.discover_music('', 'trending', 24, reg);
+          }
+          if (res && res.success && Array.isArray(res.tracks)) {
+            App.state.homeTrendingTracks = res.tracks;
+            this.renderHome();
+          }
+        } catch (e) {
+          console.warn('Home trending load error:', e);
+        }
+      },
+
+      async loadRecommendations(forceRefresh = false) {
+        const grid = document.getElementById('homeRecommendedGrid');
+        const reasonEl = document.getElementById('homeRecommendedReason');
+        if (forceRefresh && grid) {
+          grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Refreshing your personalized mix...</div>`;
+        }
+        const artistWeights = {};
+        const genreWeights = {};
+        const excludeTitles = new Set();
+        const bump = (map, key, w) => {
+          const k = (key || '').trim();
+          if (!k || k.toLowerCase() === 'unknown artist' || k.toLowerCase() === 'music') return;
+          map[k] = (map[k] || 0) + w;
+        };
+
+        (App.state.recentlyPlayed || []).slice(0, 10).forEach((t, i) => {
+          bump(artistWeights, t.artist, 5 - Math.min(3, i * 0.3));
+          bump(genreWeights, t.genre, 3);
+          if (i < 4 && t.title) excludeTitles.add(t.title);
+        });
+        const favs = (App.player && App.player.getFavoritesSet) ? App.player.getFavoritesSet() : new Set();
+        [...(App.state.libraryTracks || []), ...(App.state.recentlyPlayed || []), ...(App.state.homeTrendingTracks || [])].forEach(t => {
+          const key = App.player && App.player.getTrackFavoriteKey ? App.player.getTrackFavoriteKey(t) : '';
+          if (key && favs.has(key)) {
+            bump(artistWeights, t.artist, 4);
+            bump(genreWeights, t.genre, 3);
+          }
+        });
+        (App.state.libraryTracks || []).slice(0, 15).forEach(t => {
+          bump(artistWeights, t.artist, 2);
+          bump(genreWeights, t.genre, 1.5);
+        });
+        (App.state.searchHistory || []).slice(0, 3).forEach(q => bump(artistWeights, q, 2.5));
+
+        const seedArtists = Object.entries(artistWeights).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+        const seedGenres = Object.entries(genreWeights).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+
+        try {
+          let res = null;
+          const reg = App.state.discoverRegion || 'us';
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.get_recommendations) {
+            res = await window.pywebview.api.get_recommendations(seedArtists, seedGenres, Array.from(excludeTitles), 18, reg);
+          }
+          if (res && res.success && Array.isArray(res.tracks)) {
+            App.state.recommendedTracks = res.tracks;
+            App.state.recommendedReason = res.reason || 'Personalized mix based on your listening';
+            if (reasonEl) reasonEl.textContent = App.state.recommendedReason;
+            this.renderHome();
+          }
+        } catch (e) {
+          console.warn('Recommendations load error:', e);
+        }
+      },
+
+      updateGreeting() {
+        const el = document.getElementById('homeGreetingTitle');
+        if (!el) return;
+        const hr = new Date().getHours();
+        el.textContent = hr < 12 ? 'Good morning' : (hr < 18 ? 'Good afternoon' : 'Good evening');
+      },
+
+      searchFromInput() {
+        const input = document.getElementById('discoverSearchInput');
+        const query = input ? input.value.trim() : '';
+        if (query && App.ingest && App.ingest.isMediaUrl && App.ingest.isMediaUrl(query)) {
+          App.nav.goTo('ingest');
+          const mediaInput = document.getElementById('mediaUrlInput');
+          if (mediaInput) {
+            mediaInput.value = query;
+            App.ingest.syncUrlClearButton();
+          }
+          App.ingest.processUrl();
+          return;
+        }
+        App.state.discoverQuery = query;
+        if (query) this.recordSearchHistory(query);
+        this.load(query, App.state.discoverCategory || 'trending', App.state.discoverRegion);
+      },
+
+      async load(query = '', category = 'trending', region = null) {
+        const seq = ++this._loadSeq;
+        this.isLoading = true;
+        this.renderLoading();
+        const reg = region || App.state.discoverRegion || 'us';
+        const heading = document.getElementById('discoverResultsHeading');
+        if (heading) {
+          heading.textContent = query ? `Results for "${query}"` : `${category.charAt(0).toUpperCase() + category.slice(1)} Tracks (${this.regionLabels[reg] || reg.toUpperCase()})`;
+        }
+        try {
+          let res = null;
+          if (window.pywebview && window.pywebview.api && window.pywebview.api.discover_music) {
+            res = await window.pywebview.api.discover_music(query, category, 24, reg);
+          } else if (window.pywebview && window.pywebview.api && window.pywebview.api.search_single_song) {
+            res = await window.pywebview.api.search_single_song(query || category || 'top hits');
+          }
+          if (seq !== this._loadSeq) return;
+          App.state.discoverTracks = (res && res.success && Array.isArray(res.tracks)) ? res.tracks : [];
+        } catch (e) {
+          console.warn('Discover load error:', e);
+          if (seq === this._loadSeq) App.state.discoverTracks = [];
+        } finally {
+          if (seq === this._loadSeq) {
+            this.isLoading = false;
+            this.render();
+          }
+        }
+      },
+
+      isTrackDownloaded(track) {
+        if (!track) return false;
+        if (track.file_path) return true;
+        const lib = App.state.libraryTracks || [];
+        const tTitle = (track.title || '').trim().toLowerCase();
+        const tArtist = (track.artist || '').trim().toLowerCase();
+        return lib.some(l =>
+          (l.id && track.id && l.id === track.id) ||
+          ((l.title || '').trim().toLowerCase() === tTitle && (l.artist || '').trim().toLowerCase() === tArtist)
+        );
+      },
+
+      isTrackDownloading(track) {
+        if (!track) return null;
+        const tasks = App.state.activeTasks || [];
+        const tTitle = (track.title || '').trim().toLowerCase();
+        return tasks.find(t =>
+          (t.id && track.id && t.id === track.id) ||
+          ((t.title || '').trim().toLowerCase() === tTitle)
+        ) || null;
+      },
+
+      renderLoading() {
+        const list = document.getElementById('discoverTrackList');
+        if (list) {
+          list.innerHTML = Array.from({ length: 6 }).map(() => `
+            <div class="bv-skel-row">
+              <div class="bv-skel-bone w-10 h-10"></div>
+              <div class="flex-1 flex flex-col gap-2">
+                <div class="bv-skel-bone h-3 w-48"></div>
+                <div class="bv-skel-bone h-2.5 w-32"></div>
+              </div>
+              <div class="bv-skel-bone h-7 w-20 rounded-full"></div>
+            </div>
+          `).join('');
+        }
+      },
+
+      renderIfVisible() {
+        if (App.state.activeView === 'discover') this.render();
+        if (App.state.activeView === 'home') this.renderHome();
+      },
+
+      render() {
+        const list = document.getElementById('discoverTrackList');
+        const countEl = document.getElementById('discoverResultsCount');
+        const tracks = App.state.discoverTracks || [];
+        if (countEl) countEl.textContent = `${tracks.length} tracks`;
+        if (!list) return;
+
+        if (tracks.length === 0) {
+          list.innerHTML = `
+            <div class="py-16 flex flex-col items-center justify-center text-center text-on-surface-variant gap-3">
+              <span class="material-symbols-outlined text-4xl text-on-surface-variant/40">music_off</span>
+              <p class="text-sm font-bold text-on-surface">No online tracks found</p>
+              <p class="text-xs max-w-sm">Try another song title, artist name, switch region above, or paste a playlist link in Ingest.</p>
+            </div>
+          `;
+          return;
+        }
+
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        const cur = App.state.currentPlayback;
+
+        list.innerHTML = tracks.map((t, idx) => {
+          const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+          const saved = this.isTrackDownloaded(t);
+          const activeDl = this.isTrackDownloading(t);
+          const safeCover = esc(t.cover_url || '../assets/icon_192.png');
+          const safeTitle = esc(t.title || 'Unknown Title');
+          const safeArtist = esc(t.artist || 'Unknown Artist');
+          const safeAlbum = esc(t.album || 'Single');
+          const safeDur = esc(this.formatDurationLabel(t));
+          const liked = App.player && App.player.isTrackLiked ? App.player.isTrackLiked(t) : false;
+
+          let dlBtnHtml = '';
+          if (activeDl) {
+            const pct = Math.round(activeDl.progress || 0);
+            dlBtnHtml = `
+              <button type="button" disabled class="px-3 py-1.5 rounded-full bg-secondary-container/20 text-secondary text-[11px] font-bold flex items-center gap-1.5 border border-secondary/30 shrink-0">
+                <span class="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
+                <span class="tabular-nums">${pct}%</span>
+              </button>
+            `;
+          } else if (saved) {
+            dlBtnHtml = `
+              <span class="px-3 py-1.5 rounded-full bg-primary/15 text-primary text-[11px] font-bold flex items-center gap-1 border border-primary/25 shrink-0" title="Saved in Offline Vault">
+                <span class="material-symbols-outlined text-[15px]">download_done</span>
+                <span class="hidden sm:inline">Saved</span>
+              </span>
+            `;
+          } else {
+            dlBtnHtml = `
+              <button type="button" onclick="event.stopPropagation(); App.discover.downloadTrack(${idx})" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-primary-container text-on-surface hover:text-on-primary-container text-[11px] font-bold flex items-center gap-1 border border-white/10 transition-all shrink-0" title="Download to Library">
+                <span class="material-symbols-outlined text-[15px]">download</span>
+                <span class="hidden sm:inline">Download</span>
+              </button>
+            `;
+          }
+
+          return `
+            <div class="group bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} transition-all cursor-pointer" onclick="App.discover.playTrack(${idx})">
+              <div class="flex items-center">
+                ${isPlaying ? `
+                  <div class="flex items-end gap-0.5 h-4">
+                    <span class="w-1 bg-primary rounded-full eq-bar-1"></span>
+                    <span class="w-1 bg-primary rounded-full eq-bar-2"></span>
+                    <span class="w-1 bg-primary rounded-full eq-bar-3"></span>
+                  </div>
+                ` : `
+                  <span class="text-xs text-on-surface-variant tabular-nums group-hover:hidden">${String(idx + 1).padStart(2, '0')}</span>
+                  <span class="material-symbols-outlined text-primary text-[18px] hidden group-hover:block" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                `}
+              </div>
+              <div class="flex items-center gap-3 min-w-0 pr-2">
+                <img src="${safeCover}" alt="" loading="lazy" decoding="async" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-surface-container-highest shadow-sm" onerror="App.ui.fallbackImage(this)"/>
+                <div class="flex flex-col min-w-0">
+                  <span class="text-xs font-bold ${isPlaying ? 'text-primary' : 'text-on-surface'} truncate">${safeTitle}</span>
+                  <span class="text-[11px] text-on-surface-variant truncate">${safeArtist}</span>
+                </div>
+              </div>
+              <div class="hidden md:block min-w-0 pr-2">
+                <span class="text-xs text-on-surface-variant truncate block">${safeAlbum}</span>
+              </div>
+              <div class="flex items-center justify-end gap-1.5">
+                <span class="hidden lg:inline text-xs text-on-surface-variant tabular-nums mr-1">${safeDur}</span>
+                <button type="button" onclick="event.stopPropagation(); App.discover.toggleLike(${idx})" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Favorite" aria-pressed="${liked}">
+                  <span class="material-symbols-outlined text-[17px] ${liked ? 'text-primary' : ''}" style="${liked ? "font-variation-settings: 'FILL' 1;" : ''}">${liked ? 'favorite' : 'favorite_border'}</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); App.playlists.openPicker(App.state.discoverTracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container-highest transition-colors" title="Add to Playlist" aria-label="Add to playlist">
+                  <span class="material-symbols-outlined text-[17px]">library_add</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.state.discoverTracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors" title="Add to Up Next Queue" aria-label="Add to queue">
+                  <span class="material-symbols-outlined text-[17px]">playlist_add</span>
+                </button>
+                ${dlBtnHtml}
+              </div>
+            </div>
+          `;
+        }).join('');
+      },
+
+      renderHome() {
+        this.updateGreeting();
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+
+        // 1. Recently Played
+        const recentSec = document.getElementById('homeRecentSection');
+        const recentGrid = document.getElementById('homeRecentGrid');
+        const recent = App.state.recentlyPlayed || [];
+        if (recentSec && recentGrid) {
+          if (recent.length > 0) {
+            recentSec.classList.remove('hidden');
+            recentSec.classList.add('flex');
+            recentGrid.innerHTML = recent.slice(0, 6).map((t, idx) => `
+              <div onclick="App.player.playRecent(${idx})" class="group flex items-center gap-3 p-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 cursor-pointer transition-all">
+                <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-12 h-12 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
+                <div class="flex-1 min-w-0">
+                  <div class="text-xs font-bold text-on-surface truncate">${esc(t.title || 'Unknown')}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+                </div>
+                <button type="button" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-glow-primary shrink-0 mr-1" aria-label="Play recent">
+                  <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                </button>
+              </div>
+            `).join('');
+          } else {
+            recentSec.classList.add('hidden');
+            recentSec.classList.remove('flex');
+          }
+        }
+
+        // 2. Made For You
+        const recGrid = document.getElementById('homeRecommendedGrid');
+        const recReason = document.getElementById('homeRecommendedReason');
+        const recTracks = (App.state.recommendedTracks || []).slice(0, 12);
+        if (recReason && App.state.recommendedReason) recReason.textContent = App.state.recommendedReason;
+        if (recGrid) {
+          if (recTracks.length === 0) {
+            recGrid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Connect online to load your personalized mix...</div>`;
+          } else {
+            recGrid.innerHTML = recTracks.map((t, idx) => this._renderHomeCard(t, idx, 'playRecommended', 'downloadRecommended')).join('');
+          }
+        }
+
+        // 3. Trending Online
+        const trendingGrid = document.getElementById('homeTrendingGrid');
+        const trendingPool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0
+          ? App.state.homeTrendingTracks
+          : (App.state.discoverTracks || [])).slice(0, 12);
+        if (trendingGrid) {
+          if (trendingPool.length === 0) {
+            trendingGrid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Loading regional trending charts...</div>`;
+          } else {
+            trendingGrid.innerHTML = trendingPool.map((t, idx) => this._renderHomeCard(t, idx, 'playHomeTrending', 'downloadHomeTrending')).join('');
+          }
+        }
+
+        // 4. Custom Playlists Strip
+        const plGrid = document.getElementById('homePlaylistsGrid');
+        if (plGrid) {
+          const pls = App.state.playlists || [];
+          if (pls.length === 0) {
+            plGrid.innerHTML = `
+              <button type="button" onclick="App.playlists.openCreateModal()" class="flex items-center gap-3 p-3 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-dashed border-white/15 text-left transition-all">
+                <div class="w-11 h-11 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[22px]">add</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-on-surface">Create Your First Playlist</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">Save online &amp; offline songs together</div>
+                </div>
+              </button>
+            `;
+          } else {
+            plGrid.innerHTML = pls.slice(0, 6).map(p => {
+              const firstCov = (p.tracks || []).find(tr => tr.cover_data_url || tr.cover_url);
+              const covUrl = firstCov ? esc(firstCov.cover_data_url || firstCov.cover_url) : '';
+              return `
+                <div onclick="App.playlists.open('${esc(p.id)}')" class="group flex items-center gap-3 p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 cursor-pointer transition-all">
+                  <div class="w-12 h-12 rounded-lg bg-surface-container-highest flex items-center justify-center overflow-hidden shrink-0">
+                    ${covUrl ? `<img src="${covUrl}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>` : `<span class="material-symbols-outlined text-primary">queue_music</span>`}
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-xs font-bold text-on-surface truncate">${esc(p.name)}</div>
+                    <div class="text-[11px] text-on-surface-variant truncate">${(p.tracks || []).length} tracks</div>
+                  </div>
+                  <span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary text-[18px] mr-1">chevron_right</span>
+                </div>
+              `;
+            }).join('');
+          }
+        }
+
+        // 5. Offline Library Grid
+        const libGrid = document.getElementById('homeLibraryGrid');
+        const libTracks = (App.state.libraryTracks || []).slice(0, 6);
+        if (libGrid) {
+          if (libTracks.length === 0) {
+            libGrid.innerHTML = `
+              <div class="col-span-full py-7 px-4 rounded-2xl bg-surface-container-low border border-white/5 text-center flex flex-col items-center gap-2">
+                <span class="material-symbols-outlined text-2xl text-on-surface-variant/50">library_music</span>
+                <p class="text-xs text-on-surface-variant">Your offline vault is empty. Stream any track above and click <strong class="text-primary">Download</strong> or open Ingest for full playlists.</p>
+              </div>
+            `;
+          } else {
+            libGrid.innerHTML = libTracks.map((t, idx) => `
+              <div onclick="App.library.playTrack(${idx})" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border border-white/5 cursor-pointer transition-all flex flex-col gap-2.5">
+                <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
+                  <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                  <button type="button" class="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-glow-primary" aria-label="Play from vault">
+                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+                  </button>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-on-surface truncate">${esc(t.title || 'Unknown')}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+                </div>
+              </div>
+            `).join('');
+          }
+        }
+      },
+
+      _renderHomeCard(t, idx, playMethod, dlMethod) {
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        const saved = this.isTrackDownloaded(t);
+        const cur = App.state.currentPlayback;
+        const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+        return `
+          <div onclick="App.discover.${playMethod}(${idx})" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5'} cursor-pointer transition-all flex flex-col gap-2.5">
+            <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
+              <img src="${esc(t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+              <div class="absolute bottom-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                ${saved ? `
+                  <span class="w-8 h-8 rounded-full bg-surface-container-lowest/90 text-primary flex items-center justify-center shadow-lg" title="Saved in Library">
+                    <span class="material-symbols-outlined text-[16px]">download_done</span>
+                  </span>
+                ` : `
+                  <button type="button" onclick="event.stopPropagation(); App.discover.${dlMethod}(${idx})" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Download">
+                    <span class="material-symbols-outlined text-[16px]">download</span>
+                  </button>
+                `}
+                <button type="button" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play track">
+                  <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+                </button>
+              </div>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold ${isPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(t.title || 'Unknown')}</div>
+              <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+            </div>
+          </div>
+        `;
+      },
+
+      playHomeTrending(idx) {
+        const pool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) ? App.state.homeTrendingTracks : App.state.discoverTracks;
+        const track = pool && pool[idx];
+        if (!track) return;
+        App.player.playbackContext = 'home_trending';
+        App.player.syncPlaybackQueue(pool);
+        App.player.loadAndPlay(track, 'home_trending');
+        this.renderHome();
+      },
+
+      playRecommended(idx) {
+        const pool = App.state.recommendedTracks || [];
+        const track = pool[idx];
+        if (!track) return;
+        App.player.playbackContext = 'recommended';
+        App.player.syncPlaybackQueue(pool);
+        App.player.loadAndPlay(track, 'recommended');
+        this.renderHome();
+      },
+
+      async downloadHomeTrending(idx) {
+        const pool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) ? App.state.homeTrendingTracks : App.state.discoverTracks;
+        const track = pool && pool[idx];
+        if (track) await App.player.downloadTrackObject(track);
+        this.renderHome();
+      },
+
+      async downloadRecommended(idx) {
+        const track = App.state.recommendedTracks && App.state.recommendedTracks[idx];
+        if (track) await App.player.downloadTrackObject(track);
+        this.renderHome();
+      },
+
+      playTrack(idx) {
+        const pool = App.state.discoverTracks || [];
+        const track = pool[idx];
+        if (!track) return;
+        App.player.playbackContext = 'discover';
+        App.player.syncPlaybackQueue(pool);
+        App.player.loadAndPlay(track, 'discover');
+        this.render();
+      },
+
+      playAll() {
+        if (App.state.discoverTracks && App.state.discoverTracks.length > 0) this.playTrack(0);
+        else App.ui.showToast('Load songs in Discover first', 'info');
+      },
+
+      toggleLike(idx) {
+        const track = App.state.discoverTracks && App.state.discoverTracks[idx];
+        if (!track || !App.player) return;
+        App.player.toggleFavorite(track);
+        this.render();
+      },
+
+      async downloadTrack(idx) {
+        const track = App.state.discoverTracks && App.state.discoverTracks[idx];
+        if (track) await App.player.downloadTrackObject(track);
+        this.render();
+        this.renderHome();
+      }
+    };
+
+    /* ==========================================================
+       MODULE: CUSTOM USER PLAYLISTS (Persistent Backend + Fallback)
+       ========================================================== */
+    App.playlists = {
+      pickerTrack: null,
+      _formMode: 'create',
+
+      init() {
+        try {
+          const saved = localStorage.getItem('beatvault_playlists');
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) App.state.playlists = parsed;
+          }
+        } catch (e) {}
+        this.renderSidebar();
+      },
+
+      async syncFromBackend() {
+        try {
+          const api = window.pywebview && window.pywebview.api;
+          if (!api || typeof api.get_user_playlists !== 'function') return;
+          const res = await api.get_user_playlists();
+          if (res && res.success && Array.isArray(res.playlists)) {
+            if (res.playlists.length > 0) {
+              App.state.playlists = res.playlists;
+              try { localStorage.setItem('beatvault_playlists', JSON.stringify(res.playlists)); } catch (_) {}
+            } else if ((App.state.playlists || []).length > 0 && typeof api.save_user_playlists === 'function') {
+              await api.save_user_playlists(App.state.playlists);
+            }
+            this.renderSidebar();
+            if (App.state.activeView === 'playlist') this.renderActive();
+            if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
+          }
+        } catch (e) {
+          console.warn('Playlist sync skipped:', e);
+        }
+      },
+
+      save() {
+        const list = App.state.playlists || [];
+        try { localStorage.setItem('beatvault_playlists', JSON.stringify(list)); } catch (e) {}
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.save_user_playlists === 'function') {
+          api.save_user_playlists(list).catch(() => {});
+        }
+      },
+
+      openCreateModal() {
+        this._formMode = 'create';
+        const dlg = document.getElementById('playlistFormModal');
+        const titleEl = document.getElementById('playlistFormTitle');
+        const inp = document.getElementById('playlistFormInput');
+        if (titleEl) titleEl.textContent = 'Create Playlist';
+        if (inp) inp.value = `My Mix ${(App.state.playlists || []).length + 1}`;
+        if (dlg && typeof dlg.showModal === 'function') {
+          dlg.showModal();
+          if (inp) { inp.focus(); inp.select(); }
+        }
+      },
+
+      openRenameModal() {
+        const pl = this.getActive();
+        if (!pl) return;
+        this._formMode = 'rename';
+        const dlg = document.getElementById('playlistFormModal');
+        const titleEl = document.getElementById('playlistFormTitle');
+        const inp = document.getElementById('playlistFormInput');
+        if (titleEl) titleEl.textContent = 'Rename Playlist';
+        if (inp) inp.value = pl.name || '';
+        if (dlg && typeof dlg.showModal === 'function') {
+          dlg.showModal();
+          if (inp) { inp.focus(); inp.select(); }
+        }
+      },
+
+      closeFormModal() {
+        const dlg = document.getElementById('playlistFormModal');
+        if (dlg && dlg.open) dlg.close();
+      },
+
+      submitFormModal() {
+        const inp = document.getElementById('playlistFormInput');
+        const name = inp ? inp.value.trim() : '';
+        if (!name) return;
+        this.closeFormModal();
+        if (this._formMode === 'rename') {
+          const pl = this.getActive();
+          if (pl) {
+            pl.name = name;
+            this.save();
+            this.renderSidebar();
+            this.renderActive();
+            App.ui.showToast(`Renamed playlist to "${name}"`, 'success');
+          }
+        } else {
+          const pl = this.create(name);
+          this.open(pl.id);
+        }
+      },
+
+      create(name) {
+        const pl = {
+          id: 'pl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: name || 'Untitled Playlist',
+          tracks: [],
+          createdAt: Date.now()
+        };
+        App.state.playlists.push(pl);
+        this.save();
+        this.renderSidebar();
+        App.ui.showToast(`Created playlist "${pl.name}"`, 'success');
+        return pl;
+      },
+
+      open(playlistId) {
+        App.state.activePlaylistId = playlistId;
+        App.nav.goTo('playlist');
+      },
+
+      getActive() {
+        return (App.state.playlists || []).find(p => p.id === App.state.activePlaylistId) || null;
+      },
+
+      renderActiveIfVisible() {
+        if (App.state.activeView === 'playlist') this.renderActive();
+      },
+
+      renderSidebar() {
+        const list = document.getElementById('sidebarPlaylistList');
+        if (!list) return;
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        const pls = App.state.playlists || [];
+        if (pls.length === 0) {
+          list.innerHTML = `<div class="px-2 py-1 text-[11px] text-on-surface-variant/60 italic">No playlists yet</div>`;
+          return;
+        }
+        list.innerHTML = pls.map(p => {
+          const active = App.state.activeView === 'playlist' && App.state.activePlaylistId === p.id;
+          return `
+            <button type="button" onclick="App.playlists.open('${esc(p.id)}')" class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs truncate flex items-center justify-between gap-2 transition-colors ${active ? 'bg-surface-container-high text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/50'}">
+              <span class="truncate">${esc(p.name)}</span>
+              <span class="text-[10px] opacity-60 tabular-nums shrink-0">${(p.tracks || []).length}</span>
+            </button>
+          `;
+        }).join('');
+      },
+
+      renderActive() {
+        this.renderSidebar();
+        const pl = this.getActive();
+        const titleEl = document.getElementById('playlistViewTitle');
+        const metaEl = document.getElementById('playlistViewMeta');
+        const coverEl = document.getElementById('playlistViewCover');
+        const listEl = document.getElementById('playlistViewTracks');
+        if (!pl) {
+          if (titleEl) titleEl.textContent = 'Playlist Not Found';
+          if (listEl) listEl.innerHTML = '';
+          return;
+        }
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        if (titleEl) titleEl.textContent = pl.name;
+        const tracks = pl.tracks || [];
+        if (metaEl) metaEl.textContent = `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`;
+        if (coverEl) {
+          const firstCover = tracks.find(t => t.cover_data_url || t.cover_url);
+          coverEl.innerHTML = firstCover
+            ? `<img src="${esc(firstCover.cover_data_url || firstCover.cover_url)}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
+            : `<span class="material-symbols-outlined text-4xl text-primary">queue_music</span>`;
+        }
+        if (!listEl) return;
+        if (tracks.length === 0) {
+          listEl.innerHTML = `
+            <div class="py-14 text-center flex flex-col items-center gap-2 text-on-surface-variant">
+              <span class="material-symbols-outlined text-3xl opacity-40">playlist_add</span>
+              <p class="text-xs font-semibold text-on-surface">This playlist is empty</p>
+              <p class="text-xs">Click the playlist-add icon on any track in Discover, Inspector, Library, or the Player bar.</p>
+            </div>
+          `;
+          return;
+        }
+        const cur = App.state.currentPlayback;
+        listEl.innerHTML = tracks.map((t, idx) => {
+          const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+          const dur = App.discover ? App.discover.formatDurationLabel(t) : (t.duration_formatted || t.duration || '--:--');
+          const saved = App.discover && App.discover.isTrackDownloaded(t);
+          return `
+            <div onclick="App.playlists.playTrack(${idx})" class="group bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} cursor-pointer transition-all">
+              <div class="text-xs ${isPlaying ? 'text-primary font-bold' : 'text-on-surface-variant'} tabular-nums">${isPlaying ? '▶' : idx + 1}</div>
+              <div class="flex items-center gap-3 min-w-0 pr-2">
+                <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-10 h-10 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold ${isPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(t.title || 'Unknown')}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+                </div>
+              </div>
+              <div class="hidden md:block text-xs text-on-surface-variant truncate pr-2">${esc(t.album || 'Single')}</div>
+              <div class="flex items-center justify-end gap-2">
+                <span class="text-xs text-on-surface-variant tabular-nums">${esc(dur)}</span>
+                ${saved
+                  ? `<span class="material-symbols-outlined text-[16px] text-primary" title="Offline Ready">download_done</span>`
+                  : `<button type="button" onclick="event.stopPropagation(); App.player.downloadTrackObject(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Download track"><span class="material-symbols-outlined text-[16px]">download</span></button>`}
+                <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface transition-colors" title="Add to Queue"><span class="material-symbols-outlined text-[16px]">playlist_add</span></button>
+                <button type="button" onclick="event.stopPropagation(); App.playlists.removeTrack(${idx})" class="p-1.5 rounded-full text-on-surface-variant hover:text-error transition-colors" title="Remove from Playlist"><span class="material-symbols-outlined text-[16px]">close</span></button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      },
+
+      playTrack(idx) {
+        const pl = this.getActive();
+        if (!pl || !pl.tracks[idx]) return;
+        App.player.playbackContext = 'playlist';
+        App.player.syncPlaybackQueue(pl.tracks);
+        App.player.loadAndPlay(pl.tracks[idx], 'playlist');
+        this.renderActive();
+      },
+
+      playActive() {
+        const pl = this.getActive();
+        if (pl && pl.tracks.length > 0) this.playTrack(0);
+        else App.ui.showToast('Add tracks to this playlist first', 'info');
+      },
+
+      shuffleActive() {
+        const pl = this.getActive();
+        if (pl && pl.tracks.length > 0) {
+          this.playTrack(Math.floor(Math.random() * pl.tracks.length));
+        } else {
+          App.ui.showToast('Add tracks to this playlist first', 'info');
+        }
+      },
+
+      async downloadActive() {
+        const pl = this.getActive();
+        if (!pl || pl.tracks.length === 0) {
+          App.ui.showToast('Playlist is empty', 'info');
+          return;
+        }
+        const toDl = pl.tracks.filter(t => !(App.discover && App.discover.isTrackDownloaded(t)));
+        if (toDl.length === 0) {
+          App.ui.showToast('All tracks in this playlist are already saved offline!', 'info');
+          return;
+        }
+        if (App.state.isDownloading) {
+          App.ui.showToast('Another download batch is currently running', 'info');
+          return;
+        }
+        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+        const quality = App.state.settings.audioQuality || App.state.settings.audio_quality || '192';
+        const list = toDl.map((t, i) => ({ ...t, index: i + 1, status: 'queued', status_message: 'Queued...', progress: 0 }));
+        App.state.activeTasks = list;
+        App.state.isDownloading = true;
+        if (App.queue) { App.queue.renderActiveTasks(); App.queue.updateTelemetry(); }
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
+          await window.pywebview.api.start_download(
+            list, folder, pl.name, quality,
+            App.state.settings.filenameTemplate || 'title_artist',
+            App.state.settings.embedLyrics !== false,
+            App.state.settings.saveLrcFile !== false,
+            App.state.settings.concurrency || 2,
+            App.state.settings.embedArtwork !== false,
+            App.state.settings.autoSkipDupes !== false
+          );
+          App.ui.showToast(`Downloading ${list.length} missing track(s) from "${pl.name}"`, 'success');
+        }
+      },
+
+      deleteActive() {
+        const pl = this.getActive();
+        if (!pl) return;
+        App.state.playlists = (App.state.playlists || []).filter(p => p.id !== pl.id);
+        this.save();
+        this.renderSidebar();
+        App.nav.goTo('home');
+        App.ui.showToast(`Deleted playlist "${pl.name}"`, 'info');
+      },
+
+      removeTrack(idx) {
+        const pl = this.getActive();
+        if (!pl) return;
+        pl.tracks.splice(idx, 1);
+        this.save();
+        this.renderActive();
+      },
+
+      openPickerForCurrent() {
+        if (!App.state.currentPlayback) {
+          App.ui.showToast('Play or select a track first', 'info');
+          return;
+        }
+        this.openPicker(App.state.currentPlayback);
+      },
+
+      openPicker(track) {
+        this.pickerTrack = track;
+        const modal = document.getElementById('addToPlaylistModal');
+        const label = document.getElementById('addToPlaylistTrackLabel');
+        const list = document.getElementById('addToPlaylistList');
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        if (label) label.textContent = `${track.title || 'Track'} — ${track.artist || ''}`;
+        if (list) {
+          const pls = App.state.playlists || [];
+          if (pls.length === 0) {
+            list.innerHTML = `<div class="text-xs text-on-surface-variant py-3 text-center">No playlists yet. Create one below!</div>`;
+          } else {
+            list.innerHTML = pls.map(p => {
+              const hasTrack = (p.tracks || []).some(t => App.player && App.player.isSameTrack(t, track));
+              return `
+                <button type="button" onclick="App.playlists.addTrackTo('${esc(p.id)}')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface transition-colors">
+                  <span class="truncate">${esc(p.name)}</span>
+                  <span class="text-[11px] ${hasTrack ? 'text-primary font-bold' : 'text-on-surface-variant'}">${hasTrack ? 'Added' : `${(p.tracks || []).length} tracks`}</span>
+                </button>
+              `;
+            }).join('');
+          }
+        }
+        if (modal && typeof modal.showModal === 'function') modal.showModal();
+      },
+
+      closePicker() {
+        const modal = document.getElementById('addToPlaylistModal');
+        if (modal && modal.open) modal.close();
+      },
+
+      addTrackTo(playlistId) {
+        const pl = (App.state.playlists || []).find(p => p.id === playlistId);
+        if (!pl || !this.pickerTrack) return;
+        const exists = (pl.tracks || []).some(t => App.player && App.player.isSameTrack(t, this.pickerTrack));
+        if (exists) {
+          App.ui.showToast(`Already in "${pl.name}"`, 'info');
+        } else {
+          pl.tracks.push({ ...this.pickerTrack });
+          this.save();
+          this.renderSidebar();
+          if (App.state.activeView === 'playlist' && App.state.activePlaylistId === pl.id) this.renderActive();
+          if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
+          App.ui.showToast(`Added to "${pl.name}"`, 'success');
+        }
+        this.closePicker();
+      },
+
+      createAndAdd() {
+        const inp = document.getElementById('newPlaylistQuickInput');
+        const name = inp ? inp.value.trim() : '';
+        if (!name) return;
+        const pl = this.create(name);
+        if (inp) inp.value = '';
+        this.addTrackTo(pl.id);
+      }
+    };
+
+    /* ==========================================================
+       MODULE: 5-BAND WEB AUDIO EQUALIZER (Lazy & Same-Origin Safe)
+       ========================================================== */
+    App.equalizer = {
+      freqs: [60, 230, 910, 3600, 14000],
+      labels: ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'],
+      presets: {
+        flat: [0, 0, 0, 0, 0],
+        bass: [6, 4, 0, -1, 1],
+        vocal: [-2, 1, 4, 3, 1],
+        electronic: [5, 3, -1, 3, 5],
+        rock: [4, 2, -1, 3, 4],
+        latenight: [2, 1, 0, -2, -3]
+      },
+      enabled: false,
+      preset: 'flat',
+      gains: [0, 0, 0, 0, 0],
+      filters: [],
+      ctx: null,
+      connected: false,
+
+      init() {
+        try {
+          const saved = localStorage.getItem('beatvault_eq_state_v1');
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && typeof parsed === 'object') {
+              this.enabled = Boolean(parsed.enabled);
+              if (parsed.preset && this.presets[parsed.preset]) this.preset = parsed.preset;
+              if (Array.isArray(parsed.gains) && parsed.gains.length === 5) this.gains = parsed.gains.map(Number);
+            }
+          }
+        } catch (e) {}
+        const toggle = document.getElementById('eqEnabledToggle');
+        if (toggle) {
+          toggle.checked = this.enabled;
+          toggle.addEventListener('change', () => this.setEnabled(toggle.checked));
+        }
+        document.querySelectorAll('.eq-preset-btn').forEach(b => {
+          b.addEventListener('click', () => this.applyPreset(b.getAttribute('data-eq') || 'flat'));
+        });
+        this.syncUI();
+      },
+
+      ensureNodes() {
+        if (this.connected || !App.player || !App.player.audio) return false;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return false;
+          this.ctx = new AudioCtx();
+          const src = this.ctx.createMediaElementSource(App.player.audio);
+          let prev = src;
+          this.filters = this.freqs.map((f, i) => {
+            const bq = this.ctx.createBiquadFilter();
+            bq.type = i === 0 ? 'lowshelf' : (i === this.freqs.length - 1 ? 'highshelf' : 'peaking');
+            bq.frequency.value = f;
+            bq.Q.value = 1.0;
+            bq.gain.value = this.enabled ? (this.gains[i] || 0) : 0;
+            prev.connect(bq);
+            prev = bq;
+            return bq;
+          });
+          prev.connect(this.ctx.destination);
+          this.connected = true;
+          return true;
+        } catch (e) {
+          return false;
+        }
+      },
+
+      onAudioPlay() {
+        if (this.enabled) {
+          this.ensureNodes();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+
+      setEnabled(flag) {
+        this.enabled = Boolean(flag);
+        if (this.enabled) {
+          this.ensureNodes();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        }
+        this.syncFilters();
+        this.syncUI();
+      },
+
+      applyPreset(key) {
+        const vals = this.presets[key] || this.presets.flat;
+        this.preset = key;
+        this.gains = [...vals];
+        if (key !== 'flat' && !this.enabled) {
+          this.enabled = true;
+          this.ensureNodes();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        }
+        this.syncFilters();
+        this.syncUI();
+      },
+
+      setBand(idx, val) {
+        this.gains[idx] = parseFloat(val) || 0;
+        this.preset = 'custom';
+        if (!this.enabled) {
+          this.enabled = true;
+          this.ensureNodes();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        }
+        this.syncFilters();
+        this.syncButtonsAndNote();
+      },
+
+      reset() {
+        this.preset = 'flat';
+        this.gains = [0, 0, 0, 0, 0];
+        this.enabled = false;
+        this.syncFilters();
+        this.syncUI();
+      },
+
+      syncFilters() {
+        this.filters.forEach((f, i) => {
+          if (f && f.gain) f.gain.value = this.enabled ? (this.gains[i] || 0) : 0;
+        });
+        try {
+          localStorage.setItem('beatvault_eq_state_v1', JSON.stringify({
+            enabled: this.enabled,
+            preset: this.preset,
+            gains: this.gains
+          }));
+        } catch (e) {}
+      },
+
+      syncButtonsAndNote() {
+        const toggle = document.getElementById('eqEnabledToggle');
+        if (toggle) toggle.checked = this.enabled;
+        document.querySelectorAll('.eq-preset-btn').forEach(b => {
+          const active = b.getAttribute('data-eq') === this.preset;
+          b.classList.toggle('bg-primary-container', active);
+          b.classList.toggle('text-on-primary-container', active);
+          b.classList.toggle('font-bold', active);
+          b.classList.toggle('bg-surface-container-high', !active);
+          b.classList.toggle('text-on-surface-variant', !active);
+        });
+        ['btnPlayerEq', 'btnModalEq'].forEach(id => {
+          const btn = document.getElementById(id);
+          if (!btn) return;
+          btn.setAttribute('aria-pressed', String(this.enabled));
+          btn.classList.toggle('text-primary', this.enabled);
+          btn.classList.toggle('border-primary/40', this.enabled);
+        });
+        const note = document.getElementById('eqStatusNote');
+        if (note) {
+          note.textContent = this.enabled
+            ? `Active (${this.preset}) — shaping offline & streamed audio`
+            : 'Studio Direct (Bypass) — turn on or pick a preset';
+        }
+      },
+
+      syncUI() {
+        this.syncButtonsAndNote();
+        const c = document.getElementById('eqSlidersContainer');
+        if (!c) return;
+        c.innerHTML = this.labels.map((lbl, i) => `
+          <div class="flex flex-col items-center gap-2 bg-surface-container rounded-xl p-2.5 border border-white/5">
+            <span class="text-[10px] font-mono text-primary tabular-nums">${this.gains[i] > 0 ? '+' : ''}${this.gains[i]}dB</span>
+            <input type="range" min="-10" max="10" step="1" value="${this.gains[i]}" aria-label="${lbl} gain" oninput="App.equalizer.setBand(${i}, this.value); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
+            <span class="text-[10px] font-semibold text-on-surface-variant">${lbl}</span>
+          </div>
+        `).join('');
+      },
+
+      openModal() {
+        this.syncUI();
+        const m = document.getElementById('equalizerModal');
+        if (m && typeof m.showModal === 'function') m.showModal();
+      },
+
+      closeModal() {
+        const m = document.getElementById('equalizerModal');
+        if (m && m.open) m.close();
+      }
+    };
+
+    /* ==========================================================
+       MODULE: AD-HOC UP NEXT PLAYBACK QUEUE MANAGER
+       ========================================================== */
+    App.queueManager = {
+      init() {
+        this.updateBadge();
+      },
+
+      add(track) {
+        if (!track) return;
+        App.state.upNextQueue.push({ ...track });
+        this.updateBadge();
+        if (App.player) {
+          App.player.syncNowPlayingMetadata();
+          if (App.player.isQueueDrawerOpen) App.player.renderQueueDrawer();
+        }
+        App.ui.showToast(`Added to Up Next: ${track.title || 'Track'}`, 'info');
+      },
+
+      remove(idx) {
+        App.state.upNextQueue.splice(idx, 1);
+        this.updateBadge();
+        if (App.player) {
+          App.player.syncNowPlayingMetadata();
+          if (App.player.isQueueDrawerOpen) App.player.renderQueueDrawer();
+        }
+      },
+
+      move(idx, delta) {
+        const q = App.state.upNextQueue || [];
+        const target = idx + delta;
+        if (idx < 0 || target < 0 || target >= q.length) return;
+        const tmp = q[idx];
+        q[idx] = q[target];
+        q[target] = tmp;
+        if (App.player) {
+          App.player.syncNowPlayingMetadata();
+          if (App.player.isQueueDrawerOpen) App.player.renderQueueDrawer();
+        }
+      },
+
+      clearQueue() {
+        App.state.upNextQueue = [];
+        this.updateBadge();
+        if (App.player) {
+          App.player.syncNowPlayingMetadata();
+          if (App.player.isQueueDrawerOpen) App.player.renderQueueDrawer();
+        }
+      },
+
+      updateBadge() {
+        const upCount = (App.state.upNextQueue || []).length;
+        const btnQ = document.getElementById('btnPlayerQueue');
+        if (btnQ) {
+          btnQ.classList.toggle('text-primary', upCount > 0);
+          btnQ.classList.toggle('border-primary/40', upCount > 0);
+        }
+      },
+
+      playAt(idx) {
+        const q = App.state.upNextQueue || [];
+        const track = q[idx];
+        if (!track) return;
+        q.splice(idx, 1);
+        this.updateBadge();
+        if (App.player) App.player.loadAndPlay(track);
       }
     };
 
@@ -3367,6 +5116,7 @@
           const content = document.getElementById('inspectorContent');
           if (emptyState) emptyState.classList.remove('hidden');
           if (content) content.classList.add('hidden');
+          if (App.nav && typeof App.nav.syncInspectorNav === 'function') App.nav.syncInspectorNav();
           return;
         }
 
@@ -3429,9 +5179,18 @@
         this.renderTrackRows();
         this.updateSelectionSummary();
         this.updateQualityDisplay();
+        if (App.nav && typeof App.nav.syncInspectorNav === 'function') App.nav.syncInspectorNav();
 
         // Automatically pre-scan destination folder for existing vault tracks
         this.scanFolderDuplicates();
+      },
+
+      clearLoaded() {
+        this.loadPlaylistData(null);
+        if (App.nav) {
+          App.nav.syncInspectorNav();
+          App.nav.goTo('ingest');
+        }
       },
 
       async scanFolderDuplicates() {
@@ -3609,7 +5368,7 @@
                </button>`;
 
           return `
-            <div class="track-row track-row-perf grid grid-cols-[56px_minmax(0,1.5fr)_124px] xl:grid-cols-[56px_minmax(0,1.4fr)_minmax(0,0.8fr)_124px] items-center gap-4 rounded-xl bg-surface-container-low px-4 py-2.5 hover:bg-surface-container-high transition-all border border-transparent hover:border-white/5" data-index="${idx}">
+            <div class="track-row track-row-perf bv-inspector-grid rounded-xl bg-surface-container-low px-4 py-2.5 hover:bg-surface-container-high transition-all border border-transparent hover:border-white/5" data-index="${idx}">
               <div class="flex items-center gap-2.5">
                 <input type="checkbox" ${isSelected ? 'checked' : ''} aria-label="Select ${safeTitle}" class="track-chk h-4 w-4 accent-primary-container rounded cursor-pointer shrink-0" onchange="App.inspector.toggleTrackSelection(${idx}, this.checked)"/>
                 <span class="text-xs text-on-surface-variant tabular-nums">${numStr}</span>
@@ -3630,9 +5389,15 @@
               <div class="hidden min-w-0 xl:block">
                 <span class="text-xs text-on-surface-variant truncate block">${safeAlbum}</span>
               </div>
-              <div class="flex items-center justify-end gap-1.5">
+              <div class="flex items-center justify-end gap-1">
                 <span class="text-xs text-on-surface-variant tabular-nums mr-1">${safeDuration}</span>
                 ${previewBtn}
+                <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-bright text-on-surface-variant hover:text-primary flex items-center justify-center transition-all shrink-0 cursor-pointer" title="Add to Playlist" aria-label="Add ${safeTitle} to playlist" onclick="App.playlists.openPicker(App.state.loadedTracks[${idx}])">
+                  <span class="material-symbols-outlined text-[15px]">library_add</span>
+                </button>
+                <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-all shrink-0 cursor-pointer" title="Add to Queue" aria-label="Add ${safeTitle} to queue" onclick="App.queueManager.add(App.state.loadedTracks[${idx}])">
+                  <span class="material-symbols-outlined text-[15px]">playlist_add</span>
+                </button>
                 <button type="button" class="w-7 h-7 rounded-full bg-surface-container hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container flex items-center justify-center transition-all shrink-0 cursor-pointer" title="Download Song" aria-label="Download ${safeTitle}" onclick="App.inspector.downloadSingleTrack(${idx})">
                   <span class="material-symbols-outlined text-[16px]">download</span>
                 </button>
@@ -5356,7 +7121,7 @@
             ? `<span class="px-2 py-0.5 rounded bg-surface-container-lowest text-primary text-[10px] font-bold border border-white/5 shrink-0 whitespace-nowrap">LRC</span>`
             : '';
           return `
-            <div class="track-row track-row-perf group relative grid grid-cols-[40px_minmax(0,1.5fr)_136px] md:grid-cols-[40px_minmax(0,1.6fr)_minmax(122px,0.75fr)_136px] xl:grid-cols-[40px_minmax(0,1.4fr)_minmax(0,0.7fr)_minmax(124px,0.6fr)_136px] items-center gap-3 px-4 py-3 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} transition-all cursor-pointer" onclick="App.library.playTrack(${idx})">
+            <div class="track-row track-row-perf bv-library-grid px-4 py-3 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} transition-all cursor-pointer" onclick="App.library.playTrack(${idx})">
               <!-- # / Equalizer Column -->
               <div class="flex items-center">
                 ${isPlaying ? `
@@ -5392,10 +7157,16 @@
               </div>
 
               <!-- Time & Actions -->
-              <div class="flex items-center justify-end gap-1.5">
+              <div class="flex items-center justify-end gap-1">
                 <span class="text-xs ${isPlaying ? 'text-primary font-bold' : 'text-on-surface-variant'} tabular-nums mr-1">${safeDuration}</span>
                 <button type="button" class="p-1.5 rounded-full ${isLiked ? 'text-primary' : 'text-on-surface-variant hover:text-primary'} hover:bg-surface-container-highest transition-colors" title="${isLiked ? 'Remove from Favorites' : 'Add to Favorites'}" aria-label="${isLiked ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${isLiked}" onclick="event.stopPropagation(); App.library.toggleTrackFavorite(${idx})">
                   <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' ${isLiked ? 1 : 0};">${isLiked ? 'favorite' : 'favorite_border'}</span>
+                </button>
+                <button type="button" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container-highest transition-colors" title="Add to Playlist" aria-label="Add track to playlist" onclick="event.stopPropagation(); App.playlists.openPicker((App.state.filteredLibraryTracks && App.state.filteredLibraryTracks[${idx}]) || App.state.libraryTracks[${idx}])">
+                  <span class="material-symbols-outlined text-[16px]">library_add</span>
+                </button>
+                <button type="button" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors" title="Add to Queue" aria-label="Add track to queue" onclick="event.stopPropagation(); App.queueManager.add((App.state.filteredLibraryTracks && App.state.filteredLibraryTracks[${idx}]) || App.state.libraryTracks[${idx}])">
+                  <span class="material-symbols-outlined text-[16px]">playlist_add</span>
                 </button>
                 <button type="button" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors" title="Show in Folder" aria-label="Show track in folder" onclick="event.stopPropagation(); App.library.openTrackFolder(${idx})">
                   <span class="material-symbols-outlined text-[16px]">folder_open</span>
@@ -5404,6 +7175,39 @@
             </div>
           `;
         }).join('');
+      },
+
+      playAll() {
+        const hasActiveFilters = Boolean(App.state.filterQuery || (App.state.libraryCategory && App.state.libraryCategory !== 'all'));
+        const pool = hasActiveFilters
+          ? (App.state.filteredLibraryTracks || [])
+          : ((App.state.filteredLibraryTracks && App.state.filteredLibraryTracks.length > 0)
+            ? App.state.filteredLibraryTracks
+            : App.state.libraryTracks);
+        if (pool && pool.length > 0) {
+          App.player.playbackContext = 'library';
+          if (typeof App.player.syncPlaybackQueue === 'function') App.player.syncPlaybackQueue(pool);
+          App.player.loadAndPlay(pool[0], 'library');
+          this.render();
+        } else {
+          App.ui.showToast('Your library is empty. Discover or Ingest tracks first!', 'info');
+        }
+      },
+
+      shuffleAll() {
+        const btn = document.getElementById('btnShuffleAll');
+        if (btn) btn.click();
+        else {
+          const pool = App.state.libraryTracks || [];
+          if (pool.length > 0) {
+            App.player.playbackContext = 'library';
+            if (typeof App.player.syncPlaybackQueue === 'function') App.player.syncPlaybackQueue(pool);
+            App.player.loadAndPlay(pool[Math.floor(Math.random() * pool.length)], 'library');
+            this.render();
+          } else {
+            App.ui.showToast('Your library is empty. Discover or Ingest tracks first!', 'info');
+          }
+        }
       },
 
       playTrack(idx) {
@@ -6294,6 +8098,7 @@
         this.playHistory = [];
         this.unplayedIndices = [];
         this._shuffleInitialized = false;
+        this.syncDownloadButtons();
 
         const title = document.getElementById('playerTitle');
         const artist = document.getElementById('playerArtist');
@@ -6657,8 +8462,15 @@
           }
         } catch (e) {}
         this.setVolume(initialVol);
-
+        try {
+          const savedRecent = localStorage.getItem('beatvault_recently_played');
+          if (savedRecent) {
+            const parsed = JSON.parse(savedRecent);
+            if (Array.isArray(parsed)) App.state.recentlyPlayed = parsed;
+          }
+        } catch (e) {}
         this.updateLikeButtons();
+        this.syncDownloadButtons();
       },
 
       syncRangeProgress(slider) {
@@ -6701,8 +8513,14 @@
         }
       },
 
-      toggleFavorite() {
-        const track = App.state.currentPlayback;
+      isTrackLiked(track) {
+        if (!track) return false;
+        const key = this.getTrackFavoriteKey(track);
+        return Boolean(key && this.getFavoritesSet().has(key));
+      },
+
+      toggleFavorite(targetTrack = null) {
+        const track = targetTrack || App.state.currentPlayback;
         if (!track) {
           App.ui.showToast('Play a track first to add it to favorites', 'info');
           return;
@@ -6746,6 +8564,9 @@
       },
 
       getUpNextTrack() {
+        if (App.state.upNextQueue && App.state.upNextQueue.length > 0) {
+          return App.state.upNextQueue[0];
+        }
         const tracks = this.getActiveTrackList();
         const cur = App.state.currentPlayback;
         if (!tracks || tracks.length === 0) return null;
@@ -7082,8 +8903,9 @@
         if (!list || !heading) return;
 
         const cur = App.state.currentPlayback;
+        const customQueue = App.state.upNextQueue || [];
         const entries = this.getUpcomingQueueEntries();
-        heading.textContent = `Playing Next (${entries.length})`;
+        heading.textContent = `Playing Next (${customQueue.length + entries.length})`;
         const esc = (s) => (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(String(s || '')) : String(s || '');
 
         let html = '';
@@ -7103,7 +8925,34 @@
             </div>`;
         }
 
-        if (!entries.length) {
+        if (customQueue.length > 0) {
+          html += `
+            <div class="flex items-center justify-between px-1 pt-2 pb-1">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-secondary">Queued Next (${customQueue.length})</span>
+              <button type="button" onclick="App.queueManager.clearQueue()" class="text-[10px] font-bold text-on-surface-variant hover:text-error transition-colors">Clear</button>
+            </div>
+          `;
+          html += customQueue.map((tr, qIdx) => {
+            const cov = tr.cover_data_url || tr.cover_url || tr.cover || tr.thumbnail || '../assets/icon_192.png';
+            return `
+              <div class="group p-2 rounded-xl bg-surface-container-high/80 hover:bg-surface-container-highest border border-secondary/25 flex items-center gap-2.5 transition-colors cursor-pointer mb-1" onclick="App.queueManager.playAt(${qIdx})">
+                <span class="text-[11px] font-mono text-secondary w-5 text-center shrink-0">Q${qIdx + 1}</span>
+                <img src="${esc(cov)}" alt="" class="w-9 h-9 rounded-lg object-cover bg-surface-container-lowest shrink-0" onerror="App.ui.fallbackImage(this)"/>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-bold text-on-surface truncate">${esc(tr.title || 'Untitled')}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">${esc(tr.artist || 'Unknown Artist')}</div>
+                </div>
+                <div class="flex items-center gap-0.5 shrink-0" onclick="event.stopPropagation()">
+                  <button type="button" onclick="App.queueManager.move(${qIdx}, -1)" ${qIdx === 0 ? 'disabled' : ''} class="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="Move Up"><span class="material-symbols-outlined text-[14px]">arrow_upward</span></button>
+                  <button type="button" onclick="App.queueManager.move(${qIdx}, 1)" ${qIdx === customQueue.length - 1 ? 'disabled' : ''} class="w-6 h-6 rounded hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="Move Down"><span class="material-symbols-outlined text-[14px]">arrow_downward</span></button>
+                  <button type="button" onclick="App.queueManager.remove(${qIdx})" class="w-6 h-6 rounded hover:bg-error/20 flex items-center justify-center text-on-surface-variant hover:text-error" title="Remove"><span class="material-symbols-outlined text-[14px]">close</span></button>
+                </div>
+              </div>`;
+          }).join('');
+          html += `<div class="px-1 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Up Next From Context</div>`;
+        }
+
+        if (!entries.length && customQueue.length === 0) {
           html += `
             <div class="py-12 text-center text-xs text-on-surface-variant">
               End of upcoming queue. Play another playlist or enable Repeat All.
@@ -7154,6 +9003,10 @@
         }
         App.state.currentPlayback = track;
         this.setPlayerBarVisible(true);
+        this.recordRecentlyPlayed(track);
+        this.syncDownloadButtons();
+        if (App.discover) App.discover.renderIfVisible();
+        if (App.playlists) App.playlists.renderActiveIfVisible();
 
         if (this.audio) {
           this.audio.pause();
@@ -7187,8 +9040,15 @@
 
         this.syncNowPlayingMetadata();
 
-        // Set source
-        const filePath = track.file_path || track.filePath || track.destination_file;
+        // Set source (prefer offline local match if track is already downloaded in vault)
+        let filePath = track.file_path || track.filePath || track.destination_file;
+        if (!filePath && App.state.libraryTracks && App.state.libraryTracks.length > 0) {
+          const localMatch = App.state.libraryTracks.find(l => this.isSameTrack(l, track));
+          if (localMatch && (localMatch.file_path || localMatch.filePath || localMatch.destination_file)) {
+            filePath = localMatch.file_path || localMatch.filePath || localMatch.destination_file;
+            track.file_path = filePath;
+          }
+        }
         let audioSrcSet = false;
         let usedOnlineFullStream = false;
 
@@ -7198,6 +9058,7 @@
             if (loadToken !== this._loadSeq) return;
             if (res && res.success && res.data_url) {
               this._mediaEventsSeq = loadToken;
+              if (this.audio) this.audio.crossOrigin = 'anonymous';
               this.audio.src = res.data_url;
               audioSrcSet = true;
               if (res.cover_data_url) {
@@ -7277,6 +9138,7 @@
               if (typeof this._beginBuffering === 'function') {
                 this._beginBuffering(true);
               }
+              if (this.audio) this.audio.crossOrigin = 'anonymous';
               this.audio.src = streamRes.stream_url;
               audioSrcSet = true;
               usedOnlineFullStream = true;
@@ -7305,6 +9167,7 @@
             if (typeof this._beginBuffering === 'function') {
               this._beginBuffering(true);
             }
+            if (this.audio) this.audio.removeAttribute('crossorigin');
             this.audio.src = track.preview_url || track.audio_preview;
             audioSrcSet = true;
             if (!filePath && window.pywebview && !window.__beatvaultMockPywebview) {
@@ -7361,6 +9224,9 @@
               }
             }
           };
+          if (App.equalizer && typeof App.equalizer.onAudioPlay === 'function') {
+            App.equalizer.onAudioPlay();
+          }
           this.audio.play().then(triggerUpcomingPrefetch).catch(() => {});
           if (App.visualizer && typeof App.visualizer.analyzeAudioSource === 'function') {
             App.visualizer.analyzeAudioSource(this.audio.src);
@@ -7399,6 +9265,19 @@
       getActiveTrackList() {
         if (App.state.playbackQueue && App.state.playbackQueue.length > 0) {
           return App.state.playbackQueue;
+        }
+        if (this.playbackContext === 'home_trending' && App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) {
+          return App.state.homeTrendingTracks;
+        }
+        if (this.playbackContext === 'recommended' && App.state.recommendedTracks && App.state.recommendedTracks.length > 0) {
+          return App.state.recommendedTracks;
+        }
+        if (this.playbackContext === 'playlist' && App.playlists) {
+          const pl = App.playlists.getActive();
+          if (pl && pl.tracks && pl.tracks.length > 0) return pl.tracks;
+        }
+        if (this.playbackContext === 'discover' && App.state.discoverTracks && App.state.discoverTracks.length > 0) {
+          return App.state.discoverTracks;
         }
         if (this.playbackContext === 'library') {
           if (App.state.filteredLibraryTracks && (App.state.filterQuery || (App.state.libraryCategory && App.state.libraryCategory !== 'all'))) {
@@ -7463,6 +9342,9 @@
         }
         if (!this.audio) return;
         if (this.audio.paused) {
+          if (App.equalizer && typeof App.equalizer.onAudioPlay === 'function') {
+            App.equalizer.onAudioPlay();
+          }
           this.audio.play().catch(() => {});
         } else {
           this.audio.pause();
@@ -7530,7 +9412,153 @@
         this.syncNowPlayingMetadata();
       },
 
+      recordRecentlyPlayed(track) {
+        if (!track || !track.title) return;
+        const list = App.state.recentlyPlayed || [];
+        const filtered = list.filter(t => !this.isSameTrack(t, track));
+        filtered.unshift({ ...track });
+        App.state.recentlyPlayed = filtered.slice(0, 12);
+        try {
+          localStorage.setItem('beatvault_recently_played', JSON.stringify(App.state.recentlyPlayed));
+        } catch (e) {}
+        if (App.state.activeView === 'home' && App.discover) {
+          App.discover.renderHome();
+        }
+      },
+
+      playRecent(idx) {
+        const pool = App.state.recentlyPlayed || [];
+        const track = pool[idx];
+        if (!track) return;
+        this.syncPlaybackQueue(pool);
+        this.loadAndPlay(track, 'recent');
+      },
+
+      clearRecentlyPlayed() {
+        App.state.recentlyPlayed = [];
+        try { localStorage.removeItem('beatvault_recently_played'); } catch (e) {}
+        if (App.discover) App.discover.renderHome();
+      },
+
+      syncDownloadButtons() {
+        const cur = App.state.currentPlayback;
+        const btnBar = document.getElementById('btnPlayerDownload');
+        const iconBar = document.getElementById('playerDownloadIcon');
+        const labelBar = document.getElementById('playerDownloadLabel');
+        const btnModal = document.getElementById('btnModalDownload');
+        const iconModal = document.getElementById('modalDownloadIcon');
+        const labelModal = document.getElementById('modalDownloadLabel');
+
+        const setBtns = (disabled, icon, label, isSaved, isLoading) => {
+          [btnBar, btnModal].forEach(btn => {
+            if (!btn) return;
+            btn.disabled = disabled;
+            btn.classList.toggle('bg-primary/20', isSaved);
+            btn.classList.toggle('text-primary', isSaved || !disabled);
+          });
+          [iconBar, iconModal].forEach(el => {
+            if (!el) return;
+            el.textContent = icon;
+            el.classList.toggle('animate-spin', Boolean(isLoading));
+          });
+          if (labelBar) labelBar.textContent = label;
+          if (labelModal) labelModal.textContent = label;
+        };
+
+        if (!cur) {
+          setBtns(true, 'download', 'Download', false, false);
+          return;
+        }
+        const activeDl = App.discover ? App.discover.isTrackDownloading(cur) : null;
+        if (activeDl) {
+          const pct = Math.round(activeDl.progress || 0);
+          setBtns(true, 'progress_activity', `${pct}%`, false, true);
+          return;
+        }
+        const saved = App.discover ? App.discover.isTrackDownloaded(cur) : Boolean(cur.file_path);
+        if (saved) {
+          setBtns(false, 'download_done', 'Saved', true, false);
+          return;
+        }
+        setBtns(false, 'download', 'Download', false, false);
+      },
+
+      async downloadCurrentTrack() {
+        const cur = App.state.currentPlayback;
+        if (!cur) return;
+        const saved = App.discover ? App.discover.isTrackDownloaded(cur) : Boolean(cur.file_path);
+        if (saved) {
+          App.ui.showToast(`"${cur.title}" is already saved in your Library`, 'info');
+          return;
+        }
+        await this.downloadTrackObject(cur);
+      },
+
+      async downloadTrackObject(track) {
+        if (!track) return;
+        if (App.state.isDownloading) {
+          App.ui.showToast('Another download is currently running. Check Downloads.', 'info');
+          return;
+        }
+        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+        const quality = App.state.settings.audioQuality || App.state.settings.audio_quality || '192';
+        const template = App.state.settings.filenameTemplate || 'title_artist';
+        const embedLyrics = App.state.settings.embedLyrics !== false;
+        const saveLrc = App.state.settings.saveLrcFile !== false;
+        const embedArtwork = App.state.settings.embedArtwork !== false;
+        const autoSkipDupes = App.state.settings.autoSkipDupes !== false;
+        const concurrency = App.state.settings.concurrency || 2;
+
+        const isolatedList = [{ ...track, index: 1, status: 'queued', status_message: 'Queued...', progress: 0 }];
+        App.state.activeTasks = isolatedList;
+        App.state.isDownloading = true;
+        App.state.isPaused = false;
+        if (App.queue) {
+          App.queue.renderActiveTasks();
+          App.queue.updateTelemetry();
+        }
+        this.syncDownloadButtons();
+
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
+          try {
+            const res = await window.pywebview.api.start_download(
+              isolatedList,
+              folder,
+              track.album || 'BeatVault Singles',
+              quality,
+              template,
+              embedLyrics,
+              saveLrc,
+              concurrency,
+              embedArtwork,
+              autoSkipDupes
+            );
+            if (res && res.success) {
+              App.ui.showToast(`Downloading "${track.title}" to Library...`, 'success');
+            } else {
+              App.state.isDownloading = false;
+              App.state.activeTasks = [];
+              this.syncDownloadButtons();
+              App.ui.showToast((res && res.error) || 'Failed to start download', 'error');
+            }
+          } catch (e) {
+            App.state.isDownloading = false;
+            App.state.activeTasks = [];
+            this.syncDownloadButtons();
+            App.ui.showToast('Download error: ' + e.message, 'error');
+          }
+        }
+      },
+
       playNext() {
+        if (App.state.upNextQueue && App.state.upNextQueue.length > 0) {
+          const nextQueued = App.state.upNextQueue.shift();
+          if (App.queueManager) App.queueManager.updateBadge();
+          if (nextQueued) {
+            this.loadAndPlay(nextQueued);
+            return;
+          }
+        }
         const tracks = this.getActiveTrackList();
         if (!tracks || tracks.length === 0) return;
         if (!App.state.currentPlayback) {
@@ -8204,7 +10232,7 @@
           const timeStr = l.time >= 0 ? this.formatLrcTime(l.time) : '--:--';
           const safeText = (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(l.text) : l.text;
           return `
-            <div id="lyric-line-${idx}" class="lyric-line flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
+            <div id="lyric-line-${idx}" class="lyric-line shrink-0 flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
               <div class="flex items-baseline gap-4 min-w-0 flex-1">
                 <span class="lyric-ts text-[11px] font-mono text-on-surface-variant/40 w-12 shrink-0 tabular-nums">${timeStr}</span>
                 <span class="lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal">${safeText}</span>
@@ -8286,7 +10314,7 @@
       highlightLine(idx) {
         const prev = document.querySelector('.lyric-line.active-lyric-card');
         if (prev) {
-          prev.className = 'lyric-line flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group';
+          prev.className = 'lyric-line shrink-0 flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group';
           const txt = prev.querySelector('.lyric-text');
           if (txt) txt.className = 'lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal';
         }
@@ -8295,7 +10323,7 @@
         const current = document.getElementById(`lyric-line-${idx}`);
         if (!current) return;
 
-        current.className = 'lyric-line active-lyric-card relative overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
+        current.className = 'lyric-line active-lyric-card shrink-0 relative flex items-start justify-between gap-4 overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
         const txt = current.querySelector('.lyric-text');
         if (txt) {
           txt.className = 'lyric-text font-extrabold text-on-surface tracking-tight leading-relaxed break-words whitespace-normal drop-shadow-[0_0_12px_rgb(var(--primary-rgb)/0.5)]';
@@ -8750,7 +10778,7 @@
           let res = null;
           try {
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
-              res = { success: true, update_available: false, current_version: '1.8.0', latest_version: '1.8.0' };
+              res = { success: true, update_available: false, current_version: '1.8.1', latest_version: '1.8.1' };
             } else {
               res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
@@ -8785,7 +10813,7 @@
             if (isMan) App.ui.showToast(res.error || 'Could not check for updates', 'error');
           } else {
             if (settingsUpdStatus) {
-              const curV = (res && res.current_version) || '1.8.0';
+              const curV = (res && res.current_version) || '1.8.1';
               const curB = Number((res && res.current_build_number) || 0);
               settingsUpdStatus.textContent = (res && res.status_message) || `Up to date • Running BeatVault v${curV}${curB > 0 ? ' (Build #' + curB + ')' : ''}`;
             }
@@ -8948,7 +10976,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.8.0'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.8.1'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -9193,6 +11221,19 @@
       },
 
       init() {
+        // Native <dialog closedby="any"> light-dismiss fallback for engines without closedBy
+        if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+          const outside = (e, dlg) => {
+            const r = dlg.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+            let pressedOutside = false;
+            dlg.addEventListener('pointerdown', (e) => { pressedOutside = dlg.open && outside(e, dlg); });
+            dlg.addEventListener('pointerup', (e) => { if (pressedOutside && dlg.open && outside(e, dlg)) dlg.close(); });
+          }
+        }
+
         // Global Image Error Capture: Intercept all broken images across the app
         window.addEventListener('error', (e) => {
           if (e.target && e.target.tagName === 'IMG') {
@@ -9270,6 +11311,9 @@
             e.preventDefault();
             App.player.toggleMute();
           } else if (e.key === 'Escape') {
+            if (document.querySelector('dialog[open]')) {
+              return;
+            }
             if (App.player && App.player.isQueueDrawerOpen) {
               App.player.toggleQueueDrawer(false);
             } else {
@@ -9430,7 +11474,7 @@
                 if (App.library) App.library.filterTracks(val);
                 return;
               }
-              // From Queue or Settings: jump to Library if there are matching saved tracks, else route to Ingest search
+              // From Home/Queue/Settings/Discover: match saved library tracks or route to Discover online search
               e.preventDefault();
               const q = val.toLowerCase();
               const hasLibMatch = (App.state.libraryTracks || []).some(t =>
@@ -9438,7 +11482,7 @@
                 (t.artist && t.artist.toLowerCase().includes(q)) ||
                 (t.album && t.album.toLowerCase().includes(q))
               );
-              if (hasLibMatch) {
+              if (hasLibMatch && App.state.activeView !== 'discover') {
                 App.nav.goTo('library');
                 const libSearch = document.getElementById('librarySearchInput');
                 if (libSearch) libSearch.value = val;
@@ -9446,13 +11490,16 @@
                 if (libClear) libClear.classList.remove('hidden');
                 if (App.library) App.library.filterTracks(val);
               } else {
-                App.nav.goTo('ingest');
-                const mediaInput = document.getElementById('mediaUrlInput');
-                if (mediaInput) {
-                  mediaInput.value = val;
-                  App.ingest.syncUrlClearButton();
+                App.nav.goTo('discover');
+                const discInput = document.getElementById('discoverSearchInput');
+                if (discInput) discInput.value = val;
+                const discClear = document.getElementById('btnDiscoverClear');
+                if (discClear) discClear.classList.remove('hidden');
+                if (App.discover) {
+                  App.discover.recordSearchHistory(val);
+                  App.state.discoverQuery = val;
+                  App.discover.load(val, App.state.discoverCategory || 'trending', App.state.discoverRegion);
                 }
-                App.ingest.processUrl();
               }
             }
           });
@@ -9617,6 +11664,8 @@
                 App.queue.renderActiveTasks();
               }
               App.queue.updateTelemetry({ sampleSparkline: true });
+              if (App.player && typeof App.player.syncDownloadButtons === 'function') App.player.syncDownloadButtons();
+              if (App.state.activeView === 'discover' && App.discover) App.discover.render();
             }
           }
           break;
@@ -9659,6 +11708,9 @@
             App.queue.renderActiveTasks();
             App.queue.renderCompletedTasks();
             App.queue.updateTelemetry({ sampleSparkline: true });
+            if (App.player && typeof App.player.syncDownloadButtons === 'function') App.player.syncDownloadButtons();
+            if (App.discover) App.discover.renderIfVisible();
+            if (App.playlists) App.playlists.renderActiveIfVisible();
           }
           break;
         }
@@ -9690,6 +11742,11 @@
           if (App.library && typeof App.library.syncFromDisk === 'function') {
             App.library.syncFromDisk();
           }
+          if (App.player && typeof App.player.syncDownloadButtons === 'function') {
+            App.player.syncDownloadButtons();
+          }
+          if (App.discover) App.discover.renderIfVisible();
+          if (App.playlists) App.playlists.renderActiveIfVisible();
           break;
         }
         case 'update_available': {
@@ -9793,14 +11850,18 @@
           async get_online_stream_url(title, artist, track_id, url) { return { success: false, stream_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
           async save_lyrics_offset() { return { success: true, synced: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.8.0' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.8.1' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.8.0' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.8.1' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };
           },
           async search_single_song(query) { return { success: true, tracks: SAMPLE_PLAYLIST.tracks }; },
+          async discover_music(query = '', category = 'trending', limit = 24, region = 'us') { return { success: true, tracks: SAMPLE_PLAYLIST.tracks, category, query, region }; },
+          async get_recommendations(seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us') { return { success: true, tracks: SAMPLE_PLAYLIST.tracks, reason: 'Curated discovery mix', region }; },
+          async get_user_playlists() { return { success: true, playlists: (window.App && window.App.state) ? window.App.state.playlists : [] }; },
+          async save_user_playlists(playlists = []) { return { success: true, playlists }; },
           // Aliases for comprehensive API bridge compatibility
           async get_playlist(url) { return this.load_playlist(url); },
           async download_playlist(tracks, folder) { return this.start_download(tracks, folder); },

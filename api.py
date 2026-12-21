@@ -18,6 +18,7 @@ from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from downloader import DownloadWorker
 from stream_resolver import OnlineStreamResolver
+from discover_service import DiscoverService, UserPlaylistStore
 from version import __version__, get_version_info
 from updater import UpdateChecker, open_release_page, download_release_asset
 
@@ -29,6 +30,7 @@ class AppAPI:
         self.version = __version__
         self._platform_service = PlatformService()
         self._stream_resolver = OnlineStreamResolver()
+        self._discover_service = DiscoverService()
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
         self._tray_service = None
@@ -1288,6 +1290,71 @@ class AppAPI:
             return res
         except Exception as e:
             logger.error(f"Online stream resolution error: {e}")
+            return {"success": False, "error": str(e)}
+
+    # =========================================================================
+    # Online Discovery, Recommendations & Persistent User Playlists
+    # =========================================================================
+    def _get_playlist_store(self) -> UserPlaylistStore:
+        return UserPlaylistStore(
+            os.path.join(os.path.dirname(self._get_config_path()), "playlists.json")
+        )
+
+    def discover_music(
+        self,
+        query: str = "",
+        category: str = "trending",
+        limit: int = 24,
+        region: str = "us",
+    ) -> Dict[str, Any]:
+        """Discovers curated region charts or searches online tracks without API keys."""
+        try:
+            return self._discover_service.discover_music(
+                query=query,
+                category=category,
+                limit=limit,
+                region=region,
+            )
+        except Exception as e:
+            logger.error(f"Discovery failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_recommendations(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 18,
+        region: str = "us",
+    ) -> Dict[str, Any]:
+        """Builds personalized taste-weighted mixes diversified across artists."""
+        try:
+            return self._discover_service.get_recommendations(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+            )
+        except Exception as e:
+            logger.error(f"Recommendations failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_user_playlists(self) -> Dict[str, Any]:
+        """Loads user-created custom playlists from persistent storage."""
+        try:
+            playlists = self._get_playlist_store().load()
+            return {"success": True, "playlists": playlists, "count": len(playlists)}
+        except Exception as e:
+            logger.error(f"Failed to load user playlists: {e}")
+            return {"success": False, "playlists": [], "error": str(e)}
+
+    def save_user_playlists(self, playlists: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """Atomically saves user-created custom playlists to persistent storage."""
+        try:
+            return self._get_playlist_store().save(playlists or [])
+        except Exception as e:
+            logger.error(f"Failed to save user playlists: {e}")
             return {"success": False, "error": str(e)}
 
 

@@ -22,6 +22,7 @@ from lyrics_service import LyricsService
 from downloader import DownloadWorker
 from updater import UpdateChecker
 from stream_resolver import OnlineStreamResolver
+from discover_service import DiscoverService, UserPlaylistStore
 import ffmpeg_bridge
 
 logger = logging.getLogger("android_api")
@@ -45,6 +46,7 @@ class AndroidAppAPI:
         )
         self._platform_service = PlatformService()
         self._stream_resolver = OnlineStreamResolver()
+        self._discover_service = DiscoverService()
         self._update_checker = UpdateChecker(current_version=__version__)
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
@@ -1863,6 +1865,69 @@ class AndroidAppAPI:
             return res
         except Exception as e:
             logger.error(f"Online stream resolution error: {e}")
+            return {"success": False, "error": str(e)}
+
+    # =========================================================================
+    # Online Discovery, Recommendations & Persistent User Playlists
+    # =========================================================================
+    def _get_playlist_store(self) -> UserPlaylistStore:
+        return UserPlaylistStore(os.path.join(self._app_files_dir, "playlists.json"))
+
+    def discover_music(
+        self,
+        query: str = "",
+        category: str = "trending",
+        limit: int = 24,
+        region: str = "us",
+    ) -> Dict[str, Any]:
+        """Discovers regional trending charts or online search results."""
+        try:
+            return self._discover_service.discover_music(
+                query=query,
+                category=category,
+                limit=limit,
+                region=region,
+            )
+        except Exception as e:
+            logger.error(f"Android discovery failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_recommendations(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 18,
+        region: str = "us",
+    ) -> Dict[str, Any]:
+        """Generates personalized recommendations from listening and library signals."""
+        try:
+            return self._discover_service.get_recommendations(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+            )
+        except Exception as e:
+            logger.error(f"Android recommendations failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_user_playlists(self) -> Dict[str, Any]:
+        """Loads custom user playlists from persistent Android app storage."""
+        try:
+            playlists = self._get_playlist_store().load()
+            return {"success": True, "playlists": playlists, "count": len(playlists)}
+        except Exception as e:
+            logger.error(f"Failed to load mobile playlists: {e}")
+            return {"success": False, "playlists": [], "error": str(e)}
+
+    def save_user_playlists(self, playlists: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """Atomically persists custom user playlists in Android app storage."""
+        try:
+            return self._get_playlist_store().save(playlists or [])
+        except Exception as e:
+            logger.error(f"Failed to save mobile playlists: {e}")
             return {"success": False, "error": str(e)}
 
     def _purge_legacy_apk_cache(self) -> int:

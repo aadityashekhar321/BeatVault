@@ -246,6 +246,8 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             self.send_header("Content-Type", mime_type)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
             if is_partial:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
             self.end_headers()
@@ -457,6 +459,34 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
                           body: JSON.stringify({folder_path})
+                        });
+                        return await r.json();
+                      },
+                      discover_music: async (query = '', category = 'trending', limit = 24, region = 'us') => {
+                        const r = await fetch('/api/discover_music', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({query, category, limit, region})
+                        });
+                        return await r.json();
+                      },
+                      get_recommendations: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us') => {
+                        const r = await fetch('/api/get_recommendations', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region})
+                        });
+                        return await r.json();
+                      },
+                      get_user_playlists: async () => {
+                        const r = await fetch('/api/get_user_playlists');
+                        return await r.json();
+                      },
+                      save_user_playlists: async (playlists = []) => {
+                        const r = await fetch('/api/save_user_playlists', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({playlists})
                         });
                         return await r.json();
                       },
@@ -724,6 +754,33 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/get_library_tracks":
                 res = app_api.get_library_tracks(payload.get("folder_path", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/discover_music":
+                res = app_api.discover_music(
+                    payload.get("query", ""),
+                    payload.get("category", "trending"),
+                    payload.get("limit", 24),
+                    payload.get("region", "us"),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_recommendations":
+                res = app_api.get_recommendations(
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("limit", 18),
+                    payload.get("region", "us"),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_user_playlists":
+                res = app_api.get_user_playlists()
+                self._send_json(res)
+
+            elif parsed.path == "/api/save_user_playlists":
+                res = app_api.save_user_playlists(payload.get("playlists", []))
                 self._send_json(res)
 
             elif parsed.path == "/api/clear_cache":

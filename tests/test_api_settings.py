@@ -541,6 +541,118 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_v181_discover_recommendations_and_user_playlist_persistence(self):
+        from discover_service import DiscoverService, UserPlaylistStore
+
+        # 1. Discover region RSS + batch duration hydration + TTL cache
+        rss_payload = {
+            "feed": {
+                "entry": [
+                    {
+                        "id": {"attributes": {"im:id": "9001"}},
+                        "im:name": {"label": "Kesariya"},
+                        "im:artist": {"label": "Arijit Singh"},
+                        "im:collection": {"im:name": {"label": "Brahmastra"}},
+                        "category": {"attributes": {"label": "Bollywood"}},
+                        "im:image": [{"label": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"}],
+                        "link": [
+                            {
+                                "attributes": {"rel": "enclosure", "type": "audio/x-m4a", "href": "https://example.com/p1.m4a"},
+                                "im:duration": {"label": "30000"},
+                            }
+                        ],
+                    }
+                ]
+            }
+        }
+        lookup_payload = {"results": [{"trackId": 9001, "trackTimeMillis": 268000}]}
+        rss_resp = MagicMock(status_code=200)
+        rss_resp.json.return_value = rss_payload
+        lookup_resp = MagicMock(status_code=200)
+        lookup_resp.json.return_value = lookup_payload
+
+        svc = DiscoverService(cache_ttl_sec=120.0)
+        with patch("discover_service.requests.get", side_effect=[rss_resp, lookup_resp]) as mock_get:
+            res = svc.discover_music(category="trending", region="in", limit=10)
+            self.assertTrue(res["success"])
+            self.assertEqual(res["region"], "in")
+            self.assertEqual(len(res["tracks"]), 1)
+            self.assertEqual(res["tracks"][0]["duration_ms"], 268000)
+            self.assertEqual(res["tracks"][0]["duration_formatted"], "4:28")
+            self.assertIn("600x600bb", res["tracks"][0]["cover_url"])
+
+            # Second identical request must be served from cache without network call
+            cached = svc.discover_music(category="trending", region="in", limit=10)
+            self.assertEqual(len(cached["tracks"]), 1)
+            self.assertEqual(mock_get.call_count, 2)
+
+        # 2. Personalized recommendations scoring & diversity cap
+        search_resp = MagicMock(status_code=200)
+        search_resp.json.return_value = {
+            "results": [
+                {"trackId": 1, "trackName": "Excluded Hit", "artistName": "Arijit Singh", "trackTimeMillis": 200000, "primaryGenreName": "Pop"},
+                {"trackId": 2, "trackName": "Track A1", "artistName": "Arijit Singh", "trackTimeMillis": 215000, "primaryGenreName": "Pop"},
+                {"trackId": 3, "trackName": "Track A2", "artistName": "Arijit Singh", "trackTimeMillis": 220000, "primaryGenreName": "Pop"},
+                {"trackId": 4, "trackName": "Track A3", "artistName": "Arijit Singh", "trackTimeMillis": 230000, "primaryGenreName": "Pop"},
+                {"trackId": 5, "trackName": "Fresh Cut", "artistName": "Pritam", "trackTimeMillis": 240000, "primaryGenreName": "Pop"},
+            ]
+        }
+        with patch("discover_service.requests.get", return_value=search_resp):
+            rec = svc.get_recommendations(
+                seed_artists=["Arijit Singh"],
+                seed_genres=["Pop"],
+                exclude_titles=["Excluded Hit"],
+                limit=4,
+                region="in",
+            )
+        self.assertTrue(rec["success"])
+        titles = [t["title"] for t in rec["tracks"]]
+        self.assertNotIn("Excluded Hit", titles)
+        self.assertIn("Fresh Cut", titles)
+        self.assertEqual(rec["reason"], "Inspired by Arijit Singh")
+
+        # 3. Persistent UserPlaylistStore & AppAPI wrapper round-trip
+        pl_file = os.path.join(self.test_dir, "playlists.json")
+        store = UserPlaylistStore(pl_file)
+        saved = store.save([
+            {
+                "id": "pl_late_night",
+                "name": "Late Night Drive",
+                "description": "Cruising synth",
+                "tracks": [
+                    {
+                        "id": "tr_1",
+                        "title": "Blinding Lights",
+                        "artist": "The Weeknd",
+                        "duration_sec": 200,
+                        "source_url": "https://music.example/bl",
+                    }
+                ],
+            }
+        ])
+        self.assertTrue(saved["success"])
+        self.assertEqual(saved["count"], 1)
+        reloaded = UserPlaylistStore(pl_file).load()
+        self.assertEqual(len(reloaded), 1)
+        self.assertEqual(reloaded[0]["name"], "Late Night Drive")
+        self.assertEqual(reloaded[0]["description"], "Cruising synth")
+        self.assertEqual(reloaded[0]["tracks"][0]["duration_sec"], 200)
+        self.assertEqual(reloaded[0]["tracks"][0]["source_url"], "https://music.example/bl")
+
+        fake_cfg = os.path.join(self.test_dir, "cfg", "settings.json")
+        with patch.object(self.api, "_get_config_path", return_value=fake_cfg):
+            save_api = self.api.save_user_playlists(reloaded)
+            self.assertTrue(save_api["success"])
+            got_api = self.api.get_user_playlists()
+            self.assertTrue(got_api["success"])
+            self.assertEqual(len(got_api["playlists"]), 1)
+
+        # 4. Audio proxy exposes CORS headers needed for opt-in Web Audio 5-Band EQ
+        with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "main.py"), "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn('self.send_header("Access-Control-Allow-Origin", "*")', main_src)
+        self.assertIn("Access-Control-Expose-Headers", main_src)
+
 
 if __name__ == "__main__":
     unittest.main()
