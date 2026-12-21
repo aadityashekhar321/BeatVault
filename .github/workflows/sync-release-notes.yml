@@ -1,0 +1,51 @@
+name: Refresh Platform-Pure Release Notes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/scripts/generate_release_notes.py'
+      - '.github/workflows/sync-release-notes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-notes:
+    name: Refresh Live GitHub Release Notes (Windows & Android)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all tags
+        run: git fetch --tags --force
+
+      - name: Refresh Windows and Android Release Changelogs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          WIN_TAG="$(python3 -c 'import sys; sys.path.insert(0, "."); from version import __version__; print(f"v{__version__}")')"
+          AND_TAG="$(python3 -c 'import pathlib, re; t = pathlib.Path("BeatVault-Android/app/build.gradle.kts").read_text(); m = re.search(r"versionName\s*=\s*\"([^\"]+)\"", t); print(f"android-v{m.group(1)}")')"
+
+          for PAIR in "windows:${WIN_TAG}" "android:${AND_TAG}"; do
+            PLAT="${PAIR%%:*}"
+            TAG="${PAIR#*:}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              EXISTING="${RUNNER_TEMP}/existing-${PLAT}.md"
+              OUT="${RUNNER_TEMP}/rendered-${PLAT}.md"
+              gh release view "$TAG" --json body -q .body > "$EXISTING"
+              python3 .github/scripts/generate_release_notes.py \
+                --platform "$PLAT" \
+                --target-tag "$TAG" \
+                --preserve-existing-build \
+                --existing-body-file "$EXISTING" \
+                --output "$OUT"
+              gh release edit "$TAG" --notes-file "$OUT"
+              echo "Refreshed ${PLAT} release notes on ${TAG}:"
+              cat "$OUT"
+            fi
+          done

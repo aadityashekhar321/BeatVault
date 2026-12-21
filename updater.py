@@ -90,7 +90,7 @@ _BOILERPLATE_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _GENERIC_HEADING_RE = re.compile(
-    r"^(?:what'?s new(?:\s+in\s+.*)?|release\s*(?:notes|highlights)|changelog|"
+    r"^(?:what'?s new(?:\s+in\s+.*)?|release\s*(?:notes|highlights|preparing\.{0,3})|changelog|"
     r"highlights|features|bug\s*fixes|fixes|improvements|latest\s*build\s*changes(?:\s*\([^)]*\))?|"
     r"new\s*features|security|updates|changes(?:\s+since\s+.*)?)$",
     re.IGNORECASE,

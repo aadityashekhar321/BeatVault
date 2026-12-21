@@ -302,6 +302,46 @@ class TestUpdateChecker(unittest.TestCase):
         self.assertIn("### Latest Build Changes (#14)", md)
         self.assertIn("### What's New in v1.8.0", md)
         self.assertIn("New (Theme): Add Midnight Neon accent theme", md)
+
+        # Platform-pure separation for mixed/cross-platform commits + placeholder stripping
+        self.assertIsNone(gen_mod.format_commit_highlight("fix(android): fix SAF URI permission persistence", "windows"))
+        self.assertIsNone(gen_mod.format_commit_highlight("fix(desktop): harden browser HTTP/1.1 mode", "android"))
+        self.assertEqual(
+            gen_mod.format_commit_highlight(
+                "fix(ui): deduplicate Android cold-boot library loader, clear empty Desktop skeletons, and upgrade background update checks cleanly",
+                "android",
+            ),
+            "Fix (Ui): Deduplicate Android cold-boot library loader and upgrade background update checks cleanly",
+        )
+        self.assertEqual(
+            gen_mod.format_commit_highlight(
+                "fix(ui): deduplicate Android cold-boot library loader, clear empty Desktop skeletons, and upgrade background update checks cleanly",
+                "windows",
+            ),
+            "Fix (Ui): Clear empty Desktop skeletons and upgrade background update checks cleanly",
+        )
+        self.assertEqual(
+            gen_mod.format_commit_highlight(
+                "feat(player,vault): hide idle player bar with dismiss control & smart cached vault scan (v1.7.8 / android-v1.7.9)",
+                "android",
+            ),
+            "New (Player, Vault): Hide idle player bar with dismiss control & smart cached vault scan",
+        )
+        and_md = gen_mod.build_release_markdown(
+            platform="android",
+            target_tag="android-v1.7.9",
+            app_ver="1.7.9",
+            run_num="42",
+            short_sha="ea49777",
+            asset_sha="d" * 64,
+            existing_body="Release preparing...\n\n<!-- bv-build:version=1.7.9;run=42;commit=ea49777;sha256=" + ("d" * 64) + " -->",
+            commits_override=[
+                "feat(player,vault): hide idle player bar with dismiss control & smart cached vault scan (v1.7.8 / android-v1.7.9)",
+            ],
+            build_commits_override=[],
+        )
+        self.assertNotIn("Release preparing", and_md)
+        self.assertNotIn("v1.7.8", and_md)
         self.assertIn("Fix (Player): Reduce CPU spike on spectrum bars", md)
         self.assertNotIn("refresh docs", md)
         self.assertIn("<!-- bv-build:version=1.8.0;run=14;commit=def9876", md)
