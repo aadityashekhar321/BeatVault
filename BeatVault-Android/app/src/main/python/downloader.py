@@ -46,6 +46,7 @@ class DownloadWorker:
         wifi_only: bool = False,
         connectivity_check_fn: Optional[Callable[[], Dict[str, Any]]] = None,
         on_cover_ready: Optional[Callable[[str, bytes, str], None]] = None,
+        meta_cache_path: Optional[str] = None,
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -70,7 +71,11 @@ class DownloadWorker:
         self.on_duplicate_detected = on_duplicate_detected
         self.on_finished = on_finished
 
-        self.detector = DuplicateDetector(destination_folder, extra_entries=self.extra_saf_entries)
+        self.detector = DuplicateDetector(
+            destination_folder,
+            extra_entries=self.extra_saf_entries,
+            meta_cache_path=meta_cache_path,
+        )
 
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()

@@ -334,6 +334,54 @@ class TestDestinationFilenameTemplates(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(elapsed, 2.0)
 
+    def test_smart_title_variants_artist_collaborations_and_edition_protection(self):
+        files = [
+            "Kesariya - Arijit Singh.mp3",
+            "Tum Hi Ho - Mithoon & Arijit Singh.mp3",
+            "01. Apna Bana Le - From Bhediya - Sachin-Jigar.mp3",
+            "Chaiyya Chaiyya - AR Rahman Official.mp3",
+            "Desi Kalakaar - Yo Yo Honey Singh.mp3",
+            "Sun Raha Hai - Shreya Ghoshal.mp3",
+            "Dont Stop Believin - Journey.mp3",
+            "Raataan Lambiyan (Slowed + Reverb) - Jubin Nautiyal.mp3",
+        ]
+        for fn in files:
+            with open(os.path.join(self.test_dir, fn), "wb") as f:
+                f.write(b"audio")
+
+        cache_file = os.path.join(self.test_dir, "id3_meta_cache.json")
+        det = DuplicateDetector(self.test_dir, meta_cache_path=cache_file)
+
+        # Unparenthesized movie suffix + added co-artists
+        self.assertIsNotNone(det.check_duplicate('Kesariya - From "Brahmastra"', "Pritam, Arijit Singh, Amitabh Bhattacharya"))
+        # Pipe + feat + Official Audio noise + '&' collaborator matching
+        self.assertIsNotNone(det.check_duplicate("Tum Hi Ho feat. Arijit Singh | Official Audio", "Mithoon"))
+        # Multi-hyphen filename + co-artist match
+        self.assertIsNotNone(det.check_duplicate("Apna Bana Le", "Sachin-Jigar, Arijit Singh"))
+        # Dotted initials & YouTube channel suffix + word-subset artist addition + minor spelling diff
+        self.assertIsNotNone(det.check_duplicate("Chaiyya Chaiyya", "A. R. Rahman"))
+        self.assertIsNotNone(det.check_duplicate("Desi Kalakaar", "Honey Singh"))
+        self.assertIsNotNone(det.check_duplicate("Sun Raha Hai", "Shreya Ghosal"))
+        # Contraction folding
+        self.assertIsNotNone(det.check_duplicate("Don't Stop Believin'", "Journey"))
+        # Edition protection: Remix/Slowed must match same edition, NOT original!
+        self.assertIsNone(det.check_duplicate("Raataan Lambiyan", "Jubin Nautiyal"))
+        self.assertIsNotNone(det.check_duplicate("Raataan Lambiyan - Slowed & Reverb", "Jubin Nautiyal"))
+        self.assertIsNone(det.check_duplicate("Kesariya (Slowed + Reverb)", "Arijit Singh"))
+        # Word-safe 'x' artist split must never break 'Alex' or 'Sixnite'
+        self.assertEqual(DuplicateDetector._split_artists("DJ Anemia x Sixnite, Alex"), ["dj anemia", "sixnite", "alex"])
+        # Batch speed + persistent ID3 cache
+        self.assertTrue(os.path.isfile(cache_file))
+        with patch("duplicate_detector.EasyID3") as spy_id3:
+            det2 = DuplicateDetector(self.test_dir, meta_cache_path=cache_file)
+            spy_id3.assert_not_called()
+            batch_res = det2.check_duplicates_batch([
+                {"title": "Kesariya | Brahmastra", "artist": "Pritam, Arijit Singh"},
+                {"title": "Totally Unknown Track", "artist": "Nobody"},
+            ])
+            self.assertIsNotNone(batch_res[0])
+            self.assertIsNone(batch_res[1])
+
 
 if __name__ == "__main__":
     unittest.main()

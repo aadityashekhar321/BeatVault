@@ -44,7 +44,8 @@ class DownloadWorker:
         on_duplicate_detected: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
         on_finished: Optional[Callable[[Dict[str, Any]], None]] = None,
         embed_artwork: bool = True,
-        auto_skip_duplicates: bool = True
+        auto_skip_duplicates: bool = True,
+        meta_cache_path: Optional[str] = None,
     ):
         self.tracks = tracks
         self.destination_folder = destination_folder
@@ -62,7 +63,7 @@ class DownloadWorker:
         self.on_duplicate_detected = on_duplicate_detected
         self.on_finished = on_finished
 
-        self.detector = DuplicateDetector(destination_folder)
+        self.detector = DuplicateDetector(destination_folder, meta_cache_path=meta_cache_path)
         
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()

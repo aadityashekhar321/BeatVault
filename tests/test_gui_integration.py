@@ -277,6 +277,14 @@ class TestDesktopCleanStateAndDynamicLogic(unittest.TestCase):
         self.assertTrue(cover_match, "playerCover element must exist")
         self.assertNotIn("photo-1614613535308", cover_match.group(1), "Player cover must not use hardcoded Unsplash sample image")
 
+    def test_idle_player_bar_hidden_and_dismiss_controls_present(self):
+        """Verify Desktop bottom player bar starts hidden and exposes × stop-and-dismiss controls."""
+        self.assertIn('id="appPlayerBar" class="hidden ', self.html)
+        self.assertIn('#appPlayerBar.hidden {', self.html)
+        self.assertIn('id="btnPlayerDismiss"', self.html)
+        self.assertIn('stopAndDismiss()', self.html)
+        self.assertIn('setPlayerBarVisible(', self.html)
+
     def test_recent_ingests_clean_empty_state_and_persistence(self):
         """6. Verify recent ingests reads from beatvault_recent_ingests and renders clean empty state when empty."""
         self.assertIn("beatvault_recent_ingests", self.html, "Must use localStorage key beatvault_recent_ingests")

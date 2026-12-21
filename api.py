@@ -36,6 +36,8 @@ class AppAPI:
         self._last_update_check_mono = 0.0
         self._download_lock = threading.Lock()
         self._settings_lock = threading.RLock()
+        self._detector_cache_lock = threading.Lock()
+        self._cached_detector: Optional[DuplicateDetector] = None
         self._stream_proxy_lock = threading.Lock()
         self._stream_proxy_server = None
         self._stream_proxy_thread: Optional[threading.Thread] = None
@@ -53,6 +55,10 @@ class AppAPI:
         config_dir = os.path.join(app_data, "BeatVault")
         os.makedirs(config_dir, exist_ok=True)
         return os.path.join(config_dir, "settings.json")
+
+    def _get_id3_cache_path(self) -> str:
+        """Returns persistent ID3 tag metadata cache path for fast vault scans."""
+        return os.path.join(os.path.dirname(self._get_config_path()), "id3_meta_cache.json")
 
     def _resolve_safe_folder(self, folder_path: Optional[str]) -> str:
         """
@@ -695,14 +701,19 @@ class AppAPI:
             return {"success": False, "error": "Destination folder does not exist"}
 
         try:
-            detector = DuplicateDetector(folder)
+            id3_cache_path = self._get_id3_cache_path()
+            with self._detector_cache_lock:
+                detector = self._cached_detector
+                if detector is None or os.path.normcase(os.path.abspath(detector.target_directory)) != os.path.normcase(os.path.abspath(folder)):
+                    detector = DuplicateDetector(folder, meta_cache_path=id3_cache_path)
+                    self._cached_detector = detector
+                dups = detector.check_duplicates_batch(tracks)
+
             duplicate_count = 0
             results = []
-
-            for track in tracks:
+            for track, dup in zip(tracks, dups):
                 if not isinstance(track, dict):
                     continue
-                dup = detector.check_duplicate(track.get("title", ""), track.get("artist", ""))
                 track_copy = dict(track)
                 if dup:
                     duplicate_count += 1
@@ -776,6 +787,11 @@ class AppAPI:
             self._send_event_to_frontend("download_progress", payload)
 
         def on_track_complete(payload):
+            tr = payload.get("track") if isinstance(payload, dict) else None
+            if isinstance(tr, dict) and tr.get("status") == "completed" and tr.get("destination_file"):
+                with self._detector_cache_lock:
+                    if self._cached_detector is not None:
+                        self._cached_detector.update_file_in_cache(str(tr["destination_file"]))
             self._send_event_to_frontend("track_complete", payload)
 
         def on_duplicate_detected(track, dup_info):
@@ -785,6 +801,8 @@ class AppAPI:
             })
 
         def on_finished(stats):
+            with self._detector_cache_lock:
+                self._cached_detector = None
             self._send_event_to_frontend("download_finished", stats)
 
         settings_data = self.get_settings().get("settings", {})
@@ -828,7 +846,8 @@ class AppAPI:
                 on_duplicate_detected=on_duplicate_detected,
                 on_finished=on_finished,
                 embed_artwork=resolved_embed_artwork,
-                auto_skip_duplicates=resolved_auto_skip
+                auto_skip_duplicates=resolved_auto_skip,
+                meta_cache_path=self._get_id3_cache_path(),
             )
             if hasattr(self.current_worker, "stats") and isinstance(self.current_worker.stats, dict):
                 self.current_worker.stats["is_active"] = True

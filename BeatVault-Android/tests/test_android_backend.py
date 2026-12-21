@@ -2180,6 +2180,56 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def test_smart_vault_mediastore_scan_and_mini_player_dismiss_ui(self):
+        from duplicate_detector import DuplicateDetector
+        import ffmpeg_bridge
+
+        self.assertEqual(
+            DuplicateDetector._split_artists("DJ Anemia x Sixnite, Alex"),
+            ["dj anemia", "sixnite", "alex"],
+        )
+
+        prev_querier = getattr(ffmpeg_bridge, "_mediastore_querier", None)
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        try:
+            # Simulate a song exported only to Public Music MediaStore (absent from private dir)
+            ffmpeg_bridge._mediastore_querier = lambda sub: [
+                {
+                    "uri": "content://media/external/audio/media/901",
+                    "name": "Kesariya - Arijit Singh.mp3",
+                    "title": "Kesariya",
+                    "artist": "Arijit Singh",
+                    "size_bytes": 4194304,
+                    "last_modified_ms": 1700000000000,
+                },
+                {
+                    "uri": "content://media/external/audio/media/902",
+                    "name": "Apna Bana Le (Slowed + Reverb) - Arijit Singh.mp3",
+                    "title": "Apna Bana Le (Slowed + Reverb)",
+                    "artist": "Arijit Singh",
+                    "size_bytes": 4000000,
+                    "last_modified_ms": 1700000000000,
+                },
+            ]
+            scan_res = api.scan_duplicates([
+                {"id": "1", "title": 'Kesariya - From "Brahmastra"', "artist": "Pritam, Arijit Singh"},
+                {"id": "2", "title": "Apna Bana Le", "artist": "Arijit Singh"},
+                {"id": "3", "title": "Apna Bana Le - Slowed & Reverb", "artist": "Arijit Singh"},
+            ])
+            self.assertTrue(scan_res["success"])
+            self.assertEqual(scan_res["duplicate_count"], 2)
+            self.assertIsNotNone(scan_res["tracks"][0]["duplicate_info"])
+            self.assertIsNone(scan_res["tracks"][1]["duplicate_info"])
+            self.assertIsNotNone(scan_res["tracks"][2]["duplicate_info"])
+        finally:
+            ffmpeg_bridge._mediastore_querier = prev_querier
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as fh:
+            mob_html = fh.read()
+        self.assertIn('id="miniPlayer" class="mini-player hidden"', mob_html)
+        self.assertIn('id="miniDismissBtn"', mob_html)
+        self.assertIn("stopAndDismissPlayback", mob_html)
+
 
 if __name__ == "__main__":
     unittest.main()

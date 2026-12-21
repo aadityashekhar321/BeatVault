@@ -352,6 +352,9 @@
     .header-collapsed {
       left: 4.5rem;
     }
+    #appPlayerBar.hidden {
+      display: none !important;
+    }
     .sidebar-collapsed .sidebar-section-pad {
       padding-left: 0.625rem;
       padding-right: 0.625rem;
@@ -525,7 +528,7 @@
   <!-- ============================================================ -->
   <!-- COLLAPSIBLE WORKSTATION SIDEBAR (Dynamic Rail)               -->
   <!-- ============================================================ -->
-  <aside id="appSidebar" class="sidebar-expanded fixed left-0 top-0 bottom-20 bg-surface-container-low z-30 flex flex-col justify-between pt-5 pb-4 border-r border-white/5 transition-all duration-300 ease-in-out shadow-2xl select-none overflow-y-auto overflow-x-hidden">
+  <aside id="appSidebar" class="sidebar-expanded fixed left-0 top-0 bottom-0 bg-surface-container-low z-30 flex flex-col justify-between pt-5 pb-4 border-r border-white/5 transition-all duration-300 ease-in-out shadow-2xl select-none overflow-y-auto overflow-x-hidden">
     <!-- Top Brand, Toggle & Navigation -->
     <div class="sidebar-section-pad flex flex-col gap-5 px-4">
       <!-- App Brand Row -->
@@ -655,7 +658,7 @@
   <!-- ============================================================ -->
   <!-- MAIN CONTENT CANVAS WRAPPER (Adaptive padding)              -->
   <!-- ============================================================ -->
-  <div id="mainWrapper" class="content-expanded transition-all duration-300 ease-in-out pb-24 min-h-screen">
+  <div id="mainWrapper" class="content-expanded transition-all duration-300 ease-in-out pb-8 min-h-screen">
     <main class="w-full px-6 lg:px-8 pt-20 pb-8">
 
       <!-- ======================================================== -->
@@ -1440,7 +1443,7 @@
   <!-- ============================================================ -->
   <!-- PERSISTENT BOTTOM PLAYER BAR (Height: h-20)                  -->
   <!-- ============================================================ -->
-  <footer id="appPlayerBar" class="fixed bottom-0 left-0 right-0 h-20 bg-surface-container/95 backdrop-blur-xl border-t border-white/5 z-40 px-6 flex items-center justify-between shadow-[0_-4px_24px_rgba(0,0,0,0.5)] select-none">
+  <footer id="appPlayerBar" class="hidden fixed bottom-0 left-0 right-0 h-20 bg-surface-container/95 backdrop-blur-xl border-t border-white/5 z-40 px-6 flex items-center justify-between shadow-[0_-4px_24px_rgba(0,0,0,0.5)] select-none">
     <!-- Left: Track Metadata & Artwork -->
     <div class="flex items-center gap-3.5 w-1/4 min-w-[200px]">
       <div class="relative w-12 h-12 rounded-xl overflow-hidden bg-surface-container-highest shrink-0 border border-white/10 group cursor-pointer" onclick="App.lyrics.open('cover')" title="Open Artwork Showcase">
@@ -1499,7 +1502,7 @@
     </div>
 
     <!-- Right: Mini Visualizer, Lyrics Drawer & Volume -->
-    <div class="flex items-center justify-end gap-3.5 w-1/4 min-w-[200px]">
+    <div class="flex items-center justify-end gap-3 w-1/4 min-w-[235px]">
       <!-- Mini Visualizer Canvas -->
       <canvas id="playerMiniVisualizer" width="50" height="20" class="hidden sm:block rounded opacity-80" title="Audio Spectrum" aria-hidden="true"></canvas>
 
@@ -1516,6 +1519,12 @@
         </button>
         <input id="playerVolume" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume" class="w-20 cursor-pointer h-1"/>
       </div>
+
+      <!-- Stop & Dismiss Player Bar Button -->
+      <div class="w-px h-5 bg-white/10 hidden sm:block shrink-0" aria-hidden="true"></div>
+      <button id="btnPlayerDismiss" type="button" class="w-8 h-8 rounded-full bg-surface-container-high/80 hover:bg-error/15 text-on-surface-variant hover:text-error flex items-center justify-center transition-colors shrink-0 border border-white/5 cursor-pointer" title="Stop &amp; Close Player" aria-label="Stop playback and hide player bar">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
     </div>
   </footer>
 
@@ -3362,7 +3371,12 @@
         }
         if (window.pywebview && window.pywebview.api && window.pywebview.api.scan_duplicates) {
           try {
-            const res = await window.pywebview.api.scan_duplicates(App.state.loadedTracks, folder);
+            const minimalTracks = App.state.loadedTracks.map(t => ({
+              id: t.id || '',
+              title: t.title || '',
+              artist: t.artist || ''
+            }));
+            const res = await window.pywebview.api.scan_duplicates(minimalTracks, folder);
             if (scanHandle) {
               scanHandle.finish(() => {
                 if (badgeWrap) badgeWrap.textContent = `${App.state.loadedTracks.length} Tracks`;
@@ -6034,6 +6048,80 @@
         });
       },
 
+      setPlayerBarVisible(visible) {
+        const isVisible = Boolean(visible);
+        const bar = document.getElementById('appPlayerBar');
+        const wrapper = document.getElementById('mainWrapper');
+        const sidebar = document.getElementById('appSidebar');
+        if (bar) {
+          bar.classList.toggle('hidden', !isVisible);
+        }
+        if (wrapper) {
+          wrapper.classList.toggle('pb-24', isVisible);
+          wrapper.classList.toggle('pb-8', !isVisible);
+        }
+        if (sidebar) {
+          sidebar.classList.toggle('bottom-20', isVisible);
+          sidebar.classList.toggle('bottom-0', !isVisible);
+        }
+      },
+
+      stopAndDismiss() {
+        this._loadSeq = (this._loadSeq || 0) + 1;
+        this._mediaEventsSeq = this._loadSeq;
+        this.loadingTrack = null;
+        this.isPlaying = false;
+        if (this.audio) {
+          try { this.audio.pause(); } catch (_) {}
+          try { this.audio.removeAttribute('src'); } catch (_) {}
+          try { this.audio.load(); } catch (_) {}
+        }
+        if (typeof this._setBufferingUI === 'function') {
+          this._setBufferingUI(false);
+        }
+        if (this.sleepTimerId) {
+          clearInterval(this.sleepTimerId);
+          this.sleepTimerId = null;
+        }
+        this.sleepMode = 'off';
+        this.sleepEndAt = 0;
+        this.syncHeaderQuickControlsUI();
+
+        App.visualizer.stop();
+        App.state.currentPlayback = null;
+        App.state.playbackQueue = [];
+        this.playHistory = [];
+        this.unplayedIndices = [];
+        this._shuffleInitialized = false;
+
+        const title = document.getElementById('playerTitle');
+        const artist = document.getElementById('playerArtist');
+        const cover = document.getElementById('playerCover');
+        const format = document.getElementById('playerFormatBadge');
+        if (title) title.textContent = 'No Track Selected';
+        if (artist) artist.textContent = 'Select a track to play';
+        if (format) format.textContent = 'Standby';
+        this.applyCoverImage(cover, '', 'p-2');
+        this.resetScrubberUI(null);
+        this.updatePlayIcon(false);
+        this.syncRowIndicators();
+        this.syncNowPlayingMetadata();
+
+        if (this.isQueueDrawerOpen && typeof this.toggleQueueDrawer === 'function') {
+          this.toggleQueueDrawer(false);
+        }
+        if (App.state.lyrics && App.state.lyrics.isOpen && typeof App.lyrics.close === 'function') {
+          App.lyrics.close();
+        }
+        if ('mediaSession' in navigator) {
+          try {
+            navigator.mediaSession.playbackState = 'none';
+            navigator.mediaSession.metadata = null;
+          } catch (_) {}
+        }
+        this.setPlayerBarVisible(false);
+      },
+
       syncPlaybackQueue(sourceList) {
         App.state.playbackQueue = Array.isArray(sourceList) ? [...sourceList] : [];
         this._shuffleInitialized = false;
@@ -6284,6 +6372,9 @@
 
         const btnLike = document.getElementById('btnPlayerLike');
         if (btnLike) btnLike.addEventListener('click', () => this.toggleFavorite());
+
+        const btnDismiss = document.getElementById('btnPlayerDismiss');
+        if (btnDismiss) btnDismiss.addEventListener('click', () => this.stopAndDismiss());
 
         [document.getElementById('playerSeek'), document.getElementById('nowPlayingSeek')].forEach(seek => {
           if (seek) {
@@ -6837,6 +6928,7 @@
           }
         }
         App.state.currentPlayback = track;
+        this.setPlayerBarVisible(true);
 
         if (this.audio) {
           this.audio.pause();

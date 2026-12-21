@@ -1261,10 +1261,10 @@ class AndroidAppAPI:
             "freed_mb": round(freed_bytes / (1024 * 1024), 2),
         }
 
-    def _get_enriched_saf_entries(self, custom_tree_uri: str) -> List[Dict[str, Any]]:
+    def _get_enriched_saf_entries(self, custom_tree_uri: str, force_refresh: bool = False) -> List[Dict[str, Any]]:
         if not custom_tree_uri:
             return []
-        saf_entries = self._list_saf_files_cached(custom_tree_uri, force_refresh=True)
+        saf_entries = self._list_saf_files_cached(custom_tree_uri, force_refresh=force_refresh)
         if not saf_entries:
             return []
         with self._meta_lock:
@@ -1284,18 +1284,72 @@ class AndroidAppAPI:
                 enriched_saf.append(entry)
         return enriched_saf
 
+    def _get_enriched_vault_entries(
+        self,
+        settings: Dict[str, Any],
+        target_dir: str,
+        force_refresh: bool = False,
+    ) -> List[Dict[str, Any]]:
+        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        if custom_tree_uri:
+            return self._get_enriched_saf_entries(custom_tree_uri, force_refresh=force_refresh)
+        if not bool(settings.get("export_public_music", True)):
+            return []
+
+        public_subfolder = str(settings.get("public_subfolder") or "BeatVault").strip() or "BeatVault"
+        ms_entries = self._query_owned_mediastore_audio(public_subfolder)
+        if not ms_entries:
+            return []
+
+        seen_local: set = set()
+        if target_dir and os.path.isdir(target_dir):
+            try:
+                for entry in os.scandir(target_dir):
+                    if entry.is_file():
+                        seen_local.add(entry.name.lower())
+            except Exception:
+                pass
+
+        with self._meta_lock:
+            saf_meta_map = self._load_json_cache("saf_meta_cache.json")
+
+        enriched_ms: List[Dict[str, Any]] = []
+        for ms_item in ms_entries:
+            name = str(ms_item.get("name") or "").strip()
+            uri = str(ms_item.get("uri") or "").strip()
+            if not name or not uri or name.lower() in seen_local:
+                continue
+            merged = dict(ms_item)
+            meta = saf_meta_map.get(uri)
+            if isinstance(meta, dict) and (meta.get("title") or meta.get("artist")):
+                if meta.get("title"):
+                    merged["title"] = meta["title"]
+                if meta.get("artist"):
+                    merged["artist"] = meta["artist"]
+            else:
+                ms_art = str(merged.get("artist") or "").strip()
+                if ms_art == "<unknown>":
+                    merged["artist"] = ""
+            enriched_ms.append(merged)
+        return enriched_ms
+
     def scan_duplicates(self, tracks: List[Dict[str, Any]], folder: str = "") -> Dict[str, Any]:
         if not isinstance(tracks, list):
             return {"success": False, "error": "Tracks must be a list"}
         settings = self.get_settings().get("settings", {})
         target_dir = self._resolve_safe_folder(folder or settings.get("destination_folder"))
         os.makedirs(target_dir, exist_ok=True)
-        custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
-        saf_entries = self._get_enriched_saf_entries(custom_tree_uri)
+        vault_entries = self._get_enriched_vault_entries(settings, target_dir, force_refresh=False)
 
         saf_sig = tuple(
-            (str(e.get("uri") or ""), int(e.get("size_bytes") or 0), int(e.get("last_modified_ms") or 0))
-            for e in saf_entries
+            (
+                str(e.get("uri") or ""),
+                int(e.get("size_bytes") or 0),
+                int(e.get("last_modified_ms") or 0),
+                str(e.get("title") or ""),
+                str(e.get("artist") or ""),
+            )
+            for e in vault_entries
         )
         id3_cache_path = os.path.join(self._app_files_dir, "cache", "id3_meta_cache.json")
 
@@ -1305,13 +1359,13 @@ class AndroidAppAPI:
                 if detector is None or detector.target_directory != target_dir:
                     detector = DuplicateDetector(
                         target_dir,
-                        extra_entries=saf_entries,
+                        extra_entries=vault_entries,
                         meta_cache_path=id3_cache_path,
                     )
                     self._cached_detector = detector
                     self._cached_saf_sig = saf_sig
                 elif self._cached_saf_sig != saf_sig:
-                    detector.refresh_cache(extra_entries=saf_entries)
+                    detector.refresh_cache(extra_entries=vault_entries)
                     self._cached_saf_sig = saf_sig
 
                 dups = detector.check_duplicates_batch(tracks)
@@ -1383,7 +1437,7 @@ class AndroidAppAPI:
         export_pub = bool(settings.get("export_public_music", True))
         custom_tree_uri = str(settings.get("custom_tree_uri") or "").strip()
         public_subfolder = str(settings.get("public_subfolder") or "BeatVault").strip() or "BeatVault"
-        saf_entries = self._get_enriched_saf_entries(custom_tree_uri)
+        saf_entries = self._get_enriched_vault_entries(settings, target_folder, force_refresh=False)
 
         # Clear stale events from previous sessions while preserving monotonic sequence numbering
         with self._event_lock:
@@ -1461,6 +1515,7 @@ class AndroidAppAPI:
             wifi_only=bool(settings.get("wifi_only", False)),
             connectivity_check_fn=ffmpeg_bridge.get_network_state,
             on_cover_ready=self.save_cached_cover,
+            meta_cache_path=os.path.join(self._app_files_dir, "cache", "id3_meta_cache.json"),
         )
 
         self._worker_thread = threading.Thread(target=self.current_worker.run, daemon=True)
