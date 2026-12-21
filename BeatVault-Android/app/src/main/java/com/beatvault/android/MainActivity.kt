@@ -568,7 +568,7 @@ class MainActivity : AppCompatActivity() {
                     val key = keys.next()
                     val value = targetHeaders.optString(key, "")
                     if (key.isNullOrBlank() || value.isBlank()) continue
-                    val lower = key.lowercase()
+                    val lower = key.lowercase(java.util.Locale.ROOT)
                     if (lower == "range" || lower == "host" || lower == "connection" || lower == "accept-encoding" || lower == "content-length") {
                         continue
                     }
@@ -659,16 +659,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (conn == null || statusCode >= 400) {
+            val readyConn = conn
+            if (readyConn == null || statusCode >= 400) {
                 val failCode = if (statusCode == 416) 416 else 502
-                val errHeaders = HashMap(noStoreError).apply {
-                    if (failCode == 416) {
-                        val cr = conn?.getHeaderField("Content-Range")
-                        if (!cr.isNullOrBlank()) put("Content-Range", cr)
-                    }
-                    put("Content-Length", "0")
+                val errHeaders = HashMap<String, String>(noStoreError)
+                if (failCode == 416) {
+                    val cr = readyConn?.getHeaderField("Content-Range")
+                    if (!cr.isNullOrBlank()) errHeaders["Content-Range"] = cr
                 }
-                conn?.disconnect()
+                errHeaders["Content-Length"] = "0"
+                readyConn?.disconnect()
+                conn = null
                 return WebResourceResponse(
                     "application/json",
                     "UTF-8",
@@ -679,29 +680,28 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            val rawMime = conn.contentType ?: target.optString("mime", "audio/mp4")
+            val rawMime = readyConn.contentType ?: target.optString("mime", "audio/mp4")
             val cleanMime = rawMime.substringBefore(";").trim().ifBlank { "audio/mp4" }
-            val reason = conn.responseMessage?.takeIf { it.isNotBlank() }
+            val reason = readyConn.responseMessage?.takeIf { it.isNotBlank() }
                 ?: if (statusCode == 206) "Partial Content" else "OK"
 
-            val respHeaders = HashMap<String, String>().apply {
-                val cl = conn.getHeaderField("Content-Length")
-                if (!cl.isNullOrBlank()) put("Content-Length", cl)
-                val cr = conn.getHeaderField("Content-Range")
-                if (!cr.isNullOrBlank()) put("Content-Range", cr)
-                put("Accept-Ranges", conn.getHeaderField("Accept-Ranges")?.takeIf { it.isNotBlank() } ?: "bytes")
-                put("Cache-Control", "no-store")
-                put("Access-Control-Allow-Origin", APP_ORIGIN)
-                put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
-            }
+            val respHeaders = HashMap<String, String>()
+            val cl = readyConn.getHeaderField("Content-Length")
+            if (!cl.isNullOrBlank()) respHeaders["Content-Length"] = cl
+            val cr = readyConn.getHeaderField("Content-Range")
+            if (!cr.isNullOrBlank()) respHeaders["Content-Range"] = cr
+            respHeaders["Accept-Ranges"] = readyConn.getHeaderField("Accept-Ranges")?.takeIf { it.isNotBlank() } ?: "bytes"
+            respHeaders["Cache-Control"] = "no-store"
+            respHeaders["Access-Control-Allow-Origin"] = APP_ORIGIN
+            respHeaders["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges"
 
             if (request.method.equals("HEAD", ignoreCase = true)) {
-                conn.disconnect()
+                readyConn.disconnect()
+                conn = null
                 return WebResourceResponse(cleanMime, null, statusCode, reason, respHeaders, ByteArrayInputStream(ByteArray(0)))
             }
 
-            val activeConn = conn
-            val buffered = BufferedInputStream(activeConn.inputStream, 32768)
+            val buffered = BufferedInputStream(readyConn.inputStream, 32768)
             val stream = object : FilterInputStream(buffered) {
                 @Volatile
                 private var closed = false
@@ -711,7 +711,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         super.close()
                     } finally {
-                        activeConn.disconnect()
+                        readyConn.disconnect()
                     }
                 }
             }
