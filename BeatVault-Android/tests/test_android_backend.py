@@ -2800,6 +2800,15 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "trendingError",
             "App.eq.connectFailed",
             'data-lib-count="playlists"',
+            'id="plHeroBg"',
+            "media-tile-more-btn::after",
+            'id="plOfflineBarFill"',
+            'id="homePlaylistsCountPill"',
+            'id="discoverClearQueryBtn"',
+            'id="plReorderBtn"',
+            "moveMobilePlaylistTrack(",
+            "createHomeSkeletonTiles(",
+            "Added ✓",
         ):
             self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 tab/playlist fix token missing: {token}")
 

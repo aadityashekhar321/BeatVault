@@ -716,9 +716,18 @@
       border: 2px solid #0b0e14;
     }
     .bv-eq-grid {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 0.625rem;
+    }
+    .bv-eq-grid::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0.5rem;
+      top: 50%;
+      border-top: 1px dashed rgba(255, 255, 255, 0.14);
+      pointer-events: none;
     }
     .bv-eq-wrap {
       position: relative;
@@ -735,6 +744,16 @@
       gap: 0.45rem;
       align-items: center;
     }
+    @property --bv-tab-fade-s {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @property --bv-tab-fade-e {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
     .bv-tablist-scroll {
       display: flex;
       flex-wrap: nowrap;
@@ -743,8 +762,22 @@
       overflow-x: auto;
       scrollbar-width: none;
       scroll-snap-type: inline proximity;
-      scroll-padding-inline: 16px;
-      padding-bottom: 4px;
+      scroll-padding-inline: 24px;
+      padding-bottom: 6px;
+      --bv-fade-size: 2.25rem;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--bv-tab-fade-s) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--bv-tab-fade-e) 100% no-repeat no-clip;
+      animation: bv-tab-fade-in linear both, bv-tab-fade-out linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--bv-fade-size), calc(100% - var(--bv-fade-size)) 100%;
+    }
+    @keyframes bv-tab-fade-in {
+      to { --bv-tab-fade-s: var(--bv-fade-size); }
+    }
+    @keyframes bv-tab-fade-out {
+      from { --bv-tab-fade-e: var(--bv-fade-size); }
     }
     .bv-tablist-scroll::-webkit-scrollbar {
       display: none;
@@ -759,7 +792,7 @@
       content: "";
       position: absolute;
       inset-inline: 14px;
-      bottom: -3px;
+      bottom: -2px;
       border-block-end: 2px solid var(--primary);
       border-radius: 9999px;
       pointer-events: none;
@@ -903,26 +936,35 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 1.15rem;
-      padding: 1.15rem 1.25rem;
+      padding: 1.25rem 1.35rem;
       margin-bottom: 0.9rem;
-      border-radius: 1rem;
+      border-radius: 1.1rem;
       overflow: hidden;
-      background: linear-gradient(135deg, rgb(var(--primary-rgb) / 0.16), rgba(20, 24, 34, 0.92) 56%, rgba(56, 189, 248, 0.1));
+      background: linear-gradient(135deg, rgb(var(--primary-rgb) / 0.16), rgba(20, 24, 34, 0.94) 56%, rgba(56, 189, 248, 0.1));
       border: 1px solid rgb(var(--primary-rgb) / 0.28);
       cursor: pointer;
-      transition: border-color 0.2s ease, transform 0.2s ease;
+      transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
-    .bv-discover-hero:hover {
+    .bv-discover-hero:hover,
+    .bv-discover-hero:focus-within {
       border-color: rgb(var(--primary-rgb) / 0.55);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
       transform: translateY(-1px);
     }
+    .bv-discover-row:focus-visible,
+    .bv-media-grid > article:focus-visible,
+    .bv-discover-hero:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
     .bv-discover-hero-art {
-      width: 88px;
-      height: 88px;
+      width: 92px;
+      height: 92px;
       aspect-ratio: 1 / 1;
-      border-radius: 0.875rem;
+      border-radius: 0.9rem;
       object-fit: cover;
       flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
     }
     .bv-rank-badge {
@@ -971,6 +1013,17 @@
     #addToPlaylistList,
     #nowPlayingQueueList {
       overscroll-behavior: contain;
+      container-type: scroll-state;
+    }
+    .bv-playlist-hero-bg {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      filter: blur(36px) saturate(1.3);
+      opacity: 0.22;
+      transform: scale(1.18);
+      pointer-events: none;
     }
 
     /* Modal Backdrop */
@@ -1181,7 +1234,10 @@
           <div class="pointer-events-none absolute -right-16 -top-16 w-72 h-72 rounded-full bg-primary/10 blur-3xl"></div>
           <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div class="flex flex-col gap-1.5 min-w-0">
-              <span class="text-[11px] font-bold uppercase tracking-widest text-primary">BeatVault Studio Player</span>
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <span class="text-[11px] font-bold uppercase tracking-widest text-primary">BeatVault Studio Player</span>
+                <span id="homeVaultStatsBadge" class="px-2.5 py-0.5 rounded-full bg-surface-container-high/90 border border-white/10 text-[10px] font-mono font-bold text-secondary">0 Vault Songs</span>
+              </div>
               <h1 id="homeGreetingTitle" class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">Good evening</h1>
               <p class="text-xs text-on-surface-variant max-w-xl">Stream full-length online audio, discover regional charts, inspect full Spotify/YouTube playlists, and archive offline with synced lyrics.</p>
             </div>
@@ -1368,6 +1424,10 @@
         <div class="bg-surface-container-low rounded-2xl p-4 border border-white/5 shadow-md">
           <div class="flex items-center justify-between gap-3 flex-wrap px-4 pb-3 border-b border-white/5">
             <div class="flex items-center gap-2.5 flex-wrap">
+              <button type="button" id="btnDiscoverClearQuery" onclick="App.discover.clearSearchQuery()" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface text-[11px] font-semibold border border-white/10 transition-colors">
+                <span class="material-symbols-outlined text-[14px]">arrow_back</span>
+                <span>Charts</span>
+              </button>
               <span id="discoverResultsHeading" class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Trending Tracks</span>
               <span id="discoverSourceBadge" class="px-2 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-[10px] font-bold text-primary">Apple Music Most-Played</span>
             </div>
@@ -1380,6 +1440,12 @@
             </div>
           </div>
           <div id="discoverSpotlight" class="mt-3 empty:hidden"></div>
+          <div id="discoverColumnsHeader" class="hidden bv-discover-row px-4 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/70">
+            <span>#</span>
+            <span>Title &amp; Artist</span>
+            <span class="hidden md:block">Album</span>
+            <span class="text-right">Actions</span>
+          </div>
           <div id="discoverTrackList" class="flex flex-col gap-1.5 mt-2"></div>
         </div>
       </section>
@@ -1389,21 +1455,32 @@
       <!-- ======================================================== -->
       <section id="view-playlist" class="view-panel hidden flex flex-col gap-6">
         <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary/15 via-surface-container-low to-surface-container p-6 lg:p-8 border border-white/5 shadow-md flex flex-col gap-5">
-          <div class="flex items-center justify-between gap-3">
+          <div id="playlistHeroBg" class="hidden bv-playlist-hero-bg" aria-hidden="true"></div>
+          <div class="relative z-10 flex items-center justify-between gap-3">
             <button type="button" id="btnPlaylistBack" onclick="App.nav.goBackFromPlaylist()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface text-xs font-semibold border border-white/10 transition-colors">
               <span class="material-symbols-outlined text-[16px]">arrow_back</span>
               <span id="playlistBackLabel">Back to Home</span>
             </button>
+            <button type="button" id="btnPlaylistReorder" onclick="App.playlists.toggleReorderMode()" aria-pressed="false" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface text-xs font-semibold border border-white/10 transition-colors" title="Reorder tracks inside playlist">
+              <span class="material-symbols-outlined text-[15px]">swap_vert</span>
+              <span>Reorder</span>
+            </button>
           </div>
-          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div class="relative z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div class="flex items-center gap-5 min-w-0">
               <div id="playlistViewCover" class="w-28 h-28 rounded-2xl bg-surface-container-highest border border-white/10 overflow-hidden shrink-0 flex items-center justify-center shadow-lg">
                 <span class="material-symbols-outlined text-4xl text-primary">queue_music</span>
               </div>
-              <div class="flex flex-col gap-1.5 min-w-0">
+              <div class="flex flex-col gap-1.5 min-w-0 flex-1">
                 <span class="text-[11px] font-bold uppercase tracking-widest text-primary">Custom Playlist</span>
                 <h1 id="playlistViewTitle" class="text-2xl lg:text-4xl font-extrabold text-on-surface tracking-tight truncate">My Playlist</h1>
                 <p id="playlistViewMeta" class="text-xs text-on-surface-variant">0 tracks</p>
+                <div id="playlistOfflineProgressWrap" class="hidden mt-1 max-w-xs flex items-center gap-2">
+                  <div class="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div id="playlistOfflineBar" class="h-full bg-primary rounded-full transition-all duration-300" style="width:0%"></div>
+                  </div>
+                  <span id="playlistOfflinePct" class="text-[10px] font-mono text-primary tabular-nums">0% offline</span>
+                </div>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -1429,6 +1506,12 @@
           </div>
         </div>
         <div class="bg-surface-container-low rounded-2xl p-4 border border-white/5 shadow-md">
+          <div id="playlistColumnsHeader" class="hidden bv-discover-row px-4 pb-2 mb-1 border-b border-white/5 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/70">
+            <span>#</span>
+            <span>Track</span>
+            <span class="hidden md:block">Album</span>
+            <span class="text-right">Actions</span>
+          </div>
           <div id="playlistViewTracks" class="flex flex-col gap-1.5"></div>
         </div>
       </section>
@@ -3745,11 +3828,17 @@
         }
         if (clearBtn && searchInput) {
           clearBtn.addEventListener('click', () => {
-            searchInput.value = '';
-            clearBtn.classList.add('hidden');
-            App.state.discoverQuery = '';
-            this.load('', App.state.discoverCategory || 'trending', App.state.discoverRegion);
+            this.clearSearchQuery();
           });
+        }
+        const catScroll = document.getElementById('discoverCategoryPills');
+        if (catScroll) {
+          catScroll.addEventListener('wheel', (e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && catScroll.scrollWidth > catScroll.clientWidth) {
+              e.preventDefault();
+              catScroll.scrollLeft += e.deltaY;
+            }
+          }, { passive: false });
         }
 
         const regionBtns = document.querySelectorAll('.discover-region-btn');
@@ -3827,6 +3916,15 @@
         if (App.ingest && App.ingest.isRealApiReady()) {
           this.refreshHomeFeeds();
         }
+      },
+
+      clearSearchQuery() {
+        const searchInput = document.getElementById('discoverSearchInput');
+        const clearBtn = document.getElementById('btnDiscoverClear');
+        if (searchInput) searchInput.value = '';
+        if (clearBtn) clearBtn.classList.add('hidden');
+        App.state.discoverQuery = '';
+        this.load('', App.state.discoverCategory || 'trending', App.state.discoverRegion);
       },
 
       syncRegionPills() {
@@ -4189,18 +4287,22 @@
         const list = document.getElementById('discoverTrackList');
         const spot = document.getElementById('discoverSpotlight');
         const countEl = document.getElementById('discoverResultsCount');
+        const colsHeader = document.getElementById('discoverColumnsHeader');
+        const clearQueryBtn = document.getElementById('btnDiscoverClearQuery');
         const allTracks = App.state.discoverTracks || [];
         const visibleEntries = [];
         allTracks.forEach((t, origIdx) => {
           if (this.hideSaved && this.isTrackDownloaded(t)) return;
           visibleEntries.push({ track: t, origIdx });
         });
+        if (clearQueryBtn) clearQueryBtn.classList.toggle('hidden', !Boolean(App.state.discoverQuery));
         const hideSavedBtn = document.getElementById('btnDiscoverHideSaved');
         if (hideSavedBtn) hideSavedBtn.setAttribute('aria-pressed', String(Boolean(this.hideSaved)));
         const playAllBtn = document.getElementById('btnDiscoverPlayAll');
         const shuffleBtn = document.getElementById('btnDiscoverShuffle');
         if (playAllBtn) playAllBtn.disabled = visibleEntries.length === 0;
         if (shuffleBtn) shuffleBtn.disabled = visibleEntries.length === 0;
+        if (colsHeader) colsHeader.classList.toggle('hidden', visibleEntries.length === 0);
         if (countEl) {
           countEl.textContent = this.lastError && allTracks.length === 0
             ? 'Connection unavailable'
@@ -4255,7 +4357,7 @@
               topDlHtml = `<button type="button" onclick="event.stopPropagation(); App.discover.downloadTrack(${topIdx})" class="px-3.5 py-2 rounded-full bg-surface-container-high hover:bg-primary-container text-on-surface hover:text-on-primary-container text-xs font-bold flex items-center gap-1.5 border border-white/10 transition-all"><span class="material-symbols-outlined text-[16px]">download</span><span>Save Offline</span></button>`;
             }
             spot.innerHTML = `
-              <article class="bv-discover-hero" onclick="App.discover.playTrack(${topIdx})">
+              <article tabindex="0" role="button" class="bv-discover-hero" onclick="App.discover.playTrack(${topIdx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.playTrack(${topIdx});}">
                 <div class="bv-discover-hero-bg" style="background-image:url('${safeHeroCover}')" aria-hidden="true"></div>
                 <img src="${safeHeroCover}" alt="" class="relative z-10 bv-discover-hero-art bg-surface-container-highest" onerror="App.ui.fallbackImage(this)"/>
                 <div class="relative z-10 flex-1 min-w-0 flex flex-col gap-1">
@@ -4273,13 +4375,13 @@
                     <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">${topPlaying ? 'graphic_eq' : 'play_arrow'}</span>
                     <span>${topPlaying ? 'Playing' : `Play #${rankNum}`}</span>
                   </button>
-                  <button type="button" onclick="App.discover.toggleLike(${topIdx})" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary border border-white/10 flex items-center justify-center transition-colors" title="Favorite" aria-label="Favorite #1 track" aria-pressed="${topLiked}">
+                  <button type="button" onclick="App.discover.toggleLike(${topIdx})" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary border border-white/10 flex items-center justify-center transition-colors" title="Favorite" aria-label="Favorite #${rankNum} track" aria-pressed="${topLiked}">
                     <span class="material-symbols-outlined text-[18px] ${topLiked ? 'text-primary' : ''}" style="${topLiked ? "font-variation-settings: 'FILL' 1;" : ''}">${topLiked ? 'favorite' : 'favorite_border'}</span>
                   </button>
-                  <button type="button" onclick="App.playlists.openPicker(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary border border-white/10 flex items-center justify-center transition-colors" title="Add to Playlist" aria-label="Add #1 track to playlist">
+                  <button type="button" onclick="App.playlists.openPicker(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary border border-white/10 flex items-center justify-center transition-colors" title="Add to Playlist" aria-label="Add #${rankNum} track to playlist">
                     <span class="material-symbols-outlined text-[18px]">library_add</span>
                   </button>
-                  <button type="button" onclick="App.queueManager.add(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-colors" title="Add to Queue" aria-label="Add #1 track to queue">
+                  <button type="button" onclick="App.queueManager.add(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-colors" title="Add to Queue" aria-label="Add #${rankNum} track to queue">
                     <span class="material-symbols-outlined text-[18px]">playlist_add</span>
                   </button>
                   ${topDlHtml}
@@ -4333,7 +4435,7 @@
           }
 
           return `
-            <div class="group ${perfCls} bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} transition-all cursor-pointer" onclick="App.discover.playTrack(${idx})">
+            <div tabindex="0" role="button" class="group ${perfCls} bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} transition-all cursor-pointer" onclick="App.discover.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.playTrack(${idx});}">
               <div class="flex items-center">
                 ${isPlaying ? `
                   <div class="flex items-end gap-0.5 h-4">
@@ -4374,9 +4476,27 @@
         }).join('');
       },
 
+      _renderHomeSkeletonCards(count = 6) {
+        return Array.from({ length: count }).map(() => `
+          <div class="rounded-2xl p-3 bg-surface-container-low border border-white/5 flex flex-col gap-2.5" aria-hidden="true">
+            <div class="aspect-square rounded-xl bv-skel-bone w-full"></div>
+            <div class="flex flex-col gap-1.5">
+              <div class="bv-skel-bone h-3 w-4/5 rounded"></div>
+              <div class="bv-skel-bone h-2.5 w-3/5 rounded"></div>
+            </div>
+          </div>
+        `).join('');
+      },
+
       renderHome() {
         this.updateGreeting();
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        const statsBadge = document.getElementById('homeVaultStatsBadge');
+        if (statsBadge) {
+          const vCnt = (App.state.libraryTracks || []).length;
+          const pCnt = (App.state.playlists || []).length;
+          statsBadge.textContent = `${vCnt} Vault ${vCnt === 1 ? 'Song' : 'Songs'} · ${pCnt} ${pCnt === 1 ? 'Playlist' : 'Playlists'}`;
+        }
 
         // 1. Recently Played
         const recentSec = document.getElementById('homeRecentSection');
@@ -4387,16 +4507,16 @@
             recentSec.classList.remove('hidden');
             recentSec.classList.add('flex');
             recentGrid.innerHTML = recent.slice(0, 6).map((t, idx) => `
-              <div onclick="App.player.playRecent(${idx})" class="group flex items-center gap-3 p-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 cursor-pointer transition-all">
+              <button type="button" onclick="App.player.playRecent(${idx})" class="group w-full text-left flex items-center gap-3 p-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 hover:border-primary/30 cursor-pointer transition-all">
                 <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-12 h-12 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
                 <div class="flex-1 min-w-0">
                   <div class="text-xs font-bold text-on-surface truncate">${esc(t.title || 'Unknown')}</div>
                   <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
                 </div>
-                <button type="button" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-glow-primary shrink-0 mr-1" aria-label="Play recent">
+                <span class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity shadow-glow-primary shrink-0 mr-1" aria-hidden="true">
                   <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
-                </button>
-              </div>
+                </span>
+              </button>
             `).join('');
           } else {
             recentSec.classList.add('hidden');
@@ -4418,7 +4538,7 @@
               const safeErr = (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(errMsg) : errMsg;
               recGrid.innerHTML = `<div class="col-span-full py-6 flex flex-col items-center justify-center gap-2 text-center text-xs text-on-surface-variant"><span>${safeErr}</span><button type="button" onclick="App.discover.loadRecommendations(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 transition-colors">Retry Mix</button></div>`;
             } else {
-              recGrid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Connect online to load your personalized mix...</div>`;
+              recGrid.innerHTML = this._renderHomeSkeletonCards(6);
             }
           } else {
             recGrid.innerHTML = recTracks.map((t, idx) => this._renderHomeCard(t, idx, 'playRecommended', 'downloadRecommended')).join('');
@@ -4438,7 +4558,7 @@
             if (trErr) {
               trendingGrid.innerHTML = `<div class="col-span-full py-6 flex flex-col items-center justify-center gap-2 text-center text-xs text-on-surface-variant"><span>${esc(trErr)}</span><button type="button" onclick="App.discover.loadHomeTrending()" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 transition-colors">Retry Charts</button></div>`;
             } else {
-              trendingGrid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Loading regional trending charts...</div>`;
+              trendingGrid.innerHTML = this._renderHomeSkeletonCards(6);
             }
           } else {
             trendingGrid.innerHTML = trendingPool.map((t, idx) => this._renderHomeCard(t, idx, 'playHomeTrending', 'downloadHomeTrending')).join('');
@@ -4478,7 +4598,7 @@
                 ? App.playlists.formatStats(pTracks)
                 : `${pTracks.length} tracks`;
               return `
-                <button type="button" onclick="App.playlists.openByIndex(${idx})" class="group w-full text-left flex items-center gap-3 p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 cursor-pointer transition-all">
+                <button type="button" onclick="App.playlists.openByIndex(${idx})" class="group w-full text-left flex items-center gap-3 p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 hover:border-primary/30 cursor-pointer transition-all">
                   <div class="w-12 h-12 rounded-lg bg-surface-container-highest flex items-center justify-center overflow-hidden shrink-0">
                     ${covHtml}
                   </div>
@@ -4486,7 +4606,7 @@
                     <div class="text-xs font-bold text-on-surface truncate">${esc(p.name)}</div>
                     <div class="text-[11px] text-on-surface-variant truncate">${esc(statsText)}</div>
                   </div>
-                  <span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary text-[18px] mr-1">chevron_right</span>
+                  <span class="material-symbols-outlined text-on-surface-variant group-hover:text-primary text-[18px] mr-1 transition-colors">chevron_right</span>
                 </button>
               `;
             }).join('');
@@ -4505,20 +4625,31 @@
               </div>
             `;
           } else {
-            libGrid.innerHTML = libTracks.map((t, idx) => `
-              <article onclick="App.library.playTrack(${idx})" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border border-white/5 cursor-pointer transition-all flex flex-col gap-2.5">
-                <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-                  <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
-                  <button type="button" class="bv-card-actions absolute bottom-2 right-2 w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play from vault">
-                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
-                  </button>
-                </div>
-                <div class="min-w-0">
-                  <div class="text-xs font-bold text-on-surface truncate">${esc(t.title || 'Unknown')}</div>
-                  <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
-                </div>
-              </article>
-            `).join('');
+            const cur = App.state.currentPlayback;
+            libGrid.innerHTML = libTracks.map((t, idx) => {
+              const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+              const fmt = (t.quality && String(t.quality).toUpperCase().includes('FLAC')) ? 'FLAC' : 'MP3';
+              return `
+                <article tabindex="0" role="button" onclick="App.library.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.library.playTrack(${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
+                  <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
+                    <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                    <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm border border-white/10 text-[9px] font-mono font-bold ${fmt === 'FLAC' ? 'text-primary' : 'text-on-surface-variant'}">${fmt}</span>
+                    <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1.5">
+                      <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.state.libraryTracks[${idx}])" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add ${esc(t.title || 'track')} to Up Next queue">
+                        <span class="material-symbols-outlined text-[16px]">playlist_add</span>
+                      </button>
+                      <button type="button" onclick="event.stopPropagation(); App.library.playTrack(${idx})" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play ${esc(t.title || 'track')} from vault">
+                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold ${isPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(t.title || 'Unknown')}</div>
+                    <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+                  </div>
+                </article>
+              `;
+            }).join('');
           }
         }
       },
@@ -4536,13 +4667,17 @@
         const saved = this.isTrackDownloaded(t);
         const cur = App.state.currentPlayback;
         const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+        const rankPill = playMethod === 'playHomeTrending'
+          ? `<span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[10px] font-mono font-extrabold ${idx === 0 ? 'text-amber-300' : 'text-on-surface'}">#${idx + 1}</span>`
+          : '';
         const matchChip = (playMethod === 'playRecommended' && t.match_reason)
           ? `<span class="bv-match-pill" title="${esc(t.match_reason)}">${esc(t.match_reason)}</span>`
           : '';
         return `
-          <article onclick="App.discover.${playMethod}(${idx})" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5'} cursor-pointer transition-all flex flex-col gap-2.5">
+          <article tabindex="0" role="button" onclick="App.discover.${playMethod}(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.${playMethod}(${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
             <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
               <img src="${esc(t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+              ${rankPill}
               <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1.5">
                 <button type="button" onclick="event.stopPropagation(); App.discover.queueFromPool('${playMethod}', ${idx})" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add to Up Next queue">
                   <span class="material-symbols-outlined text-[16px]">playlist_add</span>
@@ -4641,6 +4776,28 @@
       _formMode: 'create',
       _showAllHome: false,
       _pendingDeleteId: '',
+      _reorderMode: false,
+
+      toggleReorderMode() {
+        this._reorderMode = !this._reorderMode;
+        this.renderActive();
+      },
+
+      moveTrack(idx, delta) {
+        const pl = this.getActive();
+        if (!pl || !Array.isArray(pl.tracks)) return;
+        const target = idx + delta;
+        if (idx < 0 || target < 0 || target >= pl.tracks.length) return;
+        const tmp = pl.tracks[idx];
+        pl.tracks[idx] = pl.tracks[target];
+        pl.tracks[target] = tmp;
+        pl.updatedAt = Date.now();
+        this.save();
+        if (App.player && App.player.playbackContext === 'playlist') {
+          App.player.syncPlaybackQueue(pl.tracks);
+        }
+        this.renderActive();
+      },
 
       init() {
         try {
@@ -4880,6 +5037,12 @@
         const titleEl = document.getElementById('playlistViewTitle');
         const metaEl = document.getElementById('playlistViewMeta');
         const coverEl = document.getElementById('playlistViewCover');
+        const heroBg = document.getElementById('playlistHeroBg');
+        const colsEl = document.getElementById('playlistColumnsHeader');
+        const progWrap = document.getElementById('playlistOfflineProgressWrap');
+        const progBar = document.getElementById('playlistOfflineBar');
+        const progPct = document.getElementById('playlistOfflinePct');
+        const reorderBtn = document.getElementById('btnPlaylistReorder');
         const listEl = document.getElementById('playlistViewTracks');
         const playBtn = document.getElementById('btnPlaylistPlay');
         const shufBtn = document.getElementById('btnPlaylistShuffle');
@@ -4889,9 +5052,14 @@
         const delBtn = document.getElementById('btnPlaylistDelete');
 
         if (!pl) {
+          this._reorderMode = false;
           if (titleEl) titleEl.textContent = 'Playlist Not Found';
           if (metaEl) metaEl.textContent = 'Select or create a playlist to view its tracks';
           if (coverEl) coverEl.innerHTML = `<span class="material-symbols-outlined text-4xl text-primary">queue_music</span>`;
+          if (heroBg) { heroBg.classList.add('hidden'); heroBg.style.backgroundImage = ''; }
+          if (colsEl) colsEl.classList.add('hidden');
+          if (progWrap) progWrap.classList.add('hidden');
+          if (reorderBtn) { reorderBtn.disabled = true; reorderBtn.setAttribute('aria-pressed', 'false'); }
           if (playBtn) playBtn.disabled = true;
           if (shufBtn) shufBtn.disabled = true;
           if (dlBtn) dlBtn.disabled = true;
@@ -4914,11 +5082,36 @@
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
         if (titleEl) titleEl.textContent = pl.name;
         const tracks = pl.tracks || [];
+        if (tracks.length < 2) this._reorderMode = false;
         const missingCount = tracks.filter(t => !(App.discover && App.discover.isTrackDownloaded(t))).length;
+        const offlinePct = tracks.length > 0 ? Math.round(((tracks.length - missingCount) / tracks.length) * 100) : 0;
         if (metaEl) metaEl.textContent = this.formatStats(tracks);
         if (coverEl) {
           coverEl.innerHTML = this.renderCoverHtml(tracks, 'text-4xl text-primary');
         }
+        if (heroBg) {
+          const heroArt = tracks.map(t => t && (t.cover_url || t.cover_data_url)).find(u => u && /^(?:https?:\/\/|\/|\.\.\/|data:image\/(?:png|jpeg|jpg|webp|gif);)/i.test(String(u)));
+          if (heroArt) {
+            heroBg.style.backgroundImage = `url('${String(heroArt).replace(/["'()\\\r\n]/g, encodeURIComponent)}')`;
+            heroBg.classList.remove('hidden');
+          } else {
+            heroBg.classList.add('hidden');
+            heroBg.style.backgroundImage = '';
+          }
+        }
+        if (progWrap && progBar && progPct) {
+          progWrap.classList.toggle('hidden', tracks.length === 0);
+          progBar.style.width = `${offlinePct}%`;
+          progPct.textContent = `${offlinePct}% offline`;
+        }
+        if (reorderBtn) {
+          reorderBtn.disabled = tracks.length < 2;
+          reorderBtn.setAttribute('aria-pressed', String(this._reorderMode));
+          reorderBtn.classList.toggle('bg-primary-container', this._reorderMode);
+          reorderBtn.classList.toggle('text-on-primary-container', this._reorderMode);
+          reorderBtn.classList.toggle('border-primary/40', this._reorderMode);
+        }
+        if (colsEl) colsEl.classList.toggle('hidden', tracks.length === 0);
         if (playBtn) playBtn.disabled = tracks.length === 0;
         if (shufBtn) shufBtn.disabled = tracks.length === 0;
         if (renBtn) renBtn.disabled = false;
@@ -4947,6 +5140,7 @@
           return;
         }
         const cur = App.state.currentPlayback;
+        const canReorder = this._reorderMode && tracks.length >= 2;
         listEl.innerHTML = tracks.map((t, idx) => {
           const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
           const dur = App.discover ? App.discover.formatDurationLabel(t) : (t.duration_formatted || t.duration || '--:--');
@@ -4960,6 +5154,12 @@
           } else {
             dlCell = `<button type="button" onclick="event.stopPropagation(); App.player.downloadTrackObject(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Download track" aria-label="Download ${esc(t.title || 'track')}"><span class="material-symbols-outlined text-[16px]">download</span></button>`;
           }
+          const reorderBtns = canReorder ? `
+            <div class="inline-flex items-center gap-0.5 mr-1 bg-surface-container-lowest/80 rounded-full px-1 py-0.5 border border-white/10" onclick="event.stopPropagation()">
+              <button type="button" ${idx === 0 ? 'disabled' : ''} onclick="App.playlists.moveTrack(${idx}, -1)" class="w-6 h-6 rounded-full hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-primary" title="Move Up" aria-label="Move ${esc(t.title || 'track')} up"><span class="material-symbols-outlined text-[14px]">arrow_upward</span></button>
+              <button type="button" ${idx === tracks.length - 1 ? 'disabled' : ''} onclick="App.playlists.moveTrack(${idx}, 1)" class="w-6 h-6 rounded-full hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-primary" title="Move Down" aria-label="Move ${esc(t.title || 'track')} down"><span class="material-symbols-outlined text-[14px]">arrow_downward</span></button>
+            </div>
+          ` : '';
           return `
             <div onclick="App.playlists.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.playlists.playTrack(${idx});}" tabindex="0" role="button" class="group bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} cursor-pointer transition-all">
               <div class="text-xs ${isPlaying ? 'text-primary font-bold' : 'text-on-surface-variant'} tabular-nums">${isPlaying ? '▶' : idx + 1}</div>
@@ -4971,8 +5171,9 @@
                 </div>
               </div>
               <div class="hidden md:block text-xs text-on-surface-variant truncate pr-2">${esc(t.album || 'Single')}</div>
-              <div class="flex items-center justify-end gap-2">
-                <span class="text-xs text-on-surface-variant tabular-nums">${esc(dur)}</span>
+              <div class="flex items-center justify-end gap-1.5">
+                ${reorderBtns}
+                <span class="text-xs text-on-surface-variant tabular-nums mr-1">${esc(dur)}</span>
                 ${dlCell}
                 <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface transition-colors" title="Add to Queue" aria-label="Add ${esc(t.title || 'track')} to Up Next queue"><span class="material-symbols-outlined text-[16px]">playlist_add</span></button>
                 <button type="button" onclick="event.stopPropagation(); App.playlists.removeTrack(${idx})" class="p-1.5 rounded-full text-on-surface-variant hover:text-error transition-colors" title="Remove from Playlist" aria-label="Remove ${esc(t.title || 'track')} from playlist"><span class="material-symbols-outlined text-[16px]">close</span></button>
@@ -5172,11 +5373,16 @@
             list.innerHTML = `<div class="text-xs text-on-surface-variant py-3 text-center">No playlists yet. Create one below!</div>`;
           } else {
             list.innerHTML = pls.map((p, idx) => {
-              const hasTrack = (p.tracks || []).some(t => App.player && App.player.isSameTrack(t, track));
+              const pTracks = p.tracks || [];
+              const hasTrack = pTracks.some(t => App.player && App.player.isSameTrack(t, track));
+              const miniArt = this.renderCoverHtml(pTracks, 'text-primary text-[16px]');
               return `
-                <button type="button" onclick="App.playlists.addTrackToByIndex(${idx})" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface transition-colors">
-                  <span class="truncate">${esc(p.name)}</span>
-                  <span class="text-[11px] ${hasTrack ? 'text-primary font-bold' : 'text-on-surface-variant'}">${hasTrack ? 'Added' : `${(p.tracks || []).length} tracks`}</span>
+                <button type="button" onclick="App.playlists.addTrackToByIndex(${idx})" class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 text-xs font-semibold text-on-surface transition-colors">
+                  <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div class="w-8 h-8 rounded-lg bg-surface-container-highest overflow-hidden shrink-0 flex items-center justify-center">${miniArt}</div>
+                    <span class="truncate">${esc(p.name)}</span>
+                  </div>
+                  <span class="inline-flex items-center gap-1 text-[11px] shrink-0 ${hasTrack ? 'text-primary font-bold' : 'text-on-surface-variant'}">${hasTrack ? '<span class="material-symbols-outlined text-[15px]">check_circle</span><span>Added</span>' : `${pTracks.length} track${pTracks.length === 1 ? '' : 's'}`}</span>
                 </button>
               `;
             }).join('');
@@ -5462,6 +5668,7 @@
         if (toggle) toggle.checked = this.enabled;
         document.querySelectorAll('.eq-preset-btn').forEach(b => {
           const active = b.getAttribute('data-eq') === this.preset;
+          b.setAttribute('aria-pressed', String(active));
           b.classList.toggle('bg-primary-container', active);
           b.classList.toggle('text-on-primary-container', active);
           b.classList.toggle('font-bold', active);

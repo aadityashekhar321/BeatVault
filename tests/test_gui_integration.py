@@ -1040,6 +1040,14 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "homeTrendingError",
             "addNext(",
             "parsed.preset === 'custom'",
+            "bv-tab-fade-s",
+            'id="homeVaultStatsBadge"',
+            'id="btnDiscoverClearQuery"',
+            'id="btnPlaylistReorder"',
+            'id="playlistOfflineBar"',
+            "_renderHomeSkeletonCards(",
+            "toggleReorderMode()",
+            "moveTrack(",
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 tab/playlist fix token missing: {token}")
 

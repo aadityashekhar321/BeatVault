@@ -623,6 +623,17 @@
       border: 1px solid var(--border);
     }
 
+    @property --bv-m-fade-s {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @property --bv-m-fade-e {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
     .chip-row {
       display: flex;
       gap: 8px;
@@ -630,7 +641,21 @@
       padding-bottom: 4px;
       scrollbar-width: none;
       scroll-snap-type: inline proximity;
-      scroll-padding-inline: 12px;
+      scroll-padding-inline: 18px;
+      --bv-m-fade-size: 1.75rem;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--bv-m-fade-s) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--bv-m-fade-e) 100% no-repeat no-clip;
+      animation: bv-m-fade-in linear both, bv-m-fade-out linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--bv-m-fade-size), calc(100% - var(--bv-m-fade-size)) 100%;
+    }
+    @keyframes bv-m-fade-in {
+      to { --bv-m-fade-s: var(--bv-m-fade-size); }
+    }
+    @keyframes bv-m-fade-out {
+      from { --bv-m-fade-e: var(--bv-m-fade-size); }
     }
     .chip-row::-webkit-scrollbar { display: none; }
 
@@ -2107,7 +2132,16 @@
       overflow-x: auto;
       padding: 2px 2px 6px;
       scroll-snap-type: x proximity;
+      scroll-padding-inline: 18px;
       scrollbar-width: none;
+      --bv-m-fade-size: 1.5rem;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--bv-m-fade-s) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--bv-m-fade-e) 100% no-repeat no-clip;
+      animation: bv-m-fade-in linear both, bv-m-fade-out linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--bv-m-fade-size), calc(100% - var(--bv-m-fade-size)) 100%;
     }
 
     .h-scroll-strip::-webkit-scrollbar {
@@ -2158,6 +2192,33 @@
       width: 100%;
     }
 
+    .media-tile-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(11, 14, 22, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(6px);
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #f8fafc;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .media-tile-badge.is-gold {
+      color: #fde047;
+      border-color: rgba(250, 204, 21, 0.45);
+    }
+
+    .media-tile-badge.is-accent {
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
     .media-tile-art {
       width: 100%;
       aspect-ratio: 1 / 1;
@@ -2184,6 +2245,12 @@
       cursor: pointer;
       backdrop-filter: blur(6px);
       z-index: 2;
+    }
+
+    .media-tile-more-btn::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
     }
 
     .media-tile-more-btn:focus-visible {
@@ -2230,9 +2297,41 @@
     }
 
     .home-region-strip .chip-btn {
-      min-block-size: 34px;
-      padding: 0 10px;
+      min-block-size: 40px;
+      padding: 0 12px;
       font-size: 11px;
+    }
+
+    .pl-hero-card {
+      position: relative;
+      overflow: hidden;
+    }
+
+    .pl-hero-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .pl-progress-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .pl-progress-rail {
+      flex: 1;
+      height: 4px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .pl-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.25s ease;
     }
 
     .pl-mosaic-2x2 {
@@ -2586,6 +2685,7 @@
     }
 
     .eq-grid {
+      position: relative;
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 8px;
@@ -2594,6 +2694,19 @@
       background: var(--bg-void);
       border: 1px solid var(--border);
       margin: 8px 0 12px;
+    }
+
+    .eq-grid::before {
+      content: "";
+      position: absolute;
+      inset-inline: 10px;
+      top: 50%;
+      border-top: 1px dashed rgba(255, 255, 255, 0.14);
+      pointer-events: none;
+    }
+
+    #npQueueList, #atpList {
+      overscroll-behavior: contain;
     }
 
     .eq-band-col {
@@ -2758,9 +2871,12 @@
     <!-- SCREEN 0: HOME DASHBOARD -->
     <section id="view-home" class="view-panel active" aria-labelledby="home-heading">
       <div class="home-hero-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="section-kicker" style="margin:0;">Mobile Command Center</div>
-          <span id="homeVaultPill" class="badge-mini">0 Offline Songs</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span id="homePlaylistsCountPill" class="badge-mini">0 Playlists</span>
+            <span id="homeVaultPill" class="badge-mini">0 Offline Songs</span>
+          </div>
         </div>
         <h1 id="home-heading" style="margin:6px 0 4px;">Good Evening</h1>
         <p id="homeSubtitle" class="subtitle" style="margin-bottom:0;">Stream global charts, curate playlists, or extract lossless MP3/FLAC straight to your phone.</p>
@@ -2888,6 +3004,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
           <div style="min-width:0;flex:1 1 160px;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="discoverClearQueryBtn" class="btn-ghost hidden" style="min-block-size:32px;padding:0 10px;font-size:11px;">← Charts</button>
               <h2 id="discoverResultsTitle" style="margin:0;">Top Charts</h2>
               <span id="discoverSourceBadge" class="badge-mini">Apple Music Charts</span>
             </div>
@@ -2899,7 +3016,7 @@
           </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <button type="button" id="discoverHideSavedBtn" class="chip-btn" style="min-block-size:34px;padding:0 11px;font-size:11px;" aria-pressed="false">Unarchived Only</button>
+          <button type="button" id="discoverHideSavedBtn" class="chip-btn" style="min-block-size:40px;padding:0 12px;font-size:11px;" aria-pressed="false">Unarchived Only</button>
         </div>
 
         <div id="discoverSpotlight" class="hidden"></div>
@@ -2913,29 +3030,37 @@
 
     <!-- SCREEN 0C: CUSTOM PLAYLIST DETAIL -->
     <section id="view-playlist" class="view-panel" aria-labelledby="plTitleHeading">
-      <div class="card-elevated">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
-          <button type="button" id="plBackBtn" class="btn-ghost" style="min-block-size:40px;font-size:12px;">← Library Playlists</button>
-          <div style="display:flex;gap:6px;">
-            <button type="button" id="plRenameBtn" class="btn-ghost" style="min-block-size:40px;font-size:12px;">Rename</button>
-            <button type="button" id="plDeleteBtn" class="btn-danger-outline" style="min-block-size:40px;font-size:12px;padding:0 10px;">Delete</button>
+      <div class="card-elevated pl-hero-card">
+        <div id="plHeroBg" class="discover-spotlight-bg hidden" aria-hidden="true"></div>
+        <div class="pl-hero-inner">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+            <button type="button" id="plBackBtn" class="btn-ghost" style="min-block-size:40px;font-size:12px;">← Library Playlists</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="plReorderBtn" class="chip-btn" aria-pressed="false" style="min-block-size:40px;padding:0 10px;font-size:11px;">Order</button>
+              <button type="button" id="plRenameBtn" class="btn-ghost" style="min-block-size:40px;font-size:12px;">Rename</button>
+              <button type="button" id="plDeleteBtn" class="btn-danger-outline" style="min-block-size:40px;font-size:12px;padding:0 10px;">Delete</button>
+            </div>
           </div>
-        </div>
-        <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
-          <div id="plCoverBox" style="width:68px;height:68px;border-radius:14px;overflow:hidden;flex-shrink:0;background:var(--bg-void);border:1px solid rgba(255,255,255,0.08);">
-            <img id="plCoverImg" src="assets/icon-192.png" alt="Playlist artwork" style="width:100%;height:100%;object-fit:cover;display:block;">
+          <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
+            <div id="plCoverBox" style="width:68px;height:68px;border-radius:14px;overflow:hidden;flex-shrink:0;background:var(--bg-void);border:1px solid rgba(255,255,255,0.08);box-shadow:0 8px 20px rgba(0,0,0,0.45);">
+              <img id="plCoverImg" src="assets/icon-192.png" alt="Playlist artwork" style="width:100%;height:100%;object-fit:cover;display:block;">
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div class="section-kicker" style="margin-bottom:2px;">Custom Playlist</div>
+              <h1 id="plTitleHeading" style="font-size:20px;margin:0 0 2px;" class="truncate">Playlist</h1>
+              <div id="plDescText" class="subtitle" style="margin-bottom:4px;font-size:12px;">—</div>
+              <div id="plStatsText" class="mono" style="font-size:11px;color:var(--accent);">0 tracks</div>
+              <div id="plOfflineBarWrap" class="pl-progress-row hidden">
+                <div class="pl-progress-rail"><div id="plOfflineBarFill" class="pl-progress-fill" style="width:0%"></div></div>
+                <span id="plOfflinePctText" class="mono" style="font-size:10px;color:var(--accent);">0%</span>
+              </div>
+            </div>
           </div>
-          <div style="min-width:0;flex:1;">
-            <div class="section-kicker" style="margin-bottom:2px;">Custom Playlist</div>
-            <h1 id="plTitleHeading" style="font-size:20px;margin:0 0 2px;" class="truncate">Playlist</h1>
-            <div id="plDescText" class="subtitle" style="margin-bottom:4px;font-size:12px;">—</div>
-            <div id="plStatsText" class="mono" style="font-size:11px;color:var(--accent);">0 tracks</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="plPlayAllBtn" class="btn-primary" style="flex:1;min-inline-size:110px;">Play All</button>
+            <button type="button" id="plShuffleBtn" class="btn-ghost" style="min-block-size:46px;">Shuffle</button>
+            <button type="button" id="plDownloadMissingBtn" class="btn-ghost" style="flex:1;min-inline-size:130px;min-block-size:46px;">Download Missing</button>
           </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="plPlayAllBtn" class="btn-primary" style="flex:1;min-inline-size:110px;">Play All</button>
-          <button type="button" id="plShuffleBtn" class="btn-ghost" style="min-block-size:46px;">Shuffle</button>
-          <button type="button" id="plDownloadMissingBtn" class="btn-ghost" style="flex:1;min-inline-size:130px;min-block-size:46px;">Download Missing</button>
         </div>
       </div>
 
@@ -4084,6 +4209,7 @@
         upNextQueue: [],
         playlists: [],
         activePlaylistId: '',
+        playlistReorderMode: false,
         playlistFormMode: { mode: 'create', playlistId: '', initialTracks: [] },
         pendingPlaylistAddTracks: [],
         discover: {
@@ -4958,11 +5084,16 @@
           box.appendChild(empty);
           return;
         }
+        var pendTracks = Array.isArray(App.pendingPlaylistAddTracks) ? App.pendingPlaylistAddTracks : [];
         App.playlists.forEach(function (pl) {
           var btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'btn-ghost';
-          btn.style.cssText = 'width:100%;justify-content:space-between;padding:10px 12px;min-block-size:48px;text-align:left;';
+          btn.style.cssText = 'width:100%;justify-content:flex-start;gap:10px;padding:8px 12px;min-block-size:50px;text-align:left;';
+          var plTracks = (pl.tracks || []).map(function (t) { return normalizeTrackPayload(t, pl.name); });
+          var artBox = document.createElement('div');
+          artBox.style.cssText = 'width:34px;height:34px;border-radius:8px;overflow:hidden;flex-shrink:0;background:var(--bg-void);border:1px solid rgba(255,255,255,0.08);';
+          artBox.appendChild(buildPlaylistCoverNode(plTracks, 34));
           var left = document.createElement('div');
           left.className = 'truncate';
           left.style.flex = '1';
@@ -4973,13 +5104,26 @@
           var cnt = document.createElement('div');
           cnt.className = 'mono';
           cnt.style.cssText = 'font-size:10px;color:var(--text-secondary);';
-          var trCount = (pl.tracks || []).length;
+          var trCount = plTracks.length;
           cnt.textContent = trCount + ' track' + (trCount === 1 ? '' : 's');
           left.append(nm, cnt);
+          var allAlreadyAdded = pendTracks.length > 0 && pendTracks.every(function (pt) {
+            var ptKey = normalizeTrackKeyPart(pt.title) + '|' + normalizeTrackKeyPart(pt.artist);
+            return (pl.tracks || []).some(function (x) {
+              if (pt.file_path && x.file_path === pt.file_path) return true;
+              if (pt.id && x.id && pt.id === x.id) return true;
+              return ptKey !== '|' && (normalizeTrackKeyPart(x.title) + '|' + normalizeTrackKeyPart(x.artist)) === ptKey;
+            });
+          });
           var badge = document.createElement('span');
           badge.className = 'badge-mini';
-          badge.textContent = '+ Add';
-          btn.append(left, badge);
+          if (allAlreadyAdded) {
+            badge.style.cssText = 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent-border);';
+            badge.textContent = 'Added ✓';
+          } else {
+            badge.textContent = '+ Add';
+          }
+          btn.append(artBox, left, badge);
           btn.addEventListener('click', function () {
             addTracksIntoPlaylist(pl.id, App.pendingPlaylistAddTracks);
             el('addToPlaylistDialog').close();
@@ -5017,6 +5161,9 @@
       }
 
       function openPlaylistDetail(playlistId, returnView) {
+        if (App.activePlaylistId !== playlistId) {
+          App.playlistReorderMode = false;
+        }
         App.activePlaylistId = playlistId;
         if (returnView && returnView !== 'playlist') {
           App.playlistReturnView = returnView;
@@ -5024,6 +5171,18 @@
           App.playlistReturnView = App.view;
         }
         switchView('playlist');
+      }
+
+      function moveMobilePlaylistTrack(idx, delta) {
+        var pl = App.playlists.find(function (p) { return p.id === App.activePlaylistId; });
+        if (!pl || !Array.isArray(pl.tracks)) return;
+        var nextIdx = idx + delta;
+        if (idx < 0 || idx >= pl.tracks.length || nextIdx < 0 || nextIdx >= pl.tracks.length) return;
+        var moved = pl.tracks.splice(idx, 1)[0];
+        pl.tracks.splice(nextIdx, 0, moved);
+        pl.updated_at = Date.now();
+        pl.updatedAt = pl.updated_at;
+        savePlaylistsLocalAndSync();
       }
 
       function buildPlaylistCoverNode(tracks, sizePx) {
@@ -5122,6 +5281,42 @@
           el('plCoverImg').onerror = function () { el('plCoverImg').src = 'assets/icon-192.png'; };
         }
 
+        var heroBg = el('plHeroBg');
+        if (heroBg) {
+          var firstArtTrack = tracks.find(function (t) { return t && (t.cover_data_url || t.cover_url); });
+          var safePlBg = firstArtTrack ? sanitizeCssBgUrl(firstArtTrack.cover_data_url || firstArtTrack.cover_url) : '';
+          if (safePlBg) {
+            heroBg.style.backgroundImage = 'url("' + safePlBg + '")';
+            heroBg.classList.remove('hidden');
+          } else {
+            heroBg.style.backgroundImage = '';
+            heroBg.classList.add('hidden');
+          }
+        }
+
+        var barWrap = el('plOfflineBarWrap');
+        var barFill = el('plOfflineBarFill');
+        var pctTxt = el('plOfflinePctText');
+        if (barWrap && barFill && pctTxt) {
+          if (tracks.length > 0) {
+            var offlinePct = Math.round((offlineCount / tracks.length) * 100);
+            barWrap.classList.remove('hidden');
+            barFill.style.width = offlinePct + '%';
+            pctTxt.textContent = offlinePct + '% OFFLINE';
+          } else {
+            barWrap.classList.add('hidden');
+          }
+        }
+
+        var reorderBtn = el('plReorderBtn');
+        var canOrder = tracks.length >= 2;
+        if (!canOrder) App.playlistReorderMode = false;
+        if (reorderBtn) {
+          reorderBtn.disabled = !canOrder;
+          reorderBtn.setAttribute('aria-pressed', String(Boolean(App.playlistReorderMode)));
+          reorderBtn.textContent = App.playlistReorderMode ? 'Done Order' : 'Order';
+        }
+
         var missingCount = tracks.filter(function (t) { return !t.file_path; }).length;
         if (el('plPlayAllBtn')) el('plPlayAllBtn').disabled = tracks.length === 0;
         if (el('plShuffleBtn')) el('plShuffleBtn').disabled = tracks.length === 0;
@@ -5172,14 +5367,6 @@
           mainBtn.append(img, meta);
           mainBtn.addEventListener('click', function () { playTrackList(tracks, idx); });
 
-          var dlBtn = document.createElement('button');
-          dlBtn.type = 'button';
-          dlBtn.className = 'bv-dl-pill';
-          dlBtn.dataset.dlTrackKey = getTrackStableKey(tr);
-          dlBtn._bvTrackRef = tr;
-          applyDownloadButtonState(dlBtn, tr, 'Save');
-          dlBtn.addEventListener('click', function () { downloadSingleTrackObj(tr); });
-
           var remBtn = document.createElement('button');
           remBtn.type = 'button';
           remBtn.className = 'icon-btn';
@@ -5194,7 +5381,37 @@
             showToast('Removed "' + tr.title + '" from "' + pl.name + '"');
           });
 
-          row.append(mainBtn, dlBtn, remBtn);
+          if (App.playlistReorderMode && canOrder) {
+            var upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'icon-btn';
+            upBtn.disabled = idx === 0;
+            upBtn.style.cssText = 'min-block-size:40px;min-inline-size:38px;border:1px solid var(--border);background:var(--bg-elevated);';
+            upBtn.setAttribute('aria-label', 'Move ' + tr.title + ' up');
+            upBtn.innerHTML = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"/></svg>';
+            upBtn.addEventListener('click', function () { moveMobilePlaylistTrack(idx, -1); });
+
+            var dnBtn = document.createElement('button');
+            dnBtn.type = 'button';
+            dnBtn.className = 'icon-btn';
+            dnBtn.disabled = idx === tracks.length - 1;
+            dnBtn.style.cssText = 'min-block-size:40px;min-inline-size:38px;border:1px solid var(--border);background:var(--bg-elevated);';
+            dnBtn.setAttribute('aria-label', 'Move ' + tr.title + ' down');
+            dnBtn.innerHTML = '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>';
+            dnBtn.addEventListener('click', function () { moveMobilePlaylistTrack(idx, 1); });
+
+            row.append(mainBtn, upBtn, dnBtn, remBtn);
+          } else {
+            var dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'bv-dl-pill';
+            dlBtn.dataset.dlTrackKey = getTrackStableKey(tr);
+            dlBtn._bvTrackRef = tr;
+            applyDownloadButtonState(dlBtn, tr, 'Save');
+            dlBtn.addEventListener('click', function () { downloadSingleTrackObj(tr); });
+
+            row.append(mainBtn, dlBtn, remBtn);
+          }
           list.appendChild(row);
         });
       }
@@ -5417,6 +5634,9 @@
         var tracks = visibleEntries.map(function (e) { return e.track; });
         if (el('discoverHideSavedBtn')) {
           el('discoverHideSavedBtn').setAttribute('aria-pressed', String(Boolean(App.discover.hideSaved)));
+        }
+        if (el('discoverClearQueryBtn')) {
+          el('discoverClearQueryBtn').classList.toggle('hidden', !String(App.discover.query || '').trim());
         }
         if (App.discover.error) {
           if (errCard) {
@@ -5794,6 +6014,13 @@
           img.onerror = function () { img.src = 'assets/icon-192.png'; };
           thumbWrap.appendChild(img);
         }
+        if (o.topBadge) {
+          var topPill = document.createElement('span');
+          topPill.className = 'media-tile-badge' +
+            (o.topBadgeTone === 'gold' ? ' is-gold' : (o.topBadgeTone === 'accent' ? ' is-accent' : ''));
+          topPill.textContent = o.topBadge;
+          thumbWrap.appendChild(topPill);
+        }
 
         var title = document.createElement('div');
         title.className = 'media-tile-title truncate';
@@ -5827,6 +6054,29 @@
         return card;
       }
 
+      function createHomeSkeletonTiles(count) {
+        var frag = document.createDocumentFragment();
+        var n = Math.max(1, Number(count) || 5);
+        for (var i = 0; i < n; i++) {
+          var card = document.createElement('article');
+          card.className = 'media-tile-card';
+          card.setAttribute('aria-hidden', 'true');
+          card.style.pointerEvents = 'none';
+          var art = document.createElement('div');
+          art.className = 'bv-skel-bone';
+          art.style.cssText = 'width:100%;aspect-ratio:1;border-radius:10px;margin-bottom:8px;';
+          var l1 = document.createElement('div');
+          l1.className = 'bv-skel-bone bv-skel-line';
+          l1.style.cssText = 'width:78%;margin-bottom:5px;';
+          var l2 = document.createElement('div');
+          l2.className = 'bv-skel-bone bv-skel-line bv-skel-line--sm';
+          l2.style.cssText = 'width:54%;';
+          card.append(art, l1, l2);
+          frag.appendChild(card);
+        }
+        return frag;
+      }
+
       function renderHome() {
         var hr = new Date().getHours();
         var greet = hr < 12 ? 'Good Morning' : (hr < 17 ? 'Good Afternoon' : 'Good Evening');
@@ -5834,6 +6084,10 @@
         if (el('homeVaultPill')) {
           var n = App.libraryTracks.length;
           el('homeVaultPill').textContent = n + ' Offline Song' + (n === 1 ? '' : 's');
+        }
+        if (el('homePlaylistsCountPill')) {
+          var plCnt = App.playlists.length;
+          el('homePlaylistsCountPill').textContent = plCnt + ' Playlist' + (plCnt === 1 ? '' : 's');
         }
         renderDiscoverRegionChips();
         syncInspectAvailabilityBanners();
@@ -5848,7 +6102,7 @@
           App.recentPlays.slice(0, 12).forEach(function (tr, i) {
             recList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Cloud', function () {
               playTrackList(App.recentPlays.slice(), i);
-            }, { menuTrack: tr }));
+            }, { menuTrack: tr, topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
           });
         }
 
@@ -5876,11 +6130,13 @@
             fyRetry.addEventListener('click', function () { loadRecommendations(true); });
             fyErr.append(fyErrTxt, fyRetry);
             fyList.appendChild(fyErr);
+          } else if (!fyTracks.length) {
+            fyList.appendChild(createHomeSkeletonTiles(5));
           } else {
             fyTracks.slice(0, 12).forEach(function (tr, i) {
               fyList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Mix', function () {
                 playTrackList(fyTracks, i);
-              }, { menuTrack: tr, matchReason: tr.match_reason || '' }));
+              }, { menuTrack: tr, matchReason: tr.match_reason || '', topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
             });
           }
         }
@@ -5928,17 +6184,18 @@
               trErrWrap.append(trErrTxt, trRetry);
               trList.appendChild(trErrWrap);
             } else {
-              var trHint = document.createElement('div');
-              trHint.className = 'muted-txt';
-              trHint.style.cssText = 'font-size:12px;padding:12px 4px;';
+              var trHint = document.createElement('span');
+              trHint.className = 'visually-hidden';
               trHint.textContent = 'Loading ' + (REGION_LABELS[App.discover.region] || 'regional') + ' charts...';
               trList.appendChild(trHint);
+              trList.appendChild(createHomeSkeletonTiles(6));
             }
           } else {
             trend.forEach(function (tr, i) {
-              trList.appendChild(createMediaTileCard(tr, '#' + (i + 1), function () {
+              var durHint = (tr.duration && tr.duration !== '0:00') ? tr.duration : '';
+              trList.appendChild(createMediaTileCard(tr, durHint, function () {
                 playTrackList(trendSource.slice(), i);
-              }, { menuTrack: tr }));
+              }, { menuTrack: tr, topBadge: '#' + (i + 1), topBadgeTone: i < 3 ? 'gold' : '' }));
             });
           }
         }
@@ -5951,9 +6208,11 @@
           vList.replaceChildren();
           var vaultSlice = App.libraryTracks.slice(0, 12);
           vaultSlice.forEach(function (tr, i) {
+            var qFmt = String(tr.quality || 'MP3').toUpperCase();
+            var isFlac = qFmt.indexOf('FLAC') !== -1;
             vList.appendChild(createMediaTileCard(tr, tr.quality || 'MP3', function () {
               playTrackList(vaultSlice, i);
-            }, { menuTrack: tr }));
+            }, { menuTrack: tr, topBadge: isFlac ? 'FLAC' : 'MP3', topBadgeTone: isFlac ? 'accent' : '' }));
           });
         }
       }
@@ -8811,7 +9070,37 @@
               App.upNextQueue.splice(uIdx, 1);
               syncPlayerUI();
             });
-            uRow.append(uMain, uRem);
+            if (App.upNextQueue.length > 1) {
+              var uUp = document.createElement('button');
+              uUp.type = 'button';
+              uUp.className = 'icon-btn';
+              uUp.disabled = uIdx === 0;
+              uUp.style.cssText = 'min-block-size:40px;min-inline-size:36px;';
+              uUp.setAttribute('aria-label', 'Move ' + (ut.title || 'track') + ' earlier in Up Next');
+              uUp.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"/></svg>';
+              uUp.addEventListener('click', function () {
+                if (uIdx <= 0) return;
+                var mv = App.upNextQueue.splice(uIdx, 1)[0];
+                App.upNextQueue.splice(uIdx - 1, 0, mv);
+                syncPlayerUI();
+              });
+              var uDn = document.createElement('button');
+              uDn.type = 'button';
+              uDn.className = 'icon-btn';
+              uDn.disabled = uIdx === App.upNextQueue.length - 1;
+              uDn.style.cssText = 'min-block-size:40px;min-inline-size:36px;';
+              uDn.setAttribute('aria-label', 'Move ' + (ut.title || 'track') + ' later in Up Next');
+              uDn.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>';
+              uDn.addEventListener('click', function () {
+                if (uIdx >= App.upNextQueue.length - 1) return;
+                var mv = App.upNextQueue.splice(uIdx, 1)[0];
+                App.upNextQueue.splice(uIdx + 1, 0, mv);
+                syncPlayerUI();
+              });
+              uRow.append(uMain, uUp, uDn, uRem);
+            } else {
+              uRow.append(uMain, uRem);
+            }
             list.appendChild(uRow);
           });
 
@@ -9698,6 +9987,13 @@
             renderDiscoverList();
           });
         }
+        if (el('discoverClearQueryBtn')) {
+          el('discoverClearQueryBtn').addEventListener('click', function () {
+            if (el('discoverSearchInput')) el('discoverSearchInput').value = '';
+            if (el('discoverClearSearchBtn')) el('discoverClearSearchBtn').classList.add('hidden');
+            loadDiscover({ query: '', genre: 'charts' });
+          });
+        }
         if (el('discoverRetryBtn')) {
           el('discoverRetryBtn').addEventListener('click', function () {
             loadDiscover({ keepQuery: true });
@@ -9717,6 +10013,12 @@
               });
             }
             switchView(target);
+          });
+        }
+        if (el('plReorderBtn')) {
+          el('plReorderBtn').addEventListener('click', function () {
+            App.playlistReorderMode = !App.playlistReorderMode;
+            renderPlaylistDetail();
           });
         }
         if (el('plRenameBtn')) {
