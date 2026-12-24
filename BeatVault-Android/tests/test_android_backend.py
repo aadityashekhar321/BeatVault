@@ -2783,6 +2783,26 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertNotIn("#libraryTrackList", mob_html)
         self.assertNotIn("stashedState", mob_html)
 
+    def test_v182_mobile_playlists_discover_eq_hardening(self):
+        """Verify Mobile v1.8.2 Playlist CRUD/delete-confirm/return-nav, Discover, and 5-Band EQ touch hardening."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            "sanitizeMobilePlaylistTrack",
+            "playlistReturnView",
+            "pendingDeletePlaylistId",
+            'id="plExploreLibraryBtn"',
+            "options.batchTitle",
+            "touch-action: none;",
+            "minmax(136px, 1fr)",
+            "topOrigRank",
+            "trendingError",
+            "App.eq.connectFailed",
+            'data-lib-count="playlists"',
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 tab/playlist fix token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()

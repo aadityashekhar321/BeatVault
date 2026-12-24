@@ -931,7 +931,14 @@ class UserPlaylistStore:
             "audio_preview", "preview_url", "url", "source_url", "direct_source_url",
             "file_path", "filePath", "source", "quality",
         )
-        cleaned = {k: track[k] for k in allowed if k in track and track[k] is not None}
+        cleaned = {}
+        for k in allowed:
+            if k not in track or track[k] is None:
+                continue
+            val = track[k]
+            if k == "cover_data_url" and isinstance(val, str) and val.startswith("data:") and len(val) > 1024:
+                continue
+            cleaned[k] = val
         cleaned["title"] = title
         cleaned["artist"] = str(track.get("artist") or "Unknown Artist").strip()
         return cleaned
@@ -962,13 +969,17 @@ class UserPlaylistStore:
                 created_at = int(item.get("createdAt") or item.get("created_at") or now_ms)
             except (TypeError, ValueError):
                 created_at = now_ms
+            try:
+                updated_at = int(item.get("updatedAt") or item.get("updated_at") or created_at)
+            except (TypeError, ValueError):
+                updated_at = created_at
             result.append({
                 "id": pid,
                 "name": name,
                 "description": desc,
                 "tracks": tracks,
                 "createdAt": created_at,
-                "updatedAt": now_ms,
+                "updatedAt": updated_at,
             })
         return result
 

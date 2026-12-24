@@ -991,6 +991,58 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(token, gui_html, f"Expected Desktop audit hardening token missing: {token}")
 
+    def test_v182_playlists_discover_eq_and_home_controls_hardening(self):
+        """Verify Desktop v1.8.2 Playlist, Discover, Home, Up Next, and 5-Band EQ hardening fixes."""
+        import tempfile
+        import shutil
+        from discover_service import UserPlaylistStore
+
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            pl_path = os.path.join(tmp_dir, "playlists.json")
+            store = UserPlaylistStore(pl_path)
+            huge_blob = "data:image/png;base64," + ("A" * 2048)
+            store.save([{
+                "id": "pl_clean_1",
+                "name": "Night Run",
+                "createdAt": 1700000000000,
+                "updatedAt": 1700000123456,
+                "tracks": [{
+                    "id": "t_blob",
+                    "title": "Midnight",
+                    "artist": "Artist",
+                    "cover_data_url": huge_blob,
+                    "cover_url": "https://cdn.example/cover.jpg",
+                }],
+            }])
+            reloaded = UserPlaylistStore(pl_path).load()
+            self.assertEqual(len(reloaded), 1)
+            self.assertEqual(reloaded[0]["updatedAt"], 1700000123456)
+            self.assertNotIn("cover_data_url", reloaded[0]["tracks"][0])
+            self.assertEqual(reloaded[0]["tracks"][0]["cover_url"], "https://cdn.example/cover.jpg")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for token in (
+            'id="confirmPlaylistDeleteModal"',
+            'id="btnPlaylistBack"',
+            'id="btnPlaylistPlay"',
+            'id="btnPlaylistShuffle"',
+            'id="btnPlaylistDownload"',
+            'id="btnHomePlayTrending"',
+            'id="btnHomeToggleAllPlaylists"',
+            "_sanitizeTrack(",
+            "confirmDeleteActive()",
+            "goBackFromPlaylist()",
+            "openByIndex(",
+            "homeTrendingError",
+            "addNext(",
+            "parsed.preset === 'custom'",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 tab/playlist fix token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()
