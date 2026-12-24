@@ -5,6 +5,7 @@ import logging
 import re
 import threading
 import time
+from urllib.parse import urlparse
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -77,8 +78,15 @@ class OnlineStreamResolver:
     def is_direct_media_url(cls, raw_url: str) -> bool:
         if not raw_url or not isinstance(raw_url, str):
             return False
-        low = raw_url.strip().lower()
-        return low.startswith(("http://", "https://")) and any(h in low for h in _DIRECT_URL_HOSTS)
+        try:
+            parsed = urlparse(raw_url.strip())
+        except Exception:
+            return False
+        if parsed.scheme.lower() not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").lower()
+        allowed_roots = ("youtube.com", "youtu.be", "soundcloud.com", "snd.sc")
+        return any(host == d or host.endswith(f".{d}") for d in allowed_roots)
 
     @classmethod
     def build_cache_key(cls, title: str, artist: str, track_id: str = "", direct_url: str = "") -> str:
@@ -205,7 +213,7 @@ class OnlineStreamResolver:
                 status = resp.status_code
             finally:
                 resp.close()
-            if status in (403, 410):
+            if status >= 400:
                 logger.debug(f"Stream probe rejected with HTTP {status}")
                 return False
             return True
@@ -307,22 +315,32 @@ class OnlineStreamResolver:
 
         wait_event: Optional[threading.Event] = None
         own_event: Optional[threading.Event] = None
-        with self._lock:
-            if not force_refresh:
-                cached_again = self._cache.get(cache_key)
-                if cached_again and (time.time() - cached_again["ts"]) < self.cache_ttl_sec:
-                    return {**cached_again["payload"], "cached": True}
-            if cache_key in self._inflight:
-                wait_event = self._inflight[cache_key]
-            else:
-                own_event = threading.Event()
-                self._inflight[cache_key] = own_event
+        for _attempt in range(2):
+            wait_event = None
+            own_event = None
+            with self._lock:
+                if not force_refresh:
+                    cached_again = self._cache.get(cache_key)
+                    if cached_again and (time.time() - cached_again["ts"]) < self.cache_ttl_sec:
+                        return {**cached_again["payload"], "cached": True}
+                if not force_refresh and cache_key in self._inflight:
+                    wait_event = self._inflight[cache_key]
+                else:
+                    own_event = threading.Event()
+                    self._inflight[cache_key] = own_event
+                    break
 
-        if wait_event is not None:
-            wait_event.wait(timeout=20.0)
-            after_wait = self._read_cache(cache_key)
-            if after_wait:
-                return {**after_wait, "cached": True}
+            if wait_event is not None:
+                wait_event.wait(timeout=20.0)
+                after_wait = self._read_cache(cache_key)
+                if after_wait:
+                    return {**after_wait, "cached": True}
+
+        if own_event is None:
+            with self._lock:
+                own_event = threading.Event()
+                if cache_key not in self._inflight:
+                    self._inflight[cache_key] = own_event
 
         try:
             payload, target_meta = self._resolve_uncached(

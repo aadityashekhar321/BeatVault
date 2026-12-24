@@ -26,6 +26,12 @@ class PlatformService:
             "Accept-Language": "en-US,en;q=0.9",
         })
 
+    @staticmethod
+    def _host_matches(host: str, domains: tuple) -> bool:
+        if not host:
+            return False
+        return any(host == d or host.endswith(f".{d}") for d in domains)
+
     def detect_platform(self, url: str) -> str:
         """
         Detects platform from URL:
@@ -33,20 +39,25 @@ class PlatformService:
         """
         if not url or not isinstance(url, str):
             return "unknown"
-        url = url.strip().lower()
-
-        if (
-            url.startswith("spotify:")
-            or "spotify.com" in url
-            or "spotify.link" in url
-            or "spoti.fi" in url
-        ):
+        raw = url.strip()
+        if not raw:
+            return "unknown"
+        if raw.lower().startswith("spotify:"):
             return "spotify"
-        elif "youtube.com" in url or "youtu.be" in url:
+
+        candidate = raw if "://" in raw else f"https://{raw}"
+        try:
+            host = (urlparse(candidate).hostname or "").lower()
+        except Exception:
+            return "unknown"
+
+        if self._host_matches(host, ("spotify.com", "spotify.link", "spoti.fi")):
+            return "spotify"
+        if self._host_matches(host, ("youtube.com", "youtu.be")):
             return "youtube"
-        elif "music.apple.com" in url or "itunes.apple.com" in url:
+        if self._host_matches(host, ("music.apple.com", "itunes.apple.com")):
             return "apple_music"
-        elif "soundcloud.com" in url or "snd.sc" in url:
+        if self._host_matches(host, ("soundcloud.com", "snd.sc")):
             return "soundcloud"
         return "unknown"
 

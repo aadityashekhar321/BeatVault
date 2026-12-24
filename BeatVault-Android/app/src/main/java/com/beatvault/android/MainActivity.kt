@@ -129,6 +129,35 @@ class MainActivity : AppCompatActivity() {
     private val apiExecutor: ExecutorService = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "BeatVaultApiWorker").apply { isDaemon = true }
     }
+    private val bgExecutor: ExecutorService = Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "BeatVaultBgWorker").apply { isDaemon = true }
+    }
+
+    private fun runApiTask(isSlowBg: Boolean = false, task: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        val pool = if (isSlowBg) bgExecutor else apiExecutor
+        if (pool.isShutdown) return
+        try {
+            pool.execute {
+                if (!isFinishing && !isDestroyed) {
+                    task()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun evaluateSafeJs(script: String) {
+        if (isFinishing || isDestroyed) return
+        webView.post {
+            if (!isFinishing && !isDestroyed) {
+                try {
+                    webView.evaluateJavascript(script, null)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
     @Volatile
     private var trustedAppOriginLoaded: Boolean = false
     private var cachedFallbackCoverBytes: ByteArray? = null
@@ -181,7 +210,7 @@ class MainActivity : AppCompatActivity() {
             put("mode", "saf")
         }
 
-        apiExecutor.execute {
+        runApiTask {
             try {
                 val py = Python.getInstance()
                 val bridge = py.getModule("mobile_server_bridge")
@@ -192,6 +221,7 @@ class MainActivity : AppCompatActivity() {
             }
             val quoted = JSONObject.quote(payload.toString())
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 Toast.makeText(this, "Save location: $displayPath", Toast.LENGTH_SHORT).show()
                 webView.evaluateJavascript(
                     "window.onAndroidFolderPicked && window.onAndroidFolderPicked(JSON.parse($quoted));",
@@ -210,13 +240,8 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissions()
 
         PlaybackCommandBus.listener = { cmd ->
-            runOnUiThread {
-                val escaped = JSONObject.quote(cmd)
-                webView.evaluateJavascript(
-                    "window.__beatvaultMediaCommand && window.__beatvaultMediaCommand($escaped);",
-                    null
-                )
-            }
+            val escaped = JSONObject.quote(cmd)
+            evaluateSafeJs("window.__beatvaultMediaCommand && window.__beatvaultMediaCommand($escaped);")
         }
 
         pendingSharedText = extractSharedUrl(intent)
@@ -484,7 +509,7 @@ class MainActivity : AppCompatActivity() {
         var reasonPhrase = "OK"
 
         if (!rangeHeader.isNullOrBlank()) {
-            val match = Regex("""bytes=(\d*)-(\d*)""").find(rangeHeader.trim())
+            val match = Regex("""^bytes=(\d*)-(\d*)$""").find(rangeHeader.trim())
             if (match != null) {
                 val sStr = match.groupValues[1]
                 val eStr = match.groupValues[2]
@@ -556,23 +581,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isPublicHttpsUrl(urlStr: String): Boolean {
+        return try {
+            val parsed = URL(urlStr)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) return false
+            val host = (parsed.host ?: "").trim().lowercase(java.util.Locale.ROOT)
+            if (host.isBlank() || host == "localhost" || host.endsWith(".local")) return false
+            val addrs = java.net.InetAddress.getAllByName(host)
+            if (addrs.isEmpty()) return false
+            !addrs.any { addr ->
+                addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isMulticastAddress
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun openHttpsUpstreamConnection(
         startUrl: String,
         targetHeaders: JSONObject?,
         rangeHeader: String?
     ): HttpURLConnection? {
         var currentUrl = startUrl.trim()
+        val initialHost = try {
+            URL(currentUrl).host.lowercase(java.util.Locale.ROOT)
+        } catch (_: Exception) {
+            ""
+        }
         for (hop in 0 until 4) {
-            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+            if (!isPublicHttpsUrl(currentUrl)) {
                 return null
             }
+            val currentHost = URL(currentUrl).host.lowercase(java.util.Locale.ROOT)
+            val sameHostAsOrigin = (currentHost == initialHost)
             val conn = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
             conn.instanceFollowRedirects = false
             conn.requestMethod = "GET"
             conn.connectTimeout = 8000
             conn.readTimeout = 15000
             conn.useCaches = false
-            if (targetHeaders != null) {
+            if (targetHeaders != null && sameHostAsOrigin) {
                 val keys = targetHeaders.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
@@ -848,6 +896,16 @@ class MainActivity : AppCompatActivity() {
                 if (reqPath == "/api/online_stream") {
                     return serveOnlineStreamResponse(uri.getQueryParameter("key") ?: "", request)
                 }
+                if (reqPath.startsWith("/api/")) {
+                    return WebResourceResponse(
+                        "application/json",
+                        "UTF-8",
+                        404,
+                        "Not Found",
+                        mapOf("Cache-Control" to "no-store"),
+                        ByteArrayInputStream("""{"success":false,"error":"Unknown API route"}""".toByteArray())
+                    )
+                }
                 if (reqPath == "/" || reqPath == "/index.html") {
                     return assetLoader.shouldInterceptRequest(Uri.parse(APP_ENTRY_URL))
                 }
@@ -910,11 +968,15 @@ class MainActivity : AppCompatActivity() {
                 apiObj?.callAttr("sync_android_storage_config", treeUri, display, sub, mode)
 
                 runOnUiThread {
-                    webView.loadUrl(APP_ENTRY_URL)
+                    if (!isFinishing && !isDestroyed) {
+                        webView.loadUrl(APP_ENTRY_URL)
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "BeatVault init error: ${e.message}", Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "BeatVault init error: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }.start()
@@ -949,6 +1011,7 @@ class MainActivity : AppCompatActivity() {
         PlaybackCommandBus.listener = null
         try {
             apiExecutor.shutdownNow()
+            bgExecutor.shutdownNow()
         } catch (_: Exception) {
         }
         try {
@@ -987,7 +1050,12 @@ class MainActivity : AppCompatActivity() {
                 deliverApiResult(reqId, false, "Untrusted WebView origin")
                 return
             }
-            apiExecutor.execute {
+            val cleanRoute = path.substringBefore('?')
+            val isSlowBg = cleanRoute == "/api/discover_music" ||
+                cleanRoute == "/api/get_recommendations" ||
+                cleanRoute == "/api/load_playlist" ||
+                cleanRoute == "/api/check_for_updates"
+            runApiTask(isSlowBg = isSlowBg) {
                 try {
                     val py = Python.getInstance()
                     val bridge = py.getModule("mobile_server_bridge")
@@ -1029,7 +1097,11 @@ class MainActivity : AppCompatActivity() {
                     putExtra(MediaPlaybackService.EXTRA_TITLE, title.ifBlank { "BeatVault Audio" })
                     putExtra(MediaPlaybackService.EXTRA_ARTIST, artist.ifBlank { album.ifBlank { "BeatVault Vault" } })
                 }
-                ContextCompat.startForegroundService(applicationContext, intent)
+                if (isPlaying) {
+                    ContextCompat.startForegroundService(applicationContext, intent)
+                } else if (MediaPlaybackService.isRunning) {
+                    applicationContext.startService(intent)
+                }
             } catch (_: Exception) {
             }
         }
@@ -1228,6 +1300,24 @@ class MainActivity : AppCompatActivity() {
             } else if (cleanMode == "public" || cleanMode == "mediastore") {
                 val targetSub = subfolder.ifBlank { StorageHelper.getSavedPublicSubfolder(applicationContext) }
                 StorageHelper.savePublicSubfolder(applicationContext, targetSub)
+            }
+            try {
+                val py = Python.getInstance()
+                val bridge = py.getModule("mobile_server_bridge")
+                val cfg = JSONObject(StorageHelper.getStorageConfigJson(applicationContext))
+                val pyMode = when (cfg.optString("mode", "mediastore")) {
+                    "private" -> "private"
+                    "saf" -> "saf"
+                    else -> "public"
+                }
+                val reqBody = JSONObject().apply {
+                    put("mode", pyMode)
+                    put("subfolder", cfg.optString("public_subfolder", "BeatVault"))
+                    put("tree_uri", cfg.optString("custom_tree_uri", ""))
+                    put("display_path", cfg.optString("destination_display", ""))
+                }.toString()
+                bridge.callAttr("dispatch_api_json", "POST", "/api/set_storage_mode", reqBody)
+            } catch (_: Exception) {
             }
             return StorageHelper.getStorageConfigJson(applicationContext)
         }

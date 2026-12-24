@@ -7,7 +7,9 @@ import logging
 import subprocess
 import threading
 import tempfile
+import ipaddress
 import concurrent.futures
+from urllib.parse import urlparse
 from typing import Dict, Any, List, Optional, Callable
 import requests
 import static_ffmpeg
@@ -27,6 +29,26 @@ from duplicate_detector import DuplicateDetector
 from lyrics_service import LyricsService
 
 logger = logging.getLogger("downloader")
+
+
+def _is_safe_cover_url(url: str) -> bool:
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False
+    except ValueError:
+        pass
+    return True
+
 
 class DownloadWorker:
     _serializable = False
@@ -76,6 +98,7 @@ class DownloadWorker:
         self._stats_lock = threading.RLock()
         self._detector_lock = threading.Lock()
         self._duplicate_prompt_lock = threading.Lock()
+        self._reserved_paths = set()
         
         self._duplicate_response_event = threading.Event()
         self._duplicate_decision = None
@@ -271,6 +294,7 @@ class DownloadWorker:
         try:
             os.makedirs(self.destination_folder, exist_ok=True)
             with self._detector_lock:
+                self._reserved_paths.clear()
                 self.detector.refresh_cache()
 
             logger.info(f"Starting download queue with {len(self.tracks)} tracks (Concurrency: {self.max_concurrency})")
@@ -279,12 +303,17 @@ class DownloadWorker:
                 futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
                 concurrent.futures.wait(futures)
         finally:
+            with self._detector_lock:
+                self._reserved_paths.clear()
             with self._stats_lock:
                 self.stats["is_active"] = False
                 self.stats["active_tracks"] = []
 
         if self.on_finished:
-            self.on_finished(self.stats)
+            with self._stats_lock:
+                stats_snapshot = dict(self.stats)
+                stats_snapshot["active_tracks"] = []
+            self.on_finished(stats_snapshot)
 
     def _process_single_track(self, track: Dict[str, Any]):
         """Processes a single track through duplicate check, download, conversion, and metadata."""
@@ -300,60 +329,68 @@ class DownloadWorker:
         track_title = track.get("title", "Unknown Title")
         track_artist = track.get("artist", "Unknown Artist")
         track_index = track.get("index", 1)
+        reserved_name = ""
+        target_path = ""
+        allow_overwrite = False
+        cancelled_now = False
+        success = False
 
         with self._stats_lock:
             if track not in self.stats["active_tracks"]:
                 self.stats["active_tracks"].append(track)
 
-        # Step 1: Duplicate Detection
-        track["status"] = "checking"
-        track["status_message"] = "Checking for duplicates..."
-        self._emit_progress(track, 5)
+        try:
+            # Step 1: Duplicate Detection
+            track["status"] = "checking"
+            track["status_message"] = "Checking for duplicates..."
+            self._emit_progress(track, 5)
 
-        with self._detector_lock:
-            dup_info = self.detector.check_duplicate(track_title, track_artist)
+            with self._detector_lock:
+                dup_info = self.detector.check_duplicate(track_title, track_artist)
 
-        allow_copy = False
-        allow_overwrite = False
+            allow_copy = False
 
-        if dup_info:
-            with self._stats_lock:
-                self.stats["duplicates"] += 1
-            track["duplicate_info"] = dup_info
+            if dup_info:
+                with self._stats_lock:
+                    self.stats["duplicates"] += 1
+                track["duplicate_info"] = dup_info
 
-            decision = None
-            if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
-                decision = self._remembered_duplicate_decision
-            elif self.auto_skip_duplicates:
-                decision = "skip"
-            else:
-                # Synchronize duplicate prompt so only 1 modal prompts user at a time
-                with self._duplicate_prompt_lock:
-                    if self._is_cancelled(track):
-                        track["status"] = "cancelled"
-                        track["status_message"] = "Cancelled by user"
-                        track.pop("destination_file", None)
+                decision = None
+                if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
+                    decision = self._remembered_duplicate_decision
+                elif self.auto_skip_duplicates:
+                    decision = "skip"
+                else:
+                    # Synchronize duplicate prompt so only 1 modal prompts user at a time
+                    with self._duplicate_prompt_lock:
                         with self._stats_lock:
-                            if track in self.stats["active_tracks"]:
-                                self.stats["active_tracks"].remove(track)
-                            self.stats["cancelled"] += 1
-                        self._emit_track_complete(track)
-                        return
-                    if self._apply_to_all_duplicates and self._remembered_duplicate_decision:
-                        decision = self._remembered_duplicate_decision
-                    else:
+                            if self._is_cancelled(track):
+                                track["status"] = "cancelled"
+                                track["status_message"] = "Cancelled by user"
+                                track.pop("destination_file", None)
+                                if track in self.stats["active_tracks"]:
+                                    self.stats["active_tracks"].remove(track)
+                                self.stats["cancelled"] += 1
+                                cancelled_now = True
+                            else:
+                                self._duplicate_decision = None
+                                self._active_prompt_track_key = self._get_track_key(track)
+                                self._active_prompt_track = track
+                                self._duplicate_response_event.clear()
+
+                        if cancelled_now:
+                            self._emit_track_complete(track)
+                            return
+
                         track["status"] = "duplicate_prompt"
                         track["status_message"] = "Duplicate detected. Awaiting decision..."
-                        with self._stats_lock:
-                            self._duplicate_decision = None
-                            self._active_prompt_track_key = self._get_track_key(track)
-                            self._active_prompt_track = track
-                        self._duplicate_response_event.clear()
-
                         if self.on_duplicate_detected:
-                            self.on_duplicate_detected(track, dup_info)
+                            self.on_duplicate_detected(dict(track), dict(dup_info))
 
-                        self._duplicate_response_event.wait()
+                        while not self._duplicate_response_event.wait(timeout=0.25):
+                            if self._is_cancelled(track):
+                                break
+
                         with self._stats_lock:
                             self._active_prompt_track_key = None
                             self._active_prompt_track = None
@@ -371,111 +408,161 @@ class DownloadWorker:
                             self._emit_track_complete(track)
                             return
 
-            logger.info(f"Duplicate decision for '{track_title}': {decision}")
+                logger.info(f"Duplicate decision for '{track_title}': {decision}")
 
-            if decision == "skip":
-                track["status"] = "skipped"
-                track["status_message"] = f"Skipped (Already exists: {dup_info.get('existing_file_name', '')})"
-                track["destination_file"] = dup_info.get("existing_file_path", "")
-                with self._stats_lock:
-                    self.stats["skipped"] += 1
-                    if track in self.stats["active_tracks"]:
-                        self.stats["active_tracks"].remove(track)
-                self._emit_track_complete(track)
-                return
-            elif decision == "download_again":
-                allow_copy = True
-            elif decision == "replace":
-                allow_overwrite = True
-            else:
-                track["status"] = "skipped"
-                track["status_message"] = "Skipped"
-                track["destination_file"] = dup_info.get("existing_file_path", "")
-                with self._stats_lock:
-                    self.stats["skipped"] += 1
-                    if track in self.stats["active_tracks"]:
-                        self.stats["active_tracks"].remove(track)
-                self._emit_track_complete(track)
-                return
+                if decision == "skip":
+                    track["status"] = "skipped"
+                    track["status_message"] = f"Skipped (Already exists: {dup_info.get('existing_file_name', '')})"
+                    track["destination_file"] = dup_info.get("existing_file_path", "")
+                    with self._stats_lock:
+                        self.stats["skipped"] += 1
+                        if track in self.stats["active_tracks"]:
+                            self.stats["active_tracks"].remove(track)
+                    self._emit_track_complete(track)
+                    return
+                elif decision == "download_again":
+                    allow_copy = True
+                elif decision == "replace":
+                    allow_overwrite = True
+                else:
+                    track["status"] = "skipped"
+                    track["status_message"] = "Skipped"
+                    track["destination_file"] = dup_info.get("existing_file_path", "")
+                    with self._stats_lock:
+                        self.stats["skipped"] += 1
+                        if track in self.stats["active_tracks"]:
+                            self.stats["active_tracks"].remove(track)
+                    self._emit_track_complete(track)
+                    return
 
-        if not self._wait_if_paused(track):
-            track["status"] = "cancelled"
-            track["status_message"] = "Cancelled by user"
-            track.pop("destination_file", None)
-            with self._stats_lock:
-                if track in self.stats["active_tracks"]:
-                    self.stats["active_tracks"].remove(track)
-                self.stats["cancelled"] += 1
-            self._emit_track_complete(track)
-            return
-
-        # Step 2: Determine Safe Output Path (Song Name first)
-        with self._detector_lock:
-            if allow_overwrite and dup_info:
-                target_path = dup_info["existing_file_path"]
-            else:
-                target_path, _ = self.detector.get_destination_filename(
-                    track_title,
-                    track_artist,
-                    track_index=track_index,
-                    template=self.filename_template,
-                    allow_copy=allow_copy
-                )
-
-        track["destination_file"] = target_path
-
-        # Step 3: Download, Convert & Tag
-        track["status"] = "downloading"
-        track["status_message"] = "Searching authorized source..."
-        self._emit_progress(track, 15)
-
-        success = self._download_and_convert(track, target_path)
-        cancelled_now = self._is_cancelled(track)
-        if cancelled_now and success:
-            self._cleanup_cancelled_output(target_path)
-
-        with self._stats_lock:
-            if track in self.stats["active_tracks"]:
-                self.stats["active_tracks"].remove(track)
-
-            if cancelled_now:
+            if not self._wait_if_paused(track):
                 track["status"] = "cancelled"
                 track["status_message"] = "Cancelled by user"
                 track.pop("destination_file", None)
-                self.stats["cancelled"] += 1
-            elif success:
-                track["status"] = "completed"
-                track["status_message"] = "Saved to folder"
-                track["progress"] = 100
-                self.stats["completed"] += 1
-            else:
-                track["status"] = "failed"
-                track["status_message"] = track.get("error_message", "Download failed")
+                with self._stats_lock:
+                    if track in self.stats["active_tracks"]:
+                        self.stats["active_tracks"].remove(track)
+                    self.stats["cancelled"] += 1
+                self._emit_track_complete(track)
+                return
+
+            # Step 2: Determine Safe Output Path & reserve against concurrent threads
+            replaced_existing_path = ""
+            with self._detector_lock:
+                if allow_overwrite and dup_info:
+                    orig_existing = dup_info["existing_file_path"]
+                    replaced_existing_path = orig_existing
+                    if os.path.splitext(orig_existing)[1].lower() == ".mp3":
+                        target_path = orig_existing
+                    else:
+                        target_path = os.path.splitext(orig_existing)[0] + ".mp3"
+                else:
+                    target_path, _ = self.detector.get_destination_filename(
+                        track_title,
+                        track_artist,
+                        track_index=track_index,
+                        template=self.filename_template,
+                        allow_copy=allow_copy,
+                        existing_names=self._reserved_paths,
+                    )
+                reserved_name = os.path.basename(target_path).lower()
+                self._reserved_paths.add(reserved_name)
+
+            if replaced_existing_path:
+                track["_replaced_existing_path"] = replaced_existing_path
+            track["destination_file"] = target_path
+
+            # Step 3: Download, Convert & Tag
+            track["status"] = "downloading"
+            track["status_message"] = "Searching authorized source..."
+            self._emit_progress(track, 15)
+
+            success = self._download_and_convert(track, target_path)
+            cancelled_now = self._is_cancelled(track)
+            if cancelled_now and success:
+                self._cleanup_cancelled_output(target_path)
+                success = False
+
+            with self._stats_lock:
+                if track in self.stats["active_tracks"]:
+                    self.stats["active_tracks"].remove(track)
+
+                if cancelled_now:
+                    track["status"] = "cancelled"
+                    track["status_message"] = "Cancelled by user"
+                    track.pop("destination_file", None)
+                    self.stats["cancelled"] += 1
+                elif success:
+                    track["status"] = "completed"
+                    track["status_message"] = "Saved to folder"
+                    track["progress"] = 100
+                    track["isFlac"] = os.path.splitext(target_path)[1].lower() == ".flac"
+                    try:
+                        size_bytes = os.path.getsize(target_path)
+                        track["size_bytes"] = size_bytes
+                        track["size"] = round(size_bytes / (1024 * 1024), 2)
+                    except OSError:
+                        pass
+                    lrc_sidecar = f"{os.path.splitext(target_path)[0]}.lrc"
+                    if os.path.isfile(lrc_sidecar):
+                        track["has_lrc"] = True
+                    dur_ms = int(track.get("duration_ms") or 0)
+                    if dur_ms > 0:
+                        dur_s = int(round(dur_ms / 1000.0))
+                        track["duration_sec"] = dur_s
+                        track["duration"] = track.get("duration_formatted") or f"{dur_s // 60}:{dur_s % 60:02d}"
+                    self.stats["completed"] += 1
+                else:
+                    track["status"] = "failed"
+                    track["status_message"] = track.get("error_message", "Download failed")
+                    track.pop("destination_file", None)
+                    self.stats["failed"] += 1
+
+            with self._detector_lock:
+                if reserved_name and not success:
+                    self._reserved_paths.discard(reserved_name)
+                if target_path and (success or cancelled_now or not allow_overwrite):
+                    self.detector.update_file_in_cache(target_path)
+
+            self._emit_track_complete(track)
+        except Exception as exc:
+            logger.error(f"Unexpected worker failure for '{track_title}': {exc}")
+            with self._stats_lock:
+                if track in self.stats["active_tracks"]:
+                    self.stats["active_tracks"].remove(track)
+                if self._is_cancelled(track):
+                    track["status"] = "cancelled"
+                    track["status_message"] = "Cancelled by user"
+                    self.stats["cancelled"] += 1
+                else:
+                    track["status"] = "failed"
+                    track["error_message"] = str(exc)
+                    track["status_message"] = str(exc)
+                    self.stats["failed"] += 1
                 track.pop("destination_file", None)
-                self.stats["failed"] += 1
-
-        with self._detector_lock:
-            if track.get("status") == "completed":
-                self.detector.update_file_in_cache(target_path)
-            elif cancelled_now or not allow_overwrite:
-                self.detector.update_file_in_cache(target_path)
-
-        self._emit_track_complete(track)
+            if reserved_name:
+                with self._detector_lock:
+                    self._reserved_paths.discard(reserved_name)
+            self._emit_track_complete(track)
 
     def _emit_progress(self, track: Dict[str, Any], percent: float, speed_str: str = "", eta_str: str = ""):
-        track["progress"] = round(percent, 1)
-        track["percent"] = track["progress"]
-        track["speed"] = speed_str
-        track["eta"] = eta_str
+        with self._stats_lock:
+            track["progress"] = round(percent, 1)
+            track["percent"] = track["progress"]
+            track["speed"] = speed_str
+            track["eta"] = eta_str
+            track_copy = dict(track)
+            stats_copy = dict(self.stats)
+            stats_copy["active_tracks"] = [dict(t) for t in self.stats.get("active_tracks", [])]
         if self.on_progress:
             self.on_progress({
-                "track": track,
-                "stats": self.stats,
-                "percent": track["progress"],
+                "track": track_copy,
+                "stats": stats_copy,
+                "percent": track_copy["progress"],
                 "speed": speed_str,
                 "eta": eta_str,
-                "status": track.get("status", "downloading"),
-                "status_message": track.get("status_message", "")
+                "status": track_copy.get("status", "downloading"),
+                "status_message": track_copy.get("status_message", "")
             })
 
     def _emit_track_complete(self, track: Dict[str, Any]):
@@ -489,19 +576,23 @@ class DownloadWorker:
             except (TypeError, ValueError):
                 pct = 0.0
 
-        track["percent"] = pct
-        track["progress"] = pct
-        track["speed"] = ""
-        track["eta"] = ""
+        with self._stats_lock:
+            track["percent"] = pct
+            track["progress"] = pct
+            track["speed"] = ""
+            track["eta"] = ""
+            track_copy = dict(track)
+            stats_copy = dict(self.stats)
+            stats_copy["active_tracks"] = [dict(t) for t in self.stats.get("active_tracks", [])]
         if self.on_track_complete:
             self.on_track_complete({
-                "track": track,
-                "stats": self.stats,
+                "track": track_copy,
+                "stats": stats_copy,
                 "percent": pct,
                 "speed": "",
                 "eta": "",
-                "status": track.get("status", "completed"),
-                "status_message": track.get("status_message", "Completed")
+                "status": track_copy.get("status", "completed"),
+                "status_message": track_copy.get("status_message", "Completed")
             })
 
     def _smart_find_source(self, track: Dict[str, Any]) -> str:
@@ -662,7 +753,14 @@ class DownloadWorker:
                 if not info:
                     track["error_message"] = "No authorized audio source found"
                     return False
-                entry = info.get("entries", [info])[0] if "entries" in info else info
+                if "entries" in info:
+                    entries_list = info.get("entries") or []
+                    entry = next((e for e in entries_list if isinstance(e, dict)), None)
+                    if entry is None:
+                        track["error_message"] = "No authorized audio source found"
+                        return False
+                else:
+                    entry = info if isinstance(info, dict) else {}
                 yt_thumbnail = entry.get("thumbnail")
                 if not yt_thumbnail and entry.get("thumbnails"):
                     yt_thumbnail = entry["thumbnails"][-1].get("url")
@@ -695,18 +793,34 @@ class DownloadWorker:
             # Ensure parent destination directory exists
             os.makedirs(os.path.dirname(os.path.abspath(final_output_path)), exist_ok=True)
 
-            # Move to final destination
-            if os.path.exists(final_output_path):
-                try:
-                    os.remove(final_output_path)
-                except Exception:
-                    pass
-
-            shutil.move(generated_mp3, final_output_path)
+            # Atomically stage and replace final destination so overwrite never corrupts or orphans partial files
+            replaced_existing_path = str(track.pop("_replaced_existing_path", "") or "")
+            stage_path = f"{final_output_path}.bvtmp_{os.getpid()}_{threading.get_ident()}"
+            try:
+                shutil.move(generated_mp3, stage_path)
+                os.replace(stage_path, final_output_path)
+            finally:
+                if os.path.exists(stage_path):
+                    try:
+                        os.remove(stage_path)
+                    except OSError:
+                        pass
 
             if not os.path.exists(final_output_path) or os.path.getsize(final_output_path) <= 0:
                 track["error_message"] = "Failed to verify saved file at destination"
                 return False
+
+            if (
+                replaced_existing_path
+                and os.path.normcase(os.path.abspath(replaced_existing_path)) != os.path.normcase(os.path.abspath(final_output_path))
+                and os.path.isfile(replaced_existing_path)
+            ):
+                try:
+                    os.remove(replaced_existing_path)
+                    with self._detector_lock:
+                        self.detector.update_file_in_cache(replaced_existing_path)
+                except OSError:
+                    pass
 
             # Embed Lyrics & save .lrc file independently when either option is enabled
             if (self.embed_lyrics or self.save_lrc_file) and not self._is_cancelled(track):
@@ -844,14 +958,22 @@ class DownloadWorker:
 
             if cover_url:
                 track["cover_url"] = cover_url
-                if self.embed_artwork:
+                if self.embed_artwork and _is_safe_cover_url(cover_url):
                     try:
                         img_resp = requests.get(cover_url, timeout=10)
-                        if img_resp.status_code == 200 and img_resp.content:
-                            img_data = img_resp.content
+                        try:
+                            img_data = b""
                             raw_ct = ""
-                            if getattr(img_resp, "headers", None):
+                            if img_resp.status_code == 200 and img_resp.content:
+                                content_bytes = img_resp.content
+                                if isinstance(content_bytes, (bytes, bytearray)) and len(content_bytes) <= 15 * 1024 * 1024:
+                                    img_data = bytes(content_bytes)
+                            if img_data and getattr(img_resp, "headers", None):
                                 raw_ct = str(img_resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                        finally:
+                            if hasattr(img_resp, "close"):
+                                img_resp.close()
+                        if img_data:
                             if raw_ct == "image/jpg":
                                 raw_ct = "image/jpeg"
 

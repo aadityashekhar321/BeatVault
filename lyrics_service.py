@@ -1,6 +1,7 @@
 import os
 import re
 import math
+import tempfile
 import logging
 from typing import Dict, Any, Optional, List, Tuple, Callable
 import requests
@@ -633,11 +634,23 @@ class LyricsService:
     def _write_lrc_sidecar(cls, audio_path: str, synced_lyrics: str) -> Optional[str]:
         if not synced_lyrics:
             return None
-        base_dir = os.path.dirname(audio_path)
+        base_dir = os.path.dirname(os.path.abspath(audio_path))
         base_name = os.path.splitext(os.path.basename(audio_path))[0]
         lrc_path = os.path.join(base_dir, f"{base_name}.lrc")
-        with open(lrc_path, "w", encoding="utf-8") as f:
-            f.write(synced_lyrics)
+        os.makedirs(base_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".lrc_", suffix=".tmp", dir=base_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(synced_lyrics)
+                f.flush()
+            os.replace(tmp_path, lrc_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
         logger.info(f"Saved synced lyrics file: {lrc_path}")
         return lrc_path
 
@@ -761,7 +774,11 @@ class LyricsService:
         if not file_path or not os.path.isfile(file_path):
             return None
         local = cls.load_local_lyrics(file_path) or {}
-        base_synced = (local.get("synced") or synced_text_override or "").strip()
+        override = str(synced_text_override or "").strip()
+        if override and cls._LRC_TAG_RE.search(override):
+            base_synced = override
+        else:
+            base_synced = (local.get("synced") or "").strip()
         if not base_synced or not cls._LRC_TAG_RE.search(base_synced):
             return None
 

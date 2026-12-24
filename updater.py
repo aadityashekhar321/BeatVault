@@ -12,8 +12,10 @@ import time
 import hashlib
 import logging
 import datetime
+import ipaddress
 import threading
 import webbrowser
+from urllib.parse import urlparse, unquote
 from typing import Tuple, Optional, Dict, Any, Callable, List
 
 import requests
@@ -329,10 +331,10 @@ class UpdateChecker:
                         }
                         assets_list.append(asset_info)
                         name_lower = asset_info["name"].lower()
-                        if name_lower.endswith(".exe") or "setup" in name_lower:
+                        if name_lower.endswith((".exe", ".msi")):
                             if not installer_download_url or "setup" in name_lower:
                                 installer_download_url = asset_info["download_url"]
-                                installer_sha256 = asset_info["digest"] or installer_sha256
+                                installer_sha256 = asset_info["digest"]
 
                     if not installer_download_url and assets_list:
                         first_dl = str(assets_list[0].get("download_url") or "")
@@ -507,11 +509,31 @@ class UpdateChecker:
         return thread
 
 
+def _is_safe_web_url(url: str) -> bool:
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
 def open_release_page(url: Optional[str] = None) -> bool:
     """
     Opens the GitHub release page in the system default web browser.
     """
-    target = url.strip() if url and url.strip() else GITHUB_RELEASES_URL
+    raw_target = url.strip() if url and url.strip() else GITHUB_RELEASES_URL
+    target = raw_target if _is_safe_web_url(raw_target) else GITHUB_RELEASES_URL
     try:
         webbrowser.open(target)
         return True
@@ -530,17 +552,26 @@ def download_release_asset(
     Downloads an installer or release asset file in chunks with progress reporting
     and optional SHA-256 verification. Returns destination file path on success.
     """
-    if not download_url:
-        return {"success": False, "error": "No download URL provided"}
+    if not download_url or not _is_safe_web_url(download_url):
+        return {"success": False, "error": "Invalid or disallowed download URL"}
 
-    target_dir = dest_folder or os.path.join(os.path.expanduser("~"), "Downloads")
+    target_dir = os.path.abspath(dest_folder or os.path.join(os.path.expanduser("~"), "Downloads"))
     os.makedirs(target_dir, exist_ok=True)
 
-    filename = download_url.split("/")[-1].split("?")[0]
-    if not filename:
-        filename = "BeatVault-Update.exe"
+    url_path = unquote(urlparse(download_url).path or "")
+    raw_name = os.path.basename(url_path.replace("\\", "/")).strip()
+    raw_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", raw_name)
+    if not raw_name or raw_name in (".", ".."):
+        raw_name = "BeatVault-Update.exe"
+    filename = raw_name
 
-    target_path = os.path.join(target_dir, filename)
+    target_path = os.path.abspath(os.path.join(target_dir, filename))
+    try:
+        if os.path.commonpath([target_dir, target_path]) != target_dir:
+            return {"success": False, "error": "Invalid installer filename"}
+    except ValueError:
+        return {"success": False, "error": "Invalid installer filename"}
+
     expected = ""
     if expected_sha256 and isinstance(expected_sha256, str) and expected_sha256.strip():
         expected = expected_sha256.strip().lower()
@@ -558,7 +589,10 @@ def download_release_asset(
                     "success": False,
                     "error": "No direct installer binary found; please download the installer from GitHub Releases.",
                 }
-            total_size = int(r.headers.get("content-length", 0))
+            try:
+                total_size = max(0, int(r.headers.get("content-length") or 0))
+            except (TypeError, ValueError):
+                total_size = 0
             downloaded = 0
 
             with open(target_path, "wb") as f:

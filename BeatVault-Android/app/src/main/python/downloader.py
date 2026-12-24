@@ -4,7 +4,9 @@ import shutil
 import logging
 import threading
 import tempfile
+import ipaddress
 import concurrent.futures
+from urllib.parse import urlparse
 from typing import Dict, Any, List, Optional, Callable
 
 import requests
@@ -18,6 +20,25 @@ from lyrics_service import LyricsService
 import ffmpeg_bridge
 
 logger = logging.getLogger("android_downloader")
+
+
+def _is_safe_cover_url(url: str) -> bool:
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False
+    except ValueError:
+        pass
+    return True
 
 
 class DownloadWorker:
@@ -321,34 +342,37 @@ class DownloadWorker:
         with self._stats_lock:
             self.stats["is_active"] = True
 
-        os.makedirs(self.destination_folder, exist_ok=True)
-        with self._detector_lock:
-            self.detector.refresh_cache(extra_entries=list(self.extra_saf_entries))
+        try:
+            os.makedirs(self.destination_folder, exist_ok=True)
+            with self._detector_lock:
+                self.detector.refresh_cache(extra_entries=list(self.extra_saf_entries))
 
-        ffmpeg_bridge.update_foreground_notification(
-            True,
-            f"Preparing {len(self.tracks)} track(s)...",
-            0,
-            len(self.tracks),
-        )
+            ffmpeg_bridge.update_foreground_notification(
+                True,
+                f"Preparing {len(self.tracks)} track(s)...",
+                0,
+                len(self.tracks),
+            )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_concurrency) as executor:
-            futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
-            concurrent.futures.wait(futures)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_concurrency) as executor:
+                futures = [executor.submit(self._process_single_track, track) for track in self.tracks]
+                concurrent.futures.wait(futures)
+        finally:
+            with self._stats_lock:
+                self.stats["is_active"] = False
+                self.stats["active_tracks"] = []
+                stats_snapshot = self.get_stats_snapshot()
 
-        with self._stats_lock:
-            self.stats["is_active"] = False
-            self.stats["active_tracks"] = []
-
-        ffmpeg_bridge.update_foreground_notification(
-            False,
-            f"Completed {self.stats['completed']} of {self.stats['total']} track(s)",
-            self.stats["completed"],
-            self.stats["total"],
-        )
+        if not self._stop_event.is_set():
+            ffmpeg_bridge.update_foreground_notification(
+                False,
+                f"Completed {stats_snapshot['completed']} of {stats_snapshot['total']} track(s)",
+                stats_snapshot["completed"],
+                stats_snapshot["total"],
+            )
 
         if self.on_finished:
-            self.on_finished(self.stats)
+            self.on_finished(stats_snapshot)
 
     def get_stats_snapshot(self) -> Dict[str, Any]:
         """Returns a thread-safe snapshot of worker stats and track queue state."""
@@ -589,8 +613,13 @@ class DownloadWorker:
         track["status_message"] = "Resolving audio stream..."
         self._emit_progress(track, 15)
 
+        success = False
         try:
             success = self._download_and_convert(track, target_path)
+        except Exception as err:
+            logger.error(f"Unexpected error processing '{track_title}': {err}")
+            track["error_message"] = str(err)
+            success = False
         finally:
             with self._detector_lock:
                 self._reserved_paths.discard(os.path.abspath(target_path))
@@ -636,19 +665,23 @@ class DownloadWorker:
         self._emit_track_complete(track)
 
     def _emit_progress(self, track: Dict[str, Any], percent: float, speed_str: str = "", eta_str: str = ""):
-        track["progress"] = round(percent, 1)
-        track["percent"] = track["progress"]
-        track["speed"] = speed_str
-        track["eta"] = eta_str
+        with self._stats_lock:
+            track["progress"] = round(percent, 1)
+            track["percent"] = track["progress"]
+            track["speed"] = speed_str
+            track["eta"] = eta_str
+            track_copy = dict(track)
+            stats_copy = dict(self.stats)
+            stats_copy["active_tracks"] = [dict(t) for t in self.stats.get("active_tracks", [])]
         if self.on_progress:
             self.on_progress({
-                "track": track,
-                "stats": self.stats,
-                "percent": track["progress"],
+                "track": track_copy,
+                "stats": stats_copy,
+                "percent": track_copy["progress"],
                 "speed": speed_str,
                 "eta": eta_str,
-                "status": track.get("status", "downloading"),
-                "status_message": track.get("status_message", ""),
+                "status": track_copy.get("status", "downloading"),
+                "status_message": track_copy.get("status_message", ""),
             })
 
     def _emit_track_complete(self, track: Dict[str, Any]):
@@ -657,19 +690,23 @@ class DownloadWorker:
             pct = 100.0
         else:
             pct = float(track.get("progress") or track.get("percent") or 0.0)
-        track["percent"] = round(pct, 1)
-        track["progress"] = track["percent"]
-        track["speed"] = ""
-        track["eta"] = ""
+        with self._stats_lock:
+            track["percent"] = round(pct, 1)
+            track["progress"] = track["percent"]
+            track["speed"] = ""
+            track["eta"] = ""
+            track_copy = dict(track)
+            stats_copy = dict(self.stats)
+            stats_copy["active_tracks"] = [dict(t) for t in self.stats.get("active_tracks", [])]
         if self.on_track_complete:
             self.on_track_complete({
-                "track": track,
-                "stats": self.stats,
-                "percent": track["percent"],
+                "track": track_copy,
+                "stats": stats_copy,
+                "percent": track_copy["percent"],
                 "speed": "",
                 "eta": "",
                 "status": status,
-                "status_message": track.get("status_message", "Completed"),
+                "status_message": track_copy.get("status_message", "Completed"),
             })
 
     def _smart_find_source_candidates(self, track: Dict[str, Any]) -> List[str]:
@@ -890,7 +927,14 @@ class DownloadWorker:
                             if not info:
                                 last_error = RuntimeError("No authorized audio source found")
                                 continue
-                            entry = info.get("entries", [info])[0] if "entries" in info else info
+                            if "entries" in info:
+                                entries_list = info.get("entries") or []
+                                entry = next((e for e in entries_list if isinstance(e, dict)), None)
+                                if entry is None:
+                                    last_error = RuntimeError("No authorized audio source found")
+                                    continue
+                            else:
+                                entry = info if isinstance(info, dict) else {}
                             yt_thumbnail = entry.get("thumbnail")
                             if not yt_thumbnail and entry.get("thumbnails"):
                                 yt_thumbnail = entry["thumbnails"][-1].get("url")
@@ -1176,18 +1220,37 @@ class DownloadWorker:
             return None
 
         track["cover_url"] = cover_url
-        if not self.embed_artwork:
+        if not self.embed_artwork or not _is_safe_cover_url(cover_url):
             return None
 
         try:
             img_resp = requests.get(cover_url, timeout=10)
-            if img_resp.status_code == 200 and img_resp.content:
-                mime_type = "image/jpeg"
-                if "png" in cover_url.lower():
-                    mime_type = "image/png"
-                elif "webp" in cover_url.lower():
-                    mime_type = "image/webp"
-                return img_resp.content, mime_type
+            try:
+                if img_resp.status_code == 200 and img_resp.content:
+                    raw_bytes = bytes(img_resp.content)
+                    if len(raw_bytes) > 15 * 1024 * 1024:
+                        return None
+                    raw_ct = ""
+                    if getattr(img_resp, "headers", None):
+                        raw_ct = str(img_resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if raw_ct == "image/jpg":
+                        raw_ct = "image/jpeg"
+                    if raw_ct.startswith("image/"):
+                        mime_type = raw_ct
+                    elif raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+                        mime_type = "image/png"
+                    elif raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+                        mime_type = "image/webp"
+                    elif "png" in cover_url.lower():
+                        mime_type = "image/png"
+                    elif "webp" in cover_url.lower():
+                        mime_type = "image/webp"
+                    else:
+                        mime_type = "image/jpeg"
+                    return raw_bytes, mime_type
+            finally:
+                if hasattr(img_resp, "close"):
+                    img_resp.close()
         except Exception as e:
             logger.warning(f"Cover download failed: {e}")
         return None

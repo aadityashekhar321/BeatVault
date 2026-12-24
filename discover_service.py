@@ -11,6 +11,7 @@ import re
 import tempfile
 import threading
 import time
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -143,10 +144,13 @@ class DiscoverService:
 
     @staticmethod
     def _canonical_title(title: Any) -> str:
-        s = str(title or "").strip().lower()
+        s = unicodedata.normalize("NFC", str(title or "")).strip().lower()
         s = _CANONICAL_SUFFIX_RE.sub("", s)
         s = re.sub(r"\s*-\s*(?:slowed|reverb|remix|sped up|acoustic|live|from\b).*$", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"[^a-z0-9\s]", " ", s)
+        s = "".join(
+            ch if (unicodedata.category(ch).startswith(("L", "M", "N")) or ch.isspace()) else " "
+            for ch in s
+        )
         return re.sub(r"\s+", " ", s).strip()
 
     @staticmethod
@@ -270,7 +274,9 @@ class DiscoverService:
             live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 50))
             for t in live_chart:
                 if self._genre_matches_category(t.get("genre", ""), clean_cat):
-                    key = f"{str(t.get('artist', '')).lower()}|{self._canonical_title(t.get('title'))}"
+                    t_title_val = str(t.get("title") or "")
+                    canon_t = self._canonical_title(t_title_val) or t_title_val.strip().lower()
+                    key = f"{str(t.get('artist', '')).lower()}|{canon_t}"
                     if key not in seen_keys:
                         seen_keys.add(key)
                         tracks.append(dict(t))
@@ -320,7 +326,8 @@ class DiscoverService:
                             continue
                         if not clean_query and _NOISE_VARIANT_RE.search(title):
                             continue
-                        key = f"{artist.lower()}|{self._canonical_title(title)}"
+                        canon_t = self._canonical_title(title) or title.lower()
+                        key = f"{artist.lower()}|{canon_t}"
                         if key in seen_keys:
                             continue
                         seen_keys.add(key)
@@ -602,7 +609,16 @@ class DiscoverService:
         clean_region = self.normalize_region(region)
 
         # Clean & expand multi-artist credits without losing exact priority ordering
-        raw_artists = [str(a).strip() for a in (seed_artists or []) if str(a).strip()]
+        def _coerce_str_list(val: Any) -> List[str]:
+            if not val:
+                return []
+            if isinstance(val, str):
+                return [p.strip() for p in val.split(",") if p.strip()]
+            if isinstance(val, (list, tuple, set)):
+                return [str(x).strip() for x in val if str(x).strip()]
+            return []
+
+        raw_artists = _coerce_str_list(seed_artists)
         artists: List[str] = []
         seen_art = set()
         for raw_a in raw_artists:
@@ -618,7 +634,7 @@ class DiscoverService:
 
         genres: List[str] = []
         seen_gen = set()
-        for raw_g in (seed_genres or []):
+        for raw_g in _coerce_str_list(seed_genres):
             gs = str(raw_g).strip()
             gl = gs.lower()
             if gs and gl not in _GENERIC_GENRES and gl not in seen_gen:
@@ -627,7 +643,7 @@ class DiscoverService:
             if len(genres) >= 4:
                 break
 
-        excluded_raw = {str(t).strip().lower() for t in (exclude_titles or []) if str(t).strip()}
+        excluded_raw = {t.lower() for t in _coerce_str_list(exclude_titles)}
         excluded_canon = {self._canonical_title(t) for t in excluded_raw if self._canonical_title(t)}
 
         has_personal_seeds = bool(artists or genres)
@@ -826,10 +842,12 @@ class DiscoverService:
         # 3. Blend regional live charts matching user's genres or artists (for freshness)
         try:
             cached_charts = None
+            now_mono = time.monotonic()
             with self._cache_lock:
-                c_entry = self._chart_cache.get((clean_region, 40)) or self._chart_cache.get((clean_region, 25))
-                if c_entry:
-                    cached_charts = c_entry[1]
+                for (c_reg, _c_lim), (ts, ch_list) in self._chart_cache.items():
+                    if c_reg == clean_region and (now_mono - ts) < self._cache_ttl:
+                        cached_charts = ch_list
+                        break
             if cached_charts:
                 for ch in cached_charts:
                     ch_genre = str(ch.get("genre") or "").lower()

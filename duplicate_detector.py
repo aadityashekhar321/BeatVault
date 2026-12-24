@@ -1,12 +1,16 @@
 import json
 import os
 import re
+import tempfile
+import threading
 import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 import mutagen
 from mutagen.easyid3 import EasyID3
+
+_DISK_CACHE_LOCK = threading.RLock()
 
 SUPPORTED_AUDIO_EXTENSIONS = (".mp3", ".flac", ".m4a", ".opus", ".ogg", ".wav")
 
@@ -104,25 +108,43 @@ class DuplicateDetector:
     def _load_disk_cache(self) -> Dict[str, Dict[str, Any]]:
         if not self._meta_cache_path or not os.path.isfile(self._meta_cache_path):
             return {}
-        try:
-            with open(self._meta_cache_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
+        with _DISK_CACHE_LOCK:
+            try:
+                with open(self._meta_cache_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return data if isinstance(data, dict) else {}
+            except Exception:
+                return {}
 
     def _save_disk_cache(self) -> None:
         if not self._meta_cache_path:
             return
-        try:
-            parent = os.path.dirname(os.path.abspath(self._meta_cache_path))
-            os.makedirs(parent, exist_ok=True)
-            tmp_path = f"{self._meta_cache_path}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(self._disk_id3_cache, f, ensure_ascii=False)
-            os.replace(tmp_path, self._meta_cache_path)
-        except Exception:
-            pass
+        with _DISK_CACHE_LOCK:
+            tmp_path = None
+            try:
+                parent = os.path.dirname(os.path.abspath(self._meta_cache_path))
+                os.makedirs(parent, exist_ok=True)
+                merged: Dict[str, Dict[str, Any]] = {}
+                if os.path.isfile(self._meta_cache_path):
+                    try:
+                        with open(self._meta_cache_path, "r", encoding="utf-8") as existing_f:
+                            existing = json.load(existing_f)
+                            if isinstance(existing, dict):
+                                merged.update(existing)
+                    except Exception:
+                        pass
+                merged.update(self._disk_id3_cache)
+                self._disk_id3_cache = merged
+                fd, tmp_path = tempfile.mkstemp(prefix=".id3cache_", suffix=".tmp", dir=parent)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(merged, f, ensure_ascii=False)
+                os.replace(tmp_path, self._meta_cache_path)
+            except Exception:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
 
     @staticmethod
     def sanitize_filename(name: str) -> str:
@@ -920,6 +942,13 @@ class DuplicateDetector:
             self.refresh_cache()
             return
         disk_dirty = [False]
+        norm_target = os.path.normcase(os.path.abspath(file_path))
+        stale_keys = [
+            k for k in list(self._cache.keys())
+            if os.path.normcase(os.path.abspath(k)) == norm_target
+        ]
+        for k in stale_keys:
+            self._cache.pop(k, None)
         if os.path.isfile(file_path) and file_path.lower().endswith(SUPPORTED_AUDIO_EXTENSIONS):
             try:
                 stat = os.stat(file_path)
@@ -928,8 +957,6 @@ class DuplicateDetector:
                 self._cache[file_path] = self._build_file_info(file_path, name, stat.st_size, stat.st_mtime, id3_t, id3_a)
             except Exception:
                 pass
-        else:
-            self._cache.pop(file_path, None)
         if disk_dirty[0]:
             self._save_disk_cache()
         try:

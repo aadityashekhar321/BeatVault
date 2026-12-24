@@ -50,10 +50,14 @@ class AndroidAppAPI:
         self._update_checker = UpdateChecker(current_version=__version__)
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
+        self._download_session_id: int = 0
 
         self._event_lock = threading.Lock()
         self._meta_lock = threading.Lock()
         self._settings_lock = threading.Lock()
+        self._playlist_store_lock = threading.Lock()
+        self._playlist_store: Optional[UserPlaylistStore] = None
+        self._playlist_store_path: str = ""
         self._detector_cache_lock = threading.Lock()
         self._saf_index_lock = threading.Lock()
         self._update_check_lock = threading.Lock()
@@ -101,7 +105,23 @@ class AndroidAppAPI:
         cleaned = folder_path.strip().strip('"').strip("'")
         if not cleaned or not os.path.isabs(cleaned):
             return self.get_default_folder()
-        return os.path.normpath(cleaned)
+        resolved = os.path.realpath(cleaned)
+        allowed_roots = [
+            os.path.realpath(self._app_files_dir),
+            os.path.realpath(self._default_music_dir),
+            os.path.realpath(os.path.dirname(self._default_music_dir)),
+            os.path.realpath(tempfile.gettempdir()),
+            "/storage",
+            "/sdcard",
+            "/mnt",
+        ]
+        for root in allowed_roots:
+            try:
+                if root and os.path.commonpath([root, resolved]) == root:
+                    return os.path.normpath(cleaned)
+            except ValueError:
+                pass
+        return self.get_default_folder()
 
     @staticmethod
     def _sync_setting_keys(data: Dict[str, Any], fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -189,6 +209,8 @@ class AndroidAppAPI:
             disp = default_display
         src["destination_display"] = disp
         src["destinationDisplay"] = disp
+        src.pop("storage_mode", None)
+        src.pop("storageMode", None)
 
         return src
 
@@ -794,6 +816,27 @@ class AndroidAppAPI:
 
         return cache_path
 
+    def _is_safe_local_audio_path(self, raw_path: Optional[str]) -> Optional[str]:
+        if not raw_path or not isinstance(raw_path, str):
+            return None
+        real_target = os.path.realpath(raw_path.strip())
+        if not os.path.isfile(real_target):
+            return None
+        allowed_exts = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".webm"}
+        if os.path.splitext(real_target)[1].lower() not in allowed_exts:
+            return None
+        music_dir = os.path.realpath(self._default_music_dir)
+        app_files = os.path.realpath(self._app_files_dir)
+        tmp_dir = os.path.realpath(tempfile.gettempdir())
+        allowed_roots = [music_dir, os.path.dirname(music_dir), app_files, tmp_dir, "/storage", "/sdcard", "/mnt"]
+        for root in allowed_roots:
+            try:
+                if root and os.path.commonpath([root, real_target]) == root:
+                    return real_target
+            except ValueError:
+                pass
+        return None
+
     def get_lyrics(
         self,
         title: str = "",
@@ -805,6 +848,13 @@ class AndroidAppAPI:
         if not title and not file_path:
             return {"success": False, "error": "Title is required"}
         try:
+            safe_local = None
+            if file_path:
+                fp_str = str(file_path).strip()
+                if fp_str.startswith("content://"):
+                    safe_local = self.materialize_saf_uri(fp_str) or None
+                else:
+                    safe_local = self._is_safe_local_audio_path(fp_str)
             if force_online:
                 lyrics = LyricsService.fetch_lyrics(
                     title or "",
@@ -813,22 +863,14 @@ class AndroidAppAPI:
                     file_path=None,
                     force_online=True,
                 )
-                if not lyrics and file_path:
-                    resolved_path = (
-                        self.materialize_saf_uri(file_path) or file_path
-                        if str(file_path).startswith("content://")
-                        else file_path
-                    )
-                    lyrics = LyricsService.load_local_lyrics(resolved_path)
+                if not lyrics and safe_local:
+                    lyrics = LyricsService.load_local_lyrics(safe_local)
             else:
-                resolved_path = file_path
-                if resolved_path and str(resolved_path).startswith("content://"):
-                    resolved_path = self.materialize_saf_uri(resolved_path) or resolved_path
                 lyrics = LyricsService.fetch_lyrics(
                     title or "",
                     artist or "",
                     duration_sec,
-                    file_path=resolved_path,
+                    file_path=safe_local,
                     force_online=False,
                 )
             if lyrics:
@@ -848,18 +890,21 @@ class AndroidAppAPI:
         if not file_path or not isinstance(file_path, str):
             return {"success": False, "error": "Track file path is required to save sync"}
         try:
-            import tempfile
             save_lrc = bool(self.get_settings().get("settings", {}).get("save_lrc_file", True))
             raw_path = str(file_path).strip()
             if not raw_path.startswith("content://"):
+                safe_path = self._is_safe_local_audio_path(raw_path)
+                if not safe_path:
+                    return {"success": False, "error": "Access denied outside mobile music library"}
                 calibrated = LyricsService.save_lyrics_offset(
-                    raw_path,
+                    safe_path,
                     float(offset_sec or 0.0),
                     synced_text_override=str(synced_text or ""),
                     save_lrc_file=save_lrc,
                 )
                 if not calibrated:
                     return {"success": False, "error": "No synced lyrics available to save"}
+                self._invalidate_storage_caches()
                 return {"success": True, "synced": calibrated}
 
             cached_path = self.materialize_saf_uri(raw_path)
@@ -870,7 +915,7 @@ class AndroidAppAPI:
                 cached_path,
                 float(offset_sec or 0.0),
                 synced_text_override=str(synced_text or ""),
-                save_lrc_file=True,
+                save_lrc_file=save_lrc or os.path.isfile(f"{os.path.splitext(cached_path)[0]}.lrc"),
             )
             if not calibrated:
                 return {"success": False, "error": "No synced lyrics available to save"}
@@ -913,7 +958,7 @@ class AndroidAppAPI:
                 shutil.copy2(cached_path, staged_audio)
                 cached_lrc = f"{os.path.splitext(cached_path)[0]}.lrc"
                 staged_lrc = f"{os.path.splitext(staged_audio)[0]}.lrc"
-                if os.path.isfile(cached_lrc):
+                if save_lrc and os.path.isfile(cached_lrc):
                     shutil.copy2(cached_lrc, staged_lrc)
 
                 target_tree = tree_uri if tree_uri else ""
@@ -928,7 +973,7 @@ class AndroidAppAPI:
                     )
                     if exported:
                         new_uri = str(exported)
-                        if target_tree and os.path.isfile(staged_lrc):
+                        if save_lrc and target_tree and os.path.isfile(staged_lrc):
                             ffmpeg_bridge.export_companion_to_tree(
                                 staged_lrc, target_tree, "application/octet-stream"
                             )
@@ -939,6 +984,24 @@ class AndroidAppAPI:
                         with self._saf_materialize_guard:
                             self._materialized_uri_cache.pop(raw_path, None)
                             self._materialized_uri_cache[new_uri] = (cached_path, new_size)
+                        if new_uri != raw_path:
+                            with self._meta_lock:
+                                meta_map = self._load_json_cache("saf_meta_cache.json")
+                                prev_meta = meta_map.pop(raw_path, None)
+                                if isinstance(prev_meta, dict):
+                                    prev_meta["uri"] = new_uri
+                                    prev_meta["has_lrc"] = True
+                                    meta_map[new_uri] = prev_meta
+                                    self._save_json_cache("saf_meta_cache.json", meta_map)
+                                if new_uri.startswith("content://media/"):
+                                    ms_map = self._load_json_cache("mediastore_uri_map.json")
+                                    ms_map[orig_name] = {"uri": new_uri, "subfolder": public_sub}
+                                    self._save_json_cache("mediastore_uri_map.json", ms_map)
+                            old_cov = self.get_cached_cover(raw_path)
+                            if old_cov:
+                                self.save_cached_cover(new_uri, old_cov[0], old_cov[1])
+                                self._delete_cached_cover(raw_path)
+                        self._invalidate_storage_caches()
                         if target_tree:
                             self._list_saf_files_cached(target_tree, force_refresh=True)
             finally:
@@ -946,7 +1009,10 @@ class AndroidAppAPI:
 
             out: Dict[str, Any] = {"success": True, "synced": calibrated}
             if new_uri and new_uri != raw_path:
+                enc_new = quote(new_uri, safe="")
                 out["new_file_path"] = new_uri
+                out["stream_url"] = f"/api/stream?path={enc_new}"
+                out["cover_url"] = f"/api/cover?path={enc_new}"
             return out
         except Exception as e:
             logger.error(f"Error saving lyrics offset: {e}")
@@ -1021,8 +1087,24 @@ class AndroidAppAPI:
                         artist = str(tags["TPE1"].text[0])
                     if tags.get("TALB"):
                         album = str(tags["TALB"].text[0])
-                    if not has_lrc and (tags.getall("SYLT") or tags.getall("USLT")):
-                        has_lrc = True
+                    if not has_lrc:
+                        has_txxx = any(
+                            (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
+                            and any(str(x).strip() for x in (getattr(f, "text", None) or []))
+                            for f in tags.getall("TXXX")
+                        )
+                        if tags.getall("SYLT") or tags.getall("USLT") or has_txxx:
+                            has_lrc = True
+                elif ext == ".m4a" and mf is not None and getattr(mf, "tags", None):
+                    t = mf.tags
+                    if t.get("\xa9nam"):
+                        title = str(t["\xa9nam"][0])
+                    if t.get("\xa9ART"):
+                        artist = str(t["\xa9ART"][0])
+                    if t.get("\xa9alb"):
+                        album = str(t["\xa9alb"][0])
+                    if not has_lrc and t.get("\xa9lyr"):
+                        has_lrc = any(str(x).strip() for x in (t.get("\xa9lyr") or []))
                 elif mf is not None and getattr(mf, "tags", None):
                     t = mf.tags
                     if t.get("title"):
@@ -1031,7 +1113,7 @@ class AndroidAppAPI:
                         artist = str(t["artist"][0])
                     if t.get("album"):
                         album = str(t["album"][0])
-                    if not has_lrc and t.get("lyrics"):
+                    if not has_lrc and (t.get("SYNCEDLYRICS") or t.get("LYRICS") or t.get("syncedlyrics") or t.get("lyrics")):
                         has_lrc = True
             except Exception:
                 pass
@@ -1155,13 +1237,15 @@ class AndroidAppAPI:
                 by_name_idx: Dict[str, int] = {}
 
                 if folder and os.path.isdir(folder):
-                    entries = sorted(
-                        (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
-                        key=lambda e: e.stat().st_mtime,
-                        reverse=True,
-                    )
-                    for entry in entries:
-                        stat = entry.stat()
+                    entries = []
+                    for e in os.scandir(folder):
+                        try:
+                            if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts:
+                                entries.append((e, e.stat()))
+                        except OSError:
+                            continue
+                    entries.sort(key=lambda pair: pair[1].st_mtime, reverse=True)
+                    for entry, stat in entries:
                         size_bytes = stat.st_size
                         size_mb = round(size_bytes / (1024 * 1024), 2)
                         stem = os.path.splitext(entry.name)[0]
@@ -1498,7 +1582,11 @@ class AndroidAppAPI:
         }
 
     def clear_cache(self) -> Dict[str, Any]:
-        if self.current_worker and self.current_worker.stats.get("is_active"):
+        is_running = (
+            (self.current_worker and self.current_worker.stats.get("is_active"))
+            or (self._worker_thread is not None and self._worker_thread.is_alive())
+        )
+        if is_running:
             return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
         freed_bytes = 0
         for p in self._get_temp_cache_paths():
@@ -1668,8 +1756,15 @@ class AndroidAppAPI:
         embed_artwork: Optional[bool] = None,
         auto_skip_duplicates: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        if self.current_worker and self.current_worker.stats.get("is_active"):
+        if self.current_worker and (
+            self.current_worker.stats.get("is_active")
+            or (self._worker_thread is not None and self._worker_thread.is_alive())
+        ):
             if (self._worker_thread and not self._worker_thread.is_alive()) or self.current_worker.stats.get("is_cancelled"):
+                if self._worker_thread and self._worker_thread.is_alive():
+                    self._worker_thread.join(timeout=2.0)
+                if self._worker_thread and self._worker_thread.is_alive():
+                    return {"success": False, "error": "Previous download is still finishing cleanup; please wait."}
                 self.current_worker.stats["is_active"] = False
             else:
                 return {"success": False, "error": "A download session is already active"}
@@ -1708,11 +1803,17 @@ class AndroidAppAPI:
         with self._event_lock:
             self._events.clear()
             start_seq = self._event_seq
+            self._download_session_id += 1
+            session_id = self._download_session_id
 
         def on_progress(payload):
+            if session_id != self._download_session_id:
+                return
             self._emit_event("download_progress", payload)
 
         def on_track_complete(payload):
+            if session_id != self._download_session_id:
+                return
             tr = payload.get("track") if isinstance(payload, dict) else None
             if isinstance(tr, dict):
                 replaced_saf = str(tr.pop("_replaced_saf_uri", "") or "")
@@ -1752,9 +1853,13 @@ class AndroidAppAPI:
             self._emit_event("track_complete", payload)
 
         def on_duplicate_detected(track, dup_info):
+            if session_id != self._download_session_id:
+                return
             self._emit_event("duplicate_detected", {"track": track, "duplicate_info": dup_info})
 
         def on_finished(stats):
+            if session_id != self._download_session_id:
+                return
             self._invalidate_storage_caches()
             self._emit_event("download_finished", stats)
 
@@ -1871,7 +1976,12 @@ class AndroidAppAPI:
     # Online Discovery, Recommendations & Persistent User Playlists
     # =========================================================================
     def _get_playlist_store(self) -> UserPlaylistStore:
-        return UserPlaylistStore(os.path.join(self._app_files_dir, "playlists.json"))
+        path = os.path.join(self._app_files_dir, "playlists.json")
+        with self._playlist_store_lock:
+            if self._playlist_store is None or self._playlist_store_path != path:
+                self._playlist_store = UserPlaylistStore(path)
+                self._playlist_store_path = path
+            return self._playlist_store
 
     def discover_music(
         self,

@@ -5,6 +5,8 @@ import json
 import time
 import base64
 import logging
+import threading
+from urllib.parse import urlparse
 from typing import Dict, Any, List, Optional, Tuple
 import requests
 from requests.adapters import HTTPAdapter
@@ -39,6 +41,7 @@ class SpotifyService:
         self.client_secret = client_secret or os.environ.get("SPOTIFY_CLIENT_SECRET")
         self._pf_hashes: Dict[str, str] = dict(self._DEFAULT_PF_HASHES)
         self._pf_hashes_refreshed = False
+        self._pf_lock = threading.Lock()
         self.session = requests.Session()
         adapter = _SafeTlsAdapter(pool_connections=8, pool_maxsize=8)
         self.session.mount("https://", adapter)
@@ -79,12 +82,19 @@ class SpotifyService:
         if not url or not isinstance(url, str):
             return None
         candidate = url.strip()
-        lower = candidate.lower()
-        if "spotify.link" not in lower and "spoti.fi" not in lower:
+        if not candidate:
             return None
-
         if not re.match(r"^https?://", candidate, re.IGNORECASE):
             candidate = f"https://{candidate}"
+        try:
+            parsed = urlparse(candidate)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme.lower() not in ("http", "https"):
+                return None
+            if host not in ("spotify.link", "spoti.fi") and not host.endswith(".spotify.link"):
+                return None
+        except Exception:
+            return None
 
         try:
             resp = self.session.get(candidate, allow_redirects=True, timeout=(5, 8))
@@ -174,32 +184,34 @@ class SpotifyService:
 
     def _refresh_pathfinder_hashes(self, page_url: str) -> bool:
         """Refreshes persisted GraphQL hashes from Spotify's public web-player bundle if needed."""
-        if self._pf_hashes_refreshed:
-            return False
-        self._pf_hashes_refreshed = True
-        try:
-            r_page = self.session.get(page_url, timeout=(5, 10))
-            if r_page.status_code != 200 or not r_page.text:
+        with self._pf_lock:
+            if self._pf_hashes_refreshed:
                 return False
-            js_urls = re.findall(
-                r"https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[a-f0-9]+\.js",
-                r_page.text,
-            )
-            if not js_urls:
+            try:
+                r_page = self.session.get(page_url, timeout=(5, 10))
+                if r_page.status_code != 200 or not r_page.text:
+                    return False
+                js_urls = re.findall(
+                    r"https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[a-f0-9]+\.js",
+                    r_page.text,
+                )
+                if not js_urls:
+                    return False
+                r_js = self.session.get(js_urls[0], timeout=(6, 15))
+                if r_js.status_code != 200 or not r_js.text:
+                    return False
+                updated = False
+                for op in ("fetchPlaylist", "queryAlbumTracks"):
+                    matches = re.findall(rf'"{op}","query","([a-f0-9]{{64}})"', r_js.text)
+                    if matches:
+                        self._pf_hashes[op] = matches[0]
+                        updated = True
+                if updated:
+                    self._pf_hashes_refreshed = True
+                return updated
+            except Exception as e:
+                logger.debug(f"Could not refresh Spotify query hashes: {e}")
                 return False
-            r_js = self.session.get(js_urls[0], timeout=(6, 15))
-            if r_js.status_code != 200 or not r_js.text:
-                return False
-            updated = False
-            for op in ("fetchPlaylist", "queryAlbumTracks"):
-                matches = re.findall(rf'"{op}","query","([a-f0-9]{{64}})"', r_js.text)
-                if matches:
-                    self._pf_hashes[op] = matches[0]
-                    updated = True
-            return updated
-        except Exception as e:
-            logger.debug(f"Could not refresh Spotify query hashes: {e}")
-            return False
 
     def _post_pathfinder_page(
         self,
@@ -339,8 +351,10 @@ class SpotifyService:
         total_count, first_items = _extract_content(first_payload)
         if first_payload is None:
             return ([], None, False)
-        if (isinstance(total_count, int) and total_count <= 100) and not first_items:
-            return ([], None, True)
+        if not first_items:
+            if isinstance(total_count, int) and total_count <= max(100, len(embed_tracks)):
+                return ([], None, True)
+            return ([], None, False)
 
         all_extra_raw: List[Dict[str, Any]] = list(first_items)
         partial_note: Optional[str] = None

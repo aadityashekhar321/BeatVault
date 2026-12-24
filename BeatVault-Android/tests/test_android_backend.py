@@ -2708,6 +2708,81 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(token, mob_html, f"Expected Android Discover/Library UX token missing: {token}")
 
+    def test_v182_full_stack_mobile_and_native_audit_hardening(self):
+        """Verify end-to-end Mobile/Android audit fixes across Python backend, Kotlin native shell, and mobile_gui."""
+        from platform_service import PlatformService
+        from discover_service import DiscoverService
+
+        ps = PlatformService()
+        self.assertEqual(ps.detect_platform("https://youtu.be/dQw4w9WgXcQ"), "youtube")
+        self.assertNotEqual(ps.detect_platform("https://evil.com/?youtube.com/watch?v=1"), "youtube")
+        self.assertEqual(DiscoverService._canonical_title('केसरिया (From "Brahmastra")'), "केसरिया")
+        self.assertEqual(DiscoverService._canonical_title("아이유 (Slowed + Reverb)"), "아이유")
+
+        # Bridge path sandbox enforces allowed media extensions even inside permitted vault folder
+        with tempfile.TemporaryDirectory() as tmp:
+            class _MockApi:
+                _app_files_dir = tmp
+
+                def get_default_folder(self_inner):
+                    return tmp
+
+                def get_settings(self_inner):
+                    return {"settings": {"destination_folder": tmp}}
+
+            mock_api = _MockApi()
+            self.assertFalse(mobile_server_bridge._is_path_allowed(mock_api, os.path.join(tmp, "secrets.json")))
+            self.assertTrue(mobile_server_bridge._is_path_allowed(mock_api, os.path.join(tmp, "Song.mp3")))
+
+        def read_rel(*parts):
+            with open(os.path.join(ANDROID_DIR, *parts), encoding="utf-8") as rf:
+                return rf.read()
+
+        # Kotlin native shell & manifest hardening checks
+        media_svc = read_rel("app", "src", "main", "java", "com", "beatvault", "android", "MediaPlaybackService.kt")
+        for token in ("AudioManager", "ACTION_AUDIO_BECOMING_NOISY", "MediaSessionCompat", "stopServiceCleanly"):
+            self.assertIn(token, media_svc)
+
+        storage_kt = read_rel("app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt")
+        self.assertGreaterEqual(storage_kt.count("RELATIVE_PATH} = ? OR"), 2)
+        self.assertIn('"$cleanExpectedRel/%"', storage_kt)
+
+        main_kt = read_rel("app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt")
+        for token in ("bgExecutor", "isPublicHttpsUrl", r"^bytes=(\d*)-(\d*)$"):
+            self.assertIn(token, main_kt)
+
+        file_paths_xml = read_rel("app", "src", "main", "res", "xml", "file_paths.xml")
+        self.assertIn("app_internal_music", file_paths_xml)
+
+        manifest_xml = read_rel("app", "src", "main", "AndroidManifest.xml")
+        self.assertIn("uiMode|density|fontScale", manifest_xml)
+
+        # Mobile frontend HTML/CSS/JS audit fixes
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for token in (
+            "--border-strong:",
+            "--radius-xl:",
+            ".muted-txt",
+            'href="#main-content"',
+            'class="icon-btn bv-nav-trigger"',
+            'id="npQueueSheet" class="np-queue-sheet hidden" aria-labelledby="npQueueHeading" inert',
+            "sanitizeCssBgUrl",
+            "_BV_UNICODE_STRIP_RE",
+            "\\p{M}",
+            "App._ingestBusy",
+            "App._pollInFlight",
+            "canPatchInPlace",
+            "Object.assign({}, t, { index: i + 1, selected: i === 0",
+            "'confirmResetDialog'",
+            "_syncLyricRafState",
+            "#libraryList .track-row.playing",
+            "bustedRetrySrc",
+        ):
+            self.assertIn(token, mob_html, f"Expected Android audit hardening token missing: {token}")
+        self.assertNotIn("#libraryTrackList", mob_html)
+        self.assertNotIn("stashedState", mob_html)
+
 
 if __name__ == "__main__":
     unittest.main()

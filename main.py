@@ -122,6 +122,10 @@ def run_desktop_app():
                 worker_thread.join(timeout=2.0)
         media_keys.stop()
         tray.stop()
+        try:
+            app_api.close_stream_proxy()
+        except Exception:
+            pass
 
 
 def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
@@ -141,17 +145,52 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
         def log_message(self, format, *args):
             pass  # suppress default log spam
 
-        def _safe_write_body(self, body_bytes: bytes) -> None:
+        def _safe_write_body(self, body_bytes: bytes) -> bool:
             try:
                 if body_bytes:
                     self.wfile.write(body_bytes)
+                return True
             except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, OSError):
-                pass
+                return False
 
-        def _send_empty(self, status_code: int = 404) -> None:
+        def _allowed_origin(self) -> str:
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return ""
+            if origin.lower() == "null":
+                return "null"
+            try:
+                parsed = urlparse(origin)
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme.lower() in ("http", "https") and host in ("127.0.0.1", "localhost", "::1"):
+                    return origin
+            except Exception:
+                pass
+            return ""
+
+        def _is_loopback_request(self) -> bool:
+            raw_host = (self.headers.get("Host") or "").strip()
+            if raw_host:
+                try:
+                    parsed_host = (urlparse(f"//{raw_host}").hostname or "").lower()
+                except Exception:
+                    return False
+                if parsed_host not in ("127.0.0.1", "localhost", "::1"):
+                    return False
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not self._allowed_origin():
+                return False
+            return True
+
+        def _send_empty(self, status_code: int = 404, close_conn: bool = False) -> None:
             self.send_response(status_code)
             self.send_header("Content-Length", "0")
-            self.send_header("Access-Control-Allow-Origin", "*")
+            allowed_origin = self._allowed_origin()
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Vary", "Origin")
+            if close_conn:
+                self.send_header("Connection", "close")
             self.end_headers()
 
         def _serve_asset(self, raw_path: str):
@@ -179,18 +218,17 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             self.end_headers()
             self._safe_write_body(data)
 
-        def _handle_audio_stream(self, raw_file_path: str):
+        def _handle_audio_stream(self, raw_file_path: str, head_only: bool = False):
             if not raw_file_path or not isinstance(raw_file_path, str):
-                self.send_response(400)
-                self.end_headers()
+                self._send_empty(400, close_conn=True)
                 return
 
             settings_folder = app_api.get_settings().get("settings", {}).get("destination_folder")
             allowed_roots = [
-                os.path.abspath(settings_folder or app_api.get_default_folder()),
-                os.path.abspath(app_api.get_default_folder()),
+                os.path.realpath(settings_folder or app_api.get_default_folder()),
+                os.path.realpath(app_api.get_default_folder()),
             ]
-            abs_target = os.path.abspath(raw_file_path)
+            abs_target = os.path.realpath(raw_file_path)
             in_allowed = False
             for root in allowed_roots:
                 try:
@@ -200,14 +238,12 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 except ValueError:
                     pass
             if not in_allowed:
-                self.send_response(403)
-                self.end_headers()
+                self._send_empty(403, close_conn=True)
                 return
 
             ext = os.path.splitext(abs_target)[1].lower()
             if ext not in audio_mime_map or not os.path.isfile(abs_target):
-                self.send_response(404)
-                self.end_headers()
+                self._send_empty(404, close_conn=True)
                 return
 
             total_size = os.path.getsize(abs_target)
@@ -223,6 +259,8 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 if not m or (not m.group(1) and not m.group(2)):
                     self.send_response(416)
                     self.send_header("Content-Range", f"bytes */{total_size}")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     return
                 if m.group(1):
@@ -236,6 +274,8 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 if total_size == 0 or start >= total_size or end < start:
                     self.send_response(416)
                     self.send_header("Content-Range", f"bytes */{total_size}")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
                     self.end_headers()
                     return
                 end = min(end, total_size - 1)
@@ -252,7 +292,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 self.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
             self.end_headers()
 
-            if length > 0:
+            if not head_only and length > 0:
                 with open(abs_target, "rb") as f:
                     f.seek(start)
                     remaining = length
@@ -260,10 +300,14 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         chunk = f.read(min(65536, remaining))
                         if not chunk:
                             break
-                        self.wfile.write(chunk)
+                        if not self._safe_write_body(chunk):
+                            break
                         remaining -= len(chunk)
 
         def do_GET(self):
+            if not self._is_loopback_request():
+                self._send_empty(403, close_conn=True)
+                return
             parsed = urlparse(self.path)
             if parsed.path == "/" or parsed.path == "/index.html":
                 html_path = os.path.join(current_dir, "gui", "index.html")
@@ -625,18 +669,36 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 self._send_empty(404)
 
         def do_HEAD(self):
+            if not self._is_loopback_request():
+                self._send_empty(403, close_conn=True)
+                return
             parsed = urlparse(self.path)
-            if parsed.path == "/api/online_stream":
+            if parsed.path in ("/", "/index.html"):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif parsed.path == "/api/stream":
+                qs = parse_qs(parsed.query)
+                raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
+                self._handle_audio_stream(raw_path, head_only=True)
+            elif parsed.path == "/api/online_stream":
                 stream_proxy_request(self, app_api, parsed.query, head_only=True)
             else:
                 self._send_empty(404)
 
         def do_POST(self):
+            if not self._is_loopback_request():
+                self._send_json({"success": False, "error": "Forbidden cross-origin request"}, status_code=403)
+                return
             parsed = urlparse(self.path)
             try:
-                content_length = max(0, int(self.headers.get("Content-Length") or 0))
+                content_length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 self._send_json({"success": False, "error": "Invalid Content-Length header"}, status_code=400)
+                return
+            if content_length < 0 or content_length > 64 * 1024 * 1024:
+                self._send_json({"success": False, "error": "Invalid or oversized Content-Length"}, status_code=400 if content_length < 0 else 413)
                 return
 
             body = self.rfile.read(content_length) if content_length > 0 else b""
@@ -799,7 +861,10 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(encoded)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            allowed_origin = self._allowed_origin()
+            if allowed_origin:
+                self.send_header("Access-Control-Allow-Origin", allowed_origin)
+                self.send_header("Vary", "Origin")
             self.end_headers()
             self._safe_write_body(encoded)
 
@@ -818,11 +883,22 @@ def run_browser_mode(port=8080):
     Useful for testing or if WebView2 is missing.
     """
     app_api = AppAPI()
-    event_queue: queue.Queue = queue.Queue()
+    event_queue: queue.Queue = queue.Queue(maxsize=1000)
 
     # Intercept pywebview send_event_to_frontend for browser mode
     def browser_event_sender(event_name, data):
-        event_queue.put({"event": event_name, "data": data})
+        item = {"event": event_name, "data": data}
+        try:
+            event_queue.put_nowait(item)
+        except queue.Full:
+            try:
+                event_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                event_queue.put_nowait(item)
+            except queue.Full:
+                pass
 
     app_api._send_event_to_frontend = browser_event_sender
     handler_cls = _create_browser_request_handler(app_api, event_queue)

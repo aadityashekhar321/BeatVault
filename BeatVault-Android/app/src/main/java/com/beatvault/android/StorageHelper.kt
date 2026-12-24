@@ -228,11 +228,21 @@ object StorageHelper {
             val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, srcFile.name)
                 ?: return null
 
-            resolver.openOutputStream(createdUri, "w")?.use { outStream ->
-                srcFile.inputStream().use { inStream ->
-                    inStream.copyTo(outStream)
+            try {
+                val out = resolver.openOutputStream(createdUri, "w")
+                    ?: throw IllegalStateException("Unable to open SAF output stream")
+                out.use { outStream ->
+                    srcFile.inputStream().use { inStream ->
+                        inStream.copyTo(outStream)
+                    }
                 }
-            } ?: return null
+            } catch (writeErr: Exception) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, createdUri)
+                } catch (_: Exception) {
+                }
+                throw writeErr
+            }
 
             createdUri.toString()
         } catch (e: Exception) {
@@ -279,8 +289,8 @@ object StorageHelper {
 
                 // Deduplicate/replace any pre-existing MediaStore item with the exact same name & folder
                 try {
-                    val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                    val selArgs = arrayOf(srcFile.name, "$relPath%")
+                    val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)"
+                    val selArgs = arrayOf(srcFile.name, relPath, "$relPath/")
                     resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
                         val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
                         while (c.moveToNext()) {
@@ -295,17 +305,26 @@ object StorageHelper {
                 }
 
                 val uri: Uri = resolver.insert(collection, values) ?: return null
-
-                resolver.openOutputStream(uri)?.use { outStream ->
-                    srcFile.inputStream().use { inStream ->
-                        inStream.copyTo(outStream)
+                try {
+                    val out = resolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Unable to open MediaStore output stream")
+                    out.use { outStream ->
+                        srcFile.inputStream().use { inStream ->
+                            inStream.copyTo(outStream)
+                        }
                     }
-                }
 
-                values.clear()
-                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                uri.toString()
+                    values.clear()
+                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    uri.toString()
+                } catch (copyErr: Exception) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                    throw copyErr
+                }
             } else {
                 @Suppress("DEPRECATION")
                 val publicDir = File(
@@ -323,7 +342,7 @@ object StorageHelper {
                     }
                 }
                 MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
-                Uri.fromFile(destFile).toString()
+                destFile.absolutePath
             }
         } catch (e: Exception) {
             Log.w(TAG, "Public Music export failed: ${e.message}")
@@ -442,12 +461,13 @@ object StorageHelper {
                 return result.toString()
             }
             if (isExternalDocs) {
-                val hasPerm = context.contentResolver.persistedUriPermissions.any {
-                    it.isReadPermission && docUriStr.startsWith(it.uri.toString())
+                val hasPerm = context.contentResolver.persistedUriPermissions.any { perm ->
+                    val pStr = perm.uri.toString().trimEnd('/')
+                    perm.isReadPermission && (docUriStr == pStr || docUriStr.startsWith("$pStr/"))
                 }
-                val matchesSaved = getSavedTreeUri(context)?.let {
-                    docUriStr.startsWith(it.toString())
-                } == true
+                val savedTreeNorm = getSavedTreeUri(context).trimEnd('/')
+                val matchesSaved = savedTreeNorm.isNotEmpty() &&
+                    (docUriStr == savedTreeNorm || docUriStr.startsWith("$savedTreeNorm/"))
                 if (!hasPerm && !matchesSaved) {
                     return result.toString()
                 }
@@ -520,8 +540,8 @@ object StorageHelper {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val relPath = "${Environment.DIRECTORY_MUSIC}/$safeSub"
                 val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                val selArgs = arrayOf(cleanName, "$relPath%")
+                val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)"
+                val selArgs = arrayOf(cleanName, relPath, "$relPath/")
                 resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
                     val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
                     while (c.moveToNext()) {
@@ -577,9 +597,10 @@ object StorageHelper {
                     MediaStore.Audio.Media.RELATIVE_PATH,
                     MediaStore.Audio.Media.IS_PENDING
                 )
+                val cleanExpectedRel = expectedRel.trimEnd('/')
                 val sel = "(${MediaStore.Audio.Media.IS_PENDING} = 0 OR ${MediaStore.Audio.Media.IS_PENDING} IS NULL) " +
-                    "AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                val selArgs = arrayOf("$expectedRel%")
+                    "AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?)"
+                val selArgs = arrayOf(cleanExpectedRel, "$cleanExpectedRel/%")
                 context.contentResolver.query(
                     collection,
                     projection,
@@ -646,7 +667,7 @@ object StorageHelper {
                     for (f in files) {
                         result.put(
                             JSONObject().apply {
-                                put("uri", Uri.fromFile(f).toString())
+                                put("uri", f.absolutePath)
                                 put("path", f.absolutePath)
                                 put("name", f.name)
                                 put("mime_type", detectMime(f.name))
@@ -779,10 +800,10 @@ object StorageHelper {
             val shareFile: File = if (filePathOrUri.startsWith("content://")) {
                 val uri = Uri.parse(filePathOrUri)
                 val auth = (uri.authority ?: "").lowercase()
-                val savedTree = getSavedTreeUri(context)
+                val savedTree = getSavedTreeUri(context).trimEnd('/')
                 val allowedUri = auth == "media" ||
                     auth == "com.android.externalstorage.documents" ||
-                    (savedTree.isNotBlank() && filePathOrUri.startsWith(savedTree))
+                    (savedTree.isNotBlank() && (filePathOrUri == savedTree || filePathOrUri.startsWith("$savedTree/")))
                 if (!allowedUri) return false
                 val digest = MessageDigest.getInstance("SHA-1")
                     .digest(filePathOrUri.toByteArray())

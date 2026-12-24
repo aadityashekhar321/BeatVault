@@ -7,6 +7,7 @@ import time
 import shutil
 import base64
 import hashlib
+import ipaddress
 import logging
 import tempfile
 import threading
@@ -40,6 +41,9 @@ class AppAPI:
         self._settings_lock = threading.RLock()
         self._detector_cache_lock = threading.Lock()
         self._cached_detector: Optional[DuplicateDetector] = None
+        self._playlist_store_lock = threading.Lock()
+        self._playlist_store: Optional[UserPlaylistStore] = None
+        self._playlist_store_path: str = ""
         self._stream_proxy_lock = threading.Lock()
         self._stream_proxy_server = None
         self._stream_proxy_thread: Optional[threading.Thread] = None
@@ -189,9 +193,21 @@ class AppAPI:
                 merged["destinationFolder"] = folder
 
                 os.makedirs(folder, exist_ok=True)
-                os.makedirs(os.path.dirname(config_file), exist_ok=True)
-                with open(config_file, "w", encoding="utf-8") as f:
-                    json.dump(merged, f, indent=2, ensure_ascii=False)
+                cfg_dir = os.path.dirname(os.path.abspath(config_file))
+                os.makedirs(cfg_dir, exist_ok=True)
+                fd, tmp_cfg = tempfile.mkstemp(prefix=".settings_", suffix=".tmp", dir=cfg_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        json.dump(merged, f, indent=2, ensure_ascii=False)
+                        f.flush()
+                    os.replace(tmp_cfg, config_file)
+                except Exception:
+                    if os.path.exists(tmp_cfg):
+                        try:
+                            os.remove(tmp_cfg)
+                        except OSError:
+                            pass
+                    raise
                 return {"success": True, "settings": merged}
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
@@ -412,30 +428,69 @@ class AppAPI:
             pass
         return None
 
+    def _is_allowed_audio_path(self, file_path: str) -> Optional[str]:
+        """Resolves file_path safely and verifies it sits inside an allowed music/temp directory."""
+        if not file_path or not isinstance(file_path, str):
+            return None
+        try:
+            abs_target = os.path.realpath(file_path)
+        except Exception:
+            return None
+        settings_dest = self.get_settings().get("settings", {}).get("destination_folder")
+        candidate_roots = [
+            settings_dest,
+            self.get_default_folder(),
+            os.path.join(os.path.expanduser("~"), "Music"),
+            os.path.join(os.path.expanduser("~"), "Downloads"),
+            tempfile.gettempdir(),
+        ]
+        for raw_root in candidate_roots:
+            if not raw_root:
+                continue
+            try:
+                root = os.path.realpath(raw_root)
+                if os.path.commonpath([root, abs_target]) == root:
+                    return abs_target
+            except ValueError:
+                pass
+        return None
+
     def get_audio_data(self, file_path: str) -> Dict[str, Any]:
         """
         Reads a local audio file (MP3, FLAC, WAV, M4A, etc.) and returns base64 audio data
         plus embedded cover art data URI when present for the in-app player.
         """
-        if not file_path or not isinstance(file_path, str) or not os.path.exists(file_path):
+        if not file_path or not isinstance(file_path, str):
+            return {"success": False, "error": "File not found"}
+
+        mime_map = {
+            ".mp3": "audio/mpeg",
+            ".flac": "audio/flac",
+            ".wav": "audio/wav",
+            ".m4a": "audio/mp4",
+            ".ogg": "audio/ogg",
+            ".opus": "audio/ogg"
+        }
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext not in mime_map:
+            return {"success": False, "error": "Unsupported audio file extension"}
+
+        abs_target = self._is_allowed_audio_path(file_path)
+        if not abs_target:
+            return {"success": False, "error": "Audio file path is outside allowed music directories"}
+        if not os.path.isfile(abs_target):
             return {"success": False, "error": "File not found"}
 
         try:
-            ext = os.path.splitext(file_path)[1].lower()
-            mime_map = {
-                ".mp3": "audio/mpeg",
-                ".flac": "audio/flac",
-                ".wav": "audio/wav",
-                ".m4a": "audio/mp4",
-                ".ogg": "audio/ogg",
-                ".opus": "audio/ogg"
-            }
-            mime_type = mime_map.get(ext, "audio/mpeg")
-            with open(file_path, "rb") as f:
+            size_bytes = os.path.getsize(abs_target)
+            if size_bytes > 150 * 1024 * 1024:
+                return {"success": False, "error": "Audio file exceeds maximum inline buffer size"}
+            mime_type = mime_map[ext]
+            with open(abs_target, "rb") as f:
                 encoded = base64.b64encode(f.read()).decode("utf-8")
             data_uri = f"data:{mime_type};base64,{encoded}"
             result: Dict[str, Any] = {"success": True, "data_url": data_uri, "mime_type": mime_type}
-            cover_data_url = self._extract_embedded_cover(file_path)
+            cover_data_url = self._extract_embedded_cover(abs_target)
             if cover_data_url:
                 result["cover_data_url"] = cover_data_url
             return result
@@ -456,13 +511,14 @@ class AppAPI:
         """
         if not title and not file_path:
             return {"success": False, "error": "Title is required"}
+        safe_file_path = self._is_allowed_audio_path(file_path) if file_path else None
         try:
             from lyrics_service import LyricsService
             lyrics = LyricsService.fetch_lyrics(
                 title or "",
                 artist or "",
                 duration_sec,
-                file_path=file_path,
+                file_path=safe_file_path,
                 force_online=bool(force_online),
             )
             if lyrics:
@@ -479,13 +535,14 @@ class AppAPI:
         synced_text: str = "",
     ) -> Dict[str, Any]:
         """Permanently bakes synced lyrics offset calibration into embedded audio tags and .lrc."""
-        if not file_path or not isinstance(file_path, str) or not os.path.isfile(file_path):
+        abs_target = self._is_allowed_audio_path(file_path)
+        if not abs_target or not os.path.isfile(abs_target):
             return {"success": False, "error": "Local audio file is required to save offset permanently"}
         try:
             from lyrics_service import LyricsService
-            save_lrc = bool(self.get_settings().get("save_lrc_file", True))
+            save_lrc = bool(self.get_settings().get("settings", {}).get("save_lrc_file", True))
             calibrated = LyricsService.save_lyrics_offset(
-                file_path,
+                abs_target,
                 float(offset_sec or 0.0),
                 synced_text_override=str(synced_text or ""),
                 save_lrc_file=save_lrc,
@@ -556,16 +613,19 @@ class AppAPI:
         flac_count = 0
 
         try:
-            entries = sorted(
-                (e for e in os.scandir(folder) if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts),
-                key=lambda e: e.stat().st_mtime,
-                reverse=True
-            )
+            file_rows = []
+            for e in os.scandir(folder):
+                try:
+                    if e.is_file() and os.path.splitext(e.name)[1].lower() in audio_exts:
+                        st = e.stat()
+                        file_rows.append((e, st))
+                except OSError:
+                    continue
+            file_rows.sort(key=lambda pair: pair[1].st_mtime, reverse=True)
             import mutagen
             from mutagen.id3 import ID3
 
-            for entry in entries:
-                stat = entry.stat()
+            for entry, stat in file_rows:
                 size_bytes = stat.st_size
                 size_mb = round(size_bytes / (1024 * 1024), 2)
                 ext = os.path.splitext(entry.name)[1].lower()
@@ -611,12 +671,21 @@ class AppAPI:
                             album = str(tags["TALB"].text[0])
                         if not has_lrc:
                             has_txxx_lyrics = any(
-                                (getattr(f, "desc", "") or "").strip().upper() == "LYRICS"
+                                (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
                                 and any(str(x).strip() for x in (getattr(f, "text", None) or []))
                                 for f in tags.getall("TXXX")
                             )
                             if tags.getall("SYLT") or tags.getall("USLT") or has_txxx_lyrics:
                                 has_lrc = True
+                    elif ext == ".m4a" and tags:
+                        if tags.get("\xa9nam"):
+                            title = str(tags["\xa9nam"][0])
+                        if tags.get("\xa9ART"):
+                            artist = str(tags["\xa9ART"][0])
+                        if tags.get("\xa9alb"):
+                            album = str(tags["\xa9alb"][0])
+                        if not has_lrc and tags.get("\xa9lyr"):
+                            has_lrc = any(str(x).strip() for x in (tags.get("\xa9lyr") or []))
                     elif tags:
                         if tags.get("title"):
                             title = str(tags["title"][0])
@@ -698,7 +767,11 @@ class AppAPI:
     def clear_cache(self) -> Dict[str, Any]:
         """Safely clears BeatVault temporary download/cache files on disk without touching saved music."""
         with self._download_lock:
-            if self.current_worker and getattr(self.current_worker, "stats", {}).get("is_active"):
+            is_running = (
+                (self.current_worker and getattr(self.current_worker, "stats", {}).get("is_active"))
+                or (self._worker_thread is not None and self._worker_thread.is_alive())
+            )
+            if is_running:
                 return {"success": False, "error": "Finish or cancel active downloads before clearing temporary cache."}
 
         freed_bytes = 0
@@ -854,17 +927,22 @@ class AppAPI:
         )
 
         with self._download_lock:
-            if self.current_worker and getattr(self.current_worker, "stats", {}).get("is_active"):
+            if self.current_worker and (
+                getattr(self.current_worker, "stats", {}).get("is_active")
+                or (self._worker_thread is not None and self._worker_thread.is_alive())
+            ):
                 old_worker = self.current_worker
                 old_thread = self._worker_thread
                 if (old_thread and not old_thread.is_alive()) or old_worker.stats.get("is_cancelled"):
+                    if old_thread and old_thread.is_alive():
+                        old_thread.join(timeout=2.0)
+                    if old_thread and old_thread.is_alive():
+                        return {"success": False, "error": "Previous download is still finishing cleanup; please wait a moment."}
                     old_worker.on_progress = None
                     old_worker.on_track_complete = None
                     old_worker.on_duplicate_detected = None
                     old_worker.on_finished = None
                     old_worker.stats["is_active"] = False
-                    if old_thread and old_thread.is_alive():
-                        old_thread.join(timeout=0.5)
                 else:
                     return {"success": False, "error": "A download session is already active"}
 
@@ -961,13 +1039,15 @@ class AppAPI:
         try:
             with self._download_lock:
                 if self.current_worker:
-                    self.current_worker.cancel()
-                    self.current_worker.on_progress = None
-                    self.current_worker.on_track_complete = None
-                    self.current_worker.on_duplicate_detected = None
-                    self.current_worker.on_finished = None
-                    if hasattr(self.current_worker, "stats") and isinstance(self.current_worker.stats, dict):
-                        self.current_worker.stats["is_active"] = False
+                    worker = self.current_worker
+                    worker.cancel()
+                    worker.on_progress = None
+                    worker.on_track_complete = None
+                    worker.on_duplicate_detected = None
+                    worker.on_finished = None
+                    if not (self._worker_thread and self._worker_thread.is_alive()):
+                        if hasattr(worker, "stats") and isinstance(worker.stats, dict):
+                            worker.stats["is_active"] = False
                     return {"success": True}
             return {"success": False, "error": "No active download"}
         except Exception as e:
@@ -1018,7 +1098,14 @@ class AppAPI:
 
     def get_status(self) -> Dict[str, Any]:
         if self.current_worker:
-            return {"success": True, "stats": self.current_worker.stats}
+            lock = getattr(self.current_worker, "_stats_lock", None)
+            if lock is not None:
+                with lock:
+                    snap = dict(self.current_worker.stats)
+                    snap["active_tracks"] = [dict(t) for t in self.current_worker.stats.get("active_tracks", [])]
+            else:
+                snap = dict(self.current_worker.stats)
+            return {"success": True, "stats": snap}
         return {"success": False, "message": "Idle"}
 
     def _send_event_to_frontend(self, event_name: str, data: Any):
@@ -1105,7 +1192,7 @@ class AppAPI:
         if not file_path or not isinstance(file_path, str):
             return {"success": False, "error": "No downloaded installer path provided"}
 
-        abs_path = os.path.abspath(file_path)
+        abs_path = os.path.realpath(file_path)
         if not os.path.isfile(abs_path):
             return {"success": False, "error": "Downloaded installer file not found"}
 
@@ -1114,8 +1201,8 @@ class AppAPI:
             return {"success": False, "error": "Unsupported installer file type"}
 
         allowed_roots = [
-            os.path.abspath(os.path.join(os.path.expanduser("~"), "Downloads")),
-            os.path.abspath(tempfile.gettempdir()),
+            os.path.realpath(os.path.join(os.path.expanduser("~"), "Downloads")),
+            os.path.realpath(tempfile.gettempdir()),
         ]
         in_allowed_dir = False
         for root in allowed_roots:
@@ -1296,9 +1383,12 @@ class AppAPI:
     # Online Discovery, Recommendations & Persistent User Playlists
     # =========================================================================
     def _get_playlist_store(self) -> UserPlaylistStore:
-        return UserPlaylistStore(
-            os.path.join(os.path.dirname(self._get_config_path()), "playlists.json")
-        )
+        path = os.path.join(os.path.dirname(self._get_config_path()), "playlists.json")
+        with self._playlist_store_lock:
+            if self._playlist_store is None or self._playlist_store_path != path:
+                self._playlist_store = UserPlaylistStore(path)
+                self._playlist_store_path = path
+            return self._playlist_store
 
     def discover_music(
         self,

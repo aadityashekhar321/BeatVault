@@ -59,6 +59,9 @@ def _is_path_allowed(api: AndroidAppAPI, target_path: str) -> bool:
     if not target_path or not isinstance(target_path, str):
         return False
     real_target = os.path.realpath(target_path)
+    allowed_media_exts = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".webm", ".lrc"}
+    if os.path.splitext(real_target)[1].lower() not in allowed_media_exts:
+        return False
     music_dir = os.path.realpath(
         api.get_settings().get("settings", {}).get("destination_folder") or api.get_default_folder()
     )
@@ -122,7 +125,7 @@ class BeatVaultLocalRouter:
             return (416, 0, -1)
         if not range_header:
             return (200, 0, file_size - 1)
-        m = re.match(r"bytes=(\d*)-(\d*)", range_header.strip())
+        m = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip())
         if not m:
             return (200, 0, file_size - 1)
         s_str, e_str = m.group(1), m.group(2)

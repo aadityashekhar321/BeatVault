@@ -941,6 +941,56 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(token, gui_html, f"Expected Desktop Discover/Library UX token missing: {token}")
 
+    def test_v182_full_stack_audit_hardening(self):
+        """Verify end-to-end Desktop audit fixes across URL detection, updater SSRF guards, Unicode dedupe, path sandboxing, and UI races."""
+        from platform_service import PlatformService
+        from updater import _is_safe_web_url
+        from discover_service import DiscoverService
+
+        # Strict hostname matching prevents query/subdomain spoofing
+        ps = PlatformService()
+        self.assertEqual(ps.detect_platform("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"), "spotify")
+        self.assertNotEqual(ps.detect_platform("https://evil.com/?spotify.com/track/1"), "spotify")
+        self.assertNotEqual(ps.detect_platform("https://spotify.com.evil.com/track/1"), "spotify")
+
+        # Updater web URL SSRF/loopback guard
+        self.assertFalse(_is_safe_web_url("http://127.0.0.1/setup.exe"))
+        self.assertFalse(_is_safe_web_url("https://192.168.1.5/BeatVault.exe"))
+        self.assertTrue(_is_safe_web_url("https://github.com/aadityashekhar321/BeatVault/releases/download/v1.8.2/BeatVault_Setup.exe"))
+
+        # Unicode combining marks preserved in canonical song titles (Hindi/Korean) & string seed coercion
+        self.assertEqual(DiscoverService._canonical_title('केसरिया (From "Brahmastra")'), "केसरिया")
+        self.assertEqual(DiscoverService._canonical_title("아이유 (Slowed + Reverb)"), "아이유")
+        ds = DiscoverService()
+        from unittest.mock import patch, MagicMock
+        fake_resp = MagicMock(status_code=200)
+        fake_resp.json.return_value = {"results": []}
+        with patch.object(ds, "_fetch_rss_trending", return_value=[]), patch("discover_service.requests.get", return_value=fake_resp):
+            rec_res = ds.get_recommendations(seed_artists="Arijit, Pritam", seed_genres="desi", exclude_titles="Bad Song")
+            self.assertIsInstance(rec_res, dict)
+
+        # Audio file sandbox blocks non-audio / system paths
+        self.assertFalse(self.api._is_allowed_audio_path(os.path.join(PROJECT_ROOT, "main.py")))
+
+        # Desktop frontend audit tokens & race guards
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for token in (
+            "--on-surface-variant:",
+            "--artwork-audio-energy:",
+            "--bv-rest:",
+            ".empty\\:hidden:empty",
+            "_recLoadSeq",
+            "_isProcessing",
+            "_scanSeq",
+            "formattedTotalSize",
+            "_syncLyricRafState",
+            "bustedUrl",
+            "const pool = [...(App.state.recentlyPlayed || [])]",
+            "this.isSameTrack(prev, track)",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop audit hardening token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()
