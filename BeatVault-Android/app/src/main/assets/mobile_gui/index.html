@@ -2709,6 +2709,49 @@
       overscroll-behavior: contain;
     }
 
+    .bv-queue-row {
+      user-select: none;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+      will-change: transform;
+    }
+
+    .bv-queue-row.bv-dragging {
+      position: relative;
+      z-index: 30;
+      transition: none;
+      opacity: 0.96;
+      background: var(--bg-elevated) !important;
+      border-color: var(--accent) !important;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--accent-border);
+    }
+
+    .npq-drag-handle {
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-inline-size: 30px;
+      min-block-size: 40px;
+      margin: -4px 0 -4px -6px;
+      padding: 0;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .npq-drag-handle:active {
+      cursor: grabbing;
+      color: var(--accent);
+    }
+
+    #npQueueList.bv-drag-active .bv-queue-row:not(.bv-dragging) {
+      pointer-events: none;
+    }
+
     .eq-band-col {
       display: flex;
       flex-direction: column;
@@ -7911,6 +7954,7 @@
             await new Promise(function (resolve) { libLoader.finish(resolve); });
           }
           App._libSyncedOnce = true;
+          _coverFallbackDone = {};
           if (!res || !res.success) {
             if (libLoader && libLoader.isShown()) renderLibrary();
             await loadStorageStats();
@@ -9013,10 +9057,188 @@
         renderNpQueueSheet();
       }
 
+      function moveUpNextTrackTo(fromIdx, toIdx) {
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= App.upNextQueue.length || toIdx >= App.upNextQueue.length || fromIdx === toIdx) return;
+        var mv = App.upNextQueue.splice(fromIdx, 1)[0];
+        App.upNextQueue.splice(toIdx, 0, mv);
+        syncPlayerUI();
+        renderNpQueueSheet();
+      }
+
+      function moveContextQueueTrackTo(fromIdx, toIdx) {
+        var q = App.player.queue;
+        if (!Array.isArray(q) || fromIdx < 0 || toIdx < 0 || fromIdx >= q.length || toIdx >= q.length || fromIdx === toIdx) return;
+        var curTrack = q[App.player.index];
+        var mv = q.splice(fromIdx, 1)[0];
+        q.splice(toIdx, 0, mv);
+        if (curTrack) {
+          var nextCurIdx = q.indexOf(curTrack);
+          if (nextCurIdx === -1) {
+            nextCurIdx = q.findIndex(function (t) { return sameTrackRef(t, curTrack); });
+          }
+          if (nextCurIdx >= 0) App.player.index = nextCurIdx;
+        }
+        if (!App.player.shuffle) {
+          App.player.originalQueue = q.slice();
+        }
+        syncPlayerUI();
+        renderNpQueueSheet();
+      }
+
+      function attachNpQueueDragHandlers(list) {
+        if (!list || list.dataset.bvDragBound === '1') return;
+        list.dataset.bvDragBound = '1';
+
+        list.addEventListener('click', function (ev) {
+          if (list._suppressClickUntil && Date.now() < list._suppressClickUntil) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        }, true);
+
+        list.addEventListener('pointerdown', function (e) {
+          if (e.button !== undefined && e.button !== 0) return;
+          var handle = e.target.closest('.npq-drag-handle');
+          if (!handle) return;
+          var row = handle.closest('.bv-queue-row');
+          if (!row || !list.contains(row)) return;
+
+          var section = row.dataset.qSection || '';
+          var sectionRows = Array.prototype.slice.call(
+            list.querySelectorAll('.bv-queue-row[data-q-section="' + section + '"]')
+          );
+          var fromPos = sectionRows.indexOf(row);
+          if (!section || sectionRows.length < 2 || fromPos < 0) return;
+
+          e.preventDefault();
+          var pointerId = e.pointerId;
+          var startY = e.clientY;
+          var startScrollTop = list.scrollTop;
+          var rects = sectionRows.map(function (node) { return node.getBoundingClientRect(); });
+          var draggedRect = rects[fromPos];
+          var dragStartMid = draggedRect.top + draggedRect.height / 2;
+          var pitch = rects.length > 1
+            ? Math.max(draggedRect.height, rects[1].top - rects[0].top)
+            : draggedRect.height;
+
+          var dragging = false;
+          var targetPos = fromPos;
+          var rafAutoScroll = 0;
+          var lastClientY = startY;
+
+          function updateTransforms() {
+            var scrollDelta = list.scrollTop - startScrollTop;
+            var dy = lastClientY - startY;
+            var curMid = dragStartMid + dy;
+            var nextTarget = 0;
+            for (var i = 0; i < rects.length; i++) {
+              if (i === fromPos) continue;
+              var restMid = rects[i].top + rects[i].height / 2 - scrollDelta;
+              if (restMid < curMid) nextTarget++;
+            }
+            targetPos = nextTarget;
+            row.style.transform = 'translate3d(0,' + (dy + scrollDelta) + 'px,0) scale(1.015)';
+            for (var j = 0; j < sectionRows.length; j++) {
+              if (j === fromPos) continue;
+              var shift = 0;
+              if (fromPos < targetPos && j > fromPos && j <= targetPos) shift = -pitch;
+              else if (fromPos > targetPos && j >= targetPos && j < fromPos) shift = pitch;
+              sectionRows[j].style.transform = shift ? ('translate3d(0,' + shift + 'px,0)') : '';
+            }
+          }
+
+          function autoScrollLoop() {
+            if (!dragging) return;
+            var box = list.getBoundingClientRect();
+            var edge = 46;
+            var delta = 0;
+            if (lastClientY < box.top + edge) {
+              delta = -Math.max(2, Math.round(((box.top + edge - lastClientY) / edge) * 9));
+            } else if (lastClientY > box.bottom - edge) {
+              delta = Math.max(2, Math.round(((lastClientY - (box.bottom - edge)) / edge) * 9));
+            }
+            if (delta !== 0) {
+              var prevTop = list.scrollTop;
+              list.scrollTop += delta;
+              if (list.scrollTop !== prevTop) updateTransforms();
+            }
+            rafAutoScroll = window.requestAnimationFrame(autoScrollLoop);
+          }
+
+          function cleanup(commit) {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            if (rafAutoScroll) window.cancelAnimationFrame(rafAutoScroll);
+            if (dragging) {
+              list.classList.remove('bv-drag-active');
+              row.classList.remove('bv-dragging');
+              sectionRows.forEach(function (node) { node.style.transform = ''; });
+              try {
+                if (handle.hasPointerCapture && handle.hasPointerCapture(pointerId)) {
+                  handle.releasePointerCapture(pointerId);
+                }
+              } catch (_) {}
+              list._suppressClickUntil = Date.now() + 240;
+              if (commit && targetPos !== fromPos) {
+                if (section === 'upnext') moveUpNextTrackTo(fromPos, targetPos);
+                else if (section === 'context') moveContextQueueTrackTo(fromPos, targetPos);
+              }
+            }
+          }
+
+          function onMove(mv) {
+            if (mv.pointerId !== pointerId) return;
+            lastClientY = mv.clientY;
+            if (!dragging && Math.abs(lastClientY - startY) >= 3) {
+              dragging = true;
+              list.classList.add('bv-drag-active');
+              row.classList.add('bv-dragging');
+              try {
+                if (handle.setPointerCapture) handle.setPointerCapture(pointerId);
+              } catch (_) {}
+              rafAutoScroll = window.requestAnimationFrame(autoScrollLoop);
+            }
+            if (dragging) {
+              mv.preventDefault();
+              updateTransforms();
+            }
+          }
+
+          function onUp(up) {
+            if (up.pointerId !== pointerId) return;
+            cleanup(true);
+          }
+
+          function onCancel(cn) {
+            if (cn.pointerId !== pointerId) return;
+            cleanup(false);
+          }
+
+          window.addEventListener('pointermove', onMove, { passive: false });
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onCancel);
+        });
+      }
+
+      function createNpDragHandle(label, canDrag) {
+        var grip = document.createElement('button');
+        grip.type = 'button';
+        grip.className = 'npq-drag-handle';
+        if (!canDrag) {
+          grip.style.opacity = '0.28';
+          grip.style.pointerEvents = 'none';
+        }
+        grip.setAttribute('aria-label', 'Drag to reorder ' + (label || 'track'));
+        grip.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+        return grip;
+      }
+
       function renderNpQueueSheet() {
         var list = el('npQueueList');
         var heading = el('npQueueHeading');
         if (!list || !heading) return;
+        attachNpQueueDragHandlers(list);
         var q = App.player.queue;
         var customCount = App.upNextQueue.length;
         heading.textContent = 'Playing Queue (' + (q.length + customCount) + ')';
@@ -9038,8 +9260,11 @@
 
           App.upNextQueue.forEach(function (ut, uIdx) {
             var uRow = document.createElement('div');
-            uRow.className = 'track-row';
+            uRow.className = 'track-row bv-queue-row';
+            uRow.dataset.qSection = 'upnext';
+            uRow.dataset.qIdx = String(uIdx);
             uRow.style.borderColor = 'var(--accent-border)';
+            var uGrip = createNpDragHandle(ut.title, App.upNextQueue.length > 1);
             var uMain = document.createElement('div');
             uMain.className = 'track-row-main';
             var uImg = document.createElement('img');
@@ -9080,9 +9305,7 @@
               uUp.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m18 15-6-6-6 6"/></svg>';
               uUp.addEventListener('click', function () {
                 if (uIdx <= 0) return;
-                var mv = App.upNextQueue.splice(uIdx, 1)[0];
-                App.upNextQueue.splice(uIdx - 1, 0, mv);
-                syncPlayerUI();
+                moveUpNextTrackTo(uIdx, uIdx - 1);
               });
               var uDn = document.createElement('button');
               uDn.type = 'button';
@@ -9093,13 +9316,11 @@
               uDn.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>';
               uDn.addEventListener('click', function () {
                 if (uIdx >= App.upNextQueue.length - 1) return;
-                var mv = App.upNextQueue.splice(uIdx, 1)[0];
-                App.upNextQueue.splice(uIdx + 1, 0, mv);
-                syncPlayerUI();
+                moveUpNextTrackTo(uIdx, uIdx + 1);
               });
-              uRow.append(uMain, uUp, uDn, uRem);
+              uRow.append(uGrip, uMain, uUp, uDn, uRem);
             } else {
-              uRow.append(uMain, uRem);
+              uRow.append(uGrip, uMain, uRem);
             }
             list.appendChild(uRow);
           });
@@ -9124,7 +9345,11 @@
         q.forEach(function (tr, i) {
           var isCur = i === App.player.index;
           var row = document.createElement('div');
-          row.className = 'track-row' + (isCur ? ' playing' : '');
+          row.className = 'track-row bv-queue-row' + (isCur ? ' playing' : '');
+          row.dataset.qSection = 'context';
+          row.dataset.qIdx = String(i);
+
+          var grip = createNpDragHandle(tr.title, q.length > 1);
 
           var rowBtn = document.createElement('button');
           rowBtn.type = 'button';
@@ -9173,7 +9398,7 @@
             removeTrackFromNpQueue(i);
           });
 
-          row.append(rowBtn, remBtn);
+          row.append(grip, rowBtn, remBtn);
           frag.appendChild(row);
         });
         list.appendChild(frag);
@@ -11731,7 +11956,94 @@
         return false;
       };
 
+      var _coverFallbackInflight = {};
+      var _coverFallbackDone = {};
+      var _coverFallbackQueue = [];
+      var _coverFallbackWorkers = 0;
+
+      function lookupTrackMetaForPath(fp) {
+        if (!fp) return { title: '', artist: '' };
+        var pools = [
+          App.libraryTracks || [],
+          (App.player && App.player.queue) || [],
+          App.upNextQueue || [],
+          App.queueHistory || []
+        ];
+        for (var p = 0; p < pools.length; p++) {
+          var arr = pools[p];
+          for (var i = 0; i < arr.length; i++) {
+            var tr = arr[i];
+            if (tr && (tr.file_path === fp || tr.destination_file === fp)) {
+              return { title: tr.title || '', artist: tr.artist || '' };
+            }
+          }
+        }
+        return { title: '', artist: '' };
+      }
+
+      function pumpCoverFallbackQueue() {
+        while (_coverFallbackWorkers < 2 && _coverFallbackQueue.length > 0) {
+          var job = _coverFallbackQueue.shift();
+          _coverFallbackWorkers += 1;
+          (async function (item) {
+            try {
+              var res = await apiPost('/api/resolve_missing_cover', {
+                file_path: item.fp,
+                title: item.title,
+                artist: item.artist
+              });
+              _coverFallbackDone[item.fp] = Boolean(res && res.found) ? 'found' : 'none';
+              if (res && res.found) {
+                var refreshed = '/api/cover?path=' + encodeURIComponent(item.fp) + '&r=1';
+                document.querySelectorAll('img[data-bv-cover-path]').forEach(function (node) {
+                  if (node && node.dataset && node.dataset.bvCoverPath === item.fp) {
+                    node.src = refreshed;
+                  }
+                });
+              }
+            } catch (_) {
+              _coverFallbackDone[item.fp] = 'none';
+            } finally {
+              delete _coverFallbackInflight[item.fp];
+              _coverFallbackWorkers = Math.max(0, _coverFallbackWorkers - 1);
+              pumpCoverFallbackQueue();
+            }
+          })(job);
+        }
+      }
+
+      function installGlobalCoverFallback() {
+        if (window.__bvCoverFallbackInstalled) return;
+        window.__bvCoverFallbackInstalled = true;
+        window.addEventListener('error', function (ev) {
+          var img = ev && ev.target;
+          if (!img || img.tagName !== 'IMG') return;
+          var rawSrc = String(img.getAttribute('src') || '');
+          if (!rawSrc || rawSrc.indexOf('/api/cover?') === -1) return;
+          if (img.dataset && img.dataset.bvCoverTried === '1') return;
+          try {
+            var u = new URL(rawSrc, window.location.origin);
+            var fp = u.searchParams.get('path') || '';
+            if (!fp) return;
+            if (img.dataset) {
+              img.dataset.bvCoverTried = '1';
+              img.dataset.bvCoverPath = fp;
+            }
+            if (_coverFallbackDone[fp] === 'found') {
+              img.src = '/api/cover?path=' + encodeURIComponent(fp) + '&r=1';
+              return;
+            }
+            if (_coverFallbackDone[fp] === 'none' || _coverFallbackInflight[fp]) return;
+            _coverFallbackInflight[fp] = true;
+            var meta = lookupTrackMetaForPath(fp);
+            _coverFallbackQueue.push({ fp: fp, title: meta.title, artist: meta.artist });
+            pumpCoverFallbackQueue();
+          } catch (_) {}
+        }, true);
+      }
+
       async function boot() {
+        installGlobalCoverFallback();
         loadLocalPrefs();
         bindEvents();
         syncEqDialogUI();

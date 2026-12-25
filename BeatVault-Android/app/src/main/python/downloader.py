@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import shutil
 import logging
@@ -1018,6 +1019,19 @@ class DownloadWorker:
             track["status"] = "converting"
             track["status_message"] = "Embedding metadata & cover art..."
             self._emit_progress(track, 91.0)
+            if isinstance(yt_thumbnail, str) and "/vi_webp/" in yt_thumbnail:
+                yt_thumbnail = re.sub(
+                    r"/vi_webp/([^/]+)/([^/?#]+)\.webp(\?.*)?$",
+                    r"/vi/\1/\2.jpg",
+                    yt_thumbnail.strip(),
+                )
+            cov_url = str(track.get("cover_url") or "")
+            if "/vi_webp/" in cov_url:
+                track["cover_url"] = re.sub(
+                    r"/vi_webp/([^/]+)/([^/?#]+)\.webp(\?.*)?$",
+                    r"/vi/\1/\2.jpg",
+                    cov_url.strip(),
+                )
             cover_data = self._embed_tags(converted_file, track, is_flac=is_flac, yt_thumbnail=yt_thumbnail)
 
             if self._is_cancelled(track):
@@ -1177,10 +1191,14 @@ class DownloadWorker:
                     logger.debug(f"Old file replacement cleanup warning: {rep_err}")
 
             if cover_data and self.on_cover_ready and not self._is_cancelled(track):
-                try:
-                    self.on_cover_ready(cover_target_key, cover_data[0], cover_data[1])
-                except Exception:
-                    pass
+                seen_cov_keys = set()
+                for ck in (cover_target_key, str(track.get("mediastore_uri") or ""), final_output_path):
+                    if ck and ck not in seen_cov_keys:
+                        seen_cov_keys.add(ck)
+                        try:
+                            self.on_cover_ready(ck, cover_data[0], cover_data[1])
+                        except Exception:
+                            pass
 
             return True
 

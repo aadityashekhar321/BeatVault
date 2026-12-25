@@ -1051,6 +1051,25 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 tab/playlist fix token missing: {token}")
 
+    def test_v182_desktop_library_covers_and_draggable_queue(self):
+        """Verify Desktop v1.8.2 library cover hydration/cache-sanitization and draggable Up Next + Context queue."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for token in (
+            "_sanitizeTrackForCache(",
+            "_persistLibraryCache(",
+            "_buildLocalCoverUrl(",
+            "_hydrateLibraryCovers(",
+            ".bv-queue-row",
+            ".bv-queue-drag-handle",
+            "moveTo(fromIdx, toIdx)",
+            "moveQueueTrackTo(fromPos, toPos)",
+            "_bindQueueDragReorder(list)",
+            'data-q-section="upnext"',
+            'data-q-section="context"',
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 cover/draggable queue token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()

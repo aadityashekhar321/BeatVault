@@ -2812,6 +2812,116 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 tab/playlist fix token missing: {token}")
 
+    def test_v182_android_mediastore_cover_cache_native_uri_fallback_and_draggable_queue(self):
+        """Verify Public Music MediaStore cover_cache keying, native URI cover extraction fallback, and draggable queue."""
+        from unittest.mock import MagicMock
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+        # 1. Downloading into Public Music (custom_tree_uri="") must cache cover under BOTH ms_uri and local path
+        ms_uri = "content://media/external/audio/media/9911"
+        saved_cover_keys = []
+
+        def _fake_convert_mp3(inp, out, codec, br):
+            with open(out, "wb") as fh:
+                fh.write(make_minimal_mp3_bytes())
+            return True
+
+        ffmpeg_bridge.set_android_ffmpeg_runner(_fake_convert_mp3)
+        ffmpeg_bridge.set_android_mediastore_exporter(lambda fp, title, artist, album, tree, sub: ms_uri)
+        try:
+            track = {
+                "id": "dl_ms_cov",
+                "title": "Public Song",
+                "artist": "Public Artist",
+                "album": "Public Album",
+                "cover_url": "https://i.ytimg.com/vi_webp/abc123xyz/maxresdefault.webp",
+            }
+            worker = DownloadWorker(
+                tracks=[track],
+                destination_folder=self.music_dir,
+                export_public_music=True,
+                custom_tree_uri="",
+                public_subfolder="BeatVault",
+                embed_lyrics=False,
+                save_lrc_file=False,
+                on_cover_ready=lambda k, data, mime: (
+                    saved_cover_keys.append(k),
+                    api.save_cached_cover(k, data, mime),
+                ),
+            )
+            fake_jpg = MagicMock(status_code=200, content=MINIMAL_PNG, headers={"Content-Type": "image/png"})
+            with patch.object(worker, "_smart_find_source_candidates", return_value=["https://yt.example/watch?v=1"]), \
+                 patch.object(worker, "_check_connectivity", return_value=True), \
+                 patch("downloader.yt_dlp.YoutubeDL") as mock_ydl, \
+                 patch("downloader.requests.get", return_value=fake_jpg) as mock_art_get:
+                def fake_ydl_dl(urls, download=True, **kwargs):
+                    outtmpl = mock_ydl.call_args.args[0]["outtmpl"].replace("%(ext)s", "m4a")
+                    with open(outtmpl, "wb") as rf:
+                        rf.write(b"raw")
+                    return {"thumbnail": "https://i.ytimg.com/vi_webp/abc123xyz/hqdefault.webp"}
+                mock_ydl.return_value.__enter__.return_value.extract_info.side_effect = fake_ydl_dl
+                worker.run()
+            self.assertIn(ms_uri, saved_cover_keys)
+            hit = api.get_cached_cover(ms_uri)
+            self.assertIsNotNone(hit)
+            self.assertEqual(hit[0], MINIMAL_PNG)
+            # vi_webp should normalize cleanly to JPEG sibling
+            art_urls = [c.args[0] for c in mock_art_get.call_args_list]
+            self.assertTrue(any("/vi/abc123xyz/" in u and u.endswith(".jpg") for u in art_urls), f"Expected /vi/...jpg, got {art_urls}")
+        finally:
+            ffmpeg_bridge.set_android_ffmpeg_runner(None)
+            ffmpeg_bridge.set_android_mediastore_exporter(None)
+
+        # 2. Native URI extractor resolves content:// MediaStore cover without full-file saf_cache copy
+        legacy_ms_uri = "content://media/external/audio/media/8844"
+        ffmpeg_bridge._mediastore_querier = lambda sub: [{
+            "uri": legacy_ms_uri,
+            "name": "Legacy Public - Singer.mp3",
+            "mime_type": "audio/mpeg",
+            "size_bytes": 4096,
+            "last_modified_ms": 1700000000000,
+            "title": "Legacy Public",
+            "artist": "Singer",
+        }]
+        ffmpeg_bridge.set_uri_cover_extractor(lambda u: (MINIMAL_PNG, "image/png") if u == legacy_ms_uri else None)
+        try:
+            st, body = router.dispatch_api(
+                "POST",
+                "/api/resolve_missing_cover",
+                json.dumps({"file_path": legacy_ms_uri, "title": "Legacy Public", "artist": "Singer"}),
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(body["found"])
+            self.assertEqual(body["source"], "native")
+            cov_st, cov_mime, cov_bytes = router.get_cover_payload(legacy_ms_uri)
+            self.assertEqual(cov_st, 200)
+            self.assertEqual(cov_mime, "image/png")
+            self.assertEqual(cov_bytes, MINIMAL_PNG)
+        finally:
+            ffmpeg_bridge.set_uri_cover_extractor(None)
+            ffmpeg_bridge._mediastore_querier = None
+
+        # 3. Kotlin native extractor & Mobile UI draggable queue + global cover fallback tokens
+        android_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(android_root, "app", "src", "main", "java", "com", "beatvault", "android", "AndroidHostBridge.kt"), encoding="utf-8") as kf:
+            bridge_kt = kf.read()
+        self.assertIn("fun extractUriCoverJson(", bridge_kt)
+        self.assertIn("MediaMetadataRetriever", bridge_kt)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for token in (
+            ".npq-drag-handle",
+            ".bv-queue-row",
+            "moveUpNextTrackTo(",
+            "moveContextQueueTrackTo(",
+            "attachNpQueueDragHandlers(",
+            "installGlobalCoverFallback(",
+            "/api/resolve_missing_cover",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 cover/draggable queue token missing: {token}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,20 +1,22 @@
 import os
 import sys
 import re
+import io
 import json
 import glob
 import time
 import shutil
 import base64
 import hashlib
+import weakref
 import ipaddress
 import logging
 import tempfile
 import threading
 import requests
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
-from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse, parse_qs, quote
+from typing import Dict, Any, List, Optional, Tuple
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from downloader import DownloadWorker
@@ -48,6 +50,20 @@ class AppAPI:
         self._stream_proxy_server = None
         self._stream_proxy_thread: Optional[threading.Thread] = None
         self._stream_proxy_base_url = ""
+        self._cover_cache_lock = threading.Lock()
+        self._cover_mem_cache: Dict[str, Tuple[bytes, str]] = {}
+        self._cover_online_neg_cache: Dict[str, float] = {}
+        self._cover_online_sem = threading.Semaphore(3)
+
+        def _cleanup_proxy(srv_ref):
+            srv = srv_ref()
+            if srv is not None:
+                try:
+                    srv.close_stream_proxy()
+                except Exception:
+                    pass
+
+        weakref.finalize(self, _cleanup_proxy, weakref.ref(self))
 
     def set_window(self, window):
         self._window = window
@@ -65,6 +81,325 @@ class AppAPI:
     def _get_id3_cache_path(self) -> str:
         """Returns persistent ID3 tag metadata cache path for fast vault scans."""
         return os.path.join(os.path.dirname(self._get_config_path()), "id3_meta_cache.json")
+
+    def _get_cover_cache_dir(self) -> str:
+        """Returns persistent cover thumbnail cache directory under %APPDATA%/BeatVault."""
+        path = os.path.join(os.path.dirname(self._get_config_path()), "cover_cache")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    @staticmethod
+    def _is_safe_remote_cover_url(url: str) -> bool:
+        try:
+            parsed = urlparse(str(url or "").strip())
+        except Exception:
+            return False
+        if parsed.scheme.lower() not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").strip().lower()
+        if not host or host == "localhost" or host.endswith(".local"):
+            return False
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                return False
+        except ValueError:
+            pass
+        return True
+
+    @staticmethod
+    def _normalize_cover_thumbnail(img_bytes: bytes, mime: str, max_dim: int = 360) -> Tuple[bytes, str]:
+        """Normalizes oversized/WebP cover art into a compact RGB JPEG thumbnail for smooth WebView rendering."""
+        if not img_bytes:
+            return img_bytes, mime or "image/jpeg"
+        norm_mime = (mime or "image/jpeg").strip().lower()
+        if norm_mime == "image/jpg":
+            norm_mime = "image/jpeg"
+        if norm_mime != "image/webp" and len(img_bytes) <= 96 * 1024:
+            return img_bytes, norm_mime
+        try:
+            from PIL import Image
+            with Image.open(io.BytesIO(img_bytes)) as im:
+                if max(im.size) <= max_dim and norm_mime in ("image/jpeg", "image/png") and len(img_bytes) <= 128 * 1024:
+                    return img_bytes, norm_mime
+                if im.mode in ("RGBA", "LA", "P"):
+                    bg = Image.new("RGB", im.size, (18, 20, 23))
+                    rgba = im.convert("RGBA")
+                    bg.paste(rgba, mask=rgba.split()[-1])
+                    im = bg
+                elif im.mode != "RGB":
+                    im = im.convert("RGB")
+                im.thumbnail((max_dim, max_dim))
+                out = io.BytesIO()
+                im.save(out, format="JPEG", quality=86, optimize=True)
+                converted = out.getvalue()
+                if converted:
+                    return converted, "image/jpeg"
+        except Exception:
+            pass
+        return img_bytes, norm_mime
+
+    @staticmethod
+    def _extract_embedded_cover_bytes(file_path: str) -> Optional[Tuple[bytes, str]]:
+        """Extracts raw cover art bytes + MIME from MP3, FLAC, MP4/M4A, OGG/Opus, or matching sidecar image."""
+        if not file_path or not os.path.isfile(file_path):
+            return None
+        try:
+            import mutagen
+            audio = mutagen.File(file_path)
+            if audio is not None:
+                pics = getattr(audio, "pictures", None)
+                if pics:
+                    data = bytes(getattr(pics[0], "data", b"") or b"")
+                    if data:
+                        return data, (getattr(pics[0], "mime", "") or "image/jpeg")
+
+                tags = getattr(audio, "tags", None)
+                if tags:
+                    if hasattr(tags, "getall"):
+                        apics = tags.getall("APIC")
+                        if apics and getattr(apics[0], "data", None):
+                            return bytes(apics[0].data), (getattr(apics[0], "mime", "") or "image/jpeg")
+                    if hasattr(tags, "values"):
+                        for val in tags.values():
+                            if hasattr(val, "FrameID") and getattr(val, "FrameID", "") == "APIC" and getattr(val, "data", None):
+                                return bytes(val.data), (getattr(val, "mime", "") or "image/jpeg")
+                    covr = tags.get("covr") if hasattr(tags, "get") else None
+                    if covr and len(covr) > 0:
+                        raw = bytes(covr[0])
+                        if raw:
+                            mime = "image/png" if raw.startswith(b"\x89PNG") else "image/jpeg"
+                            return raw, mime
+                    mbp = tags.get("metadata_block_picture") if hasattr(tags, "get") else None
+                    if mbp:
+                        from mutagen.flac import Picture
+                        raw_b64 = mbp[0] if isinstance(mbp, list) else mbp
+                        pic = Picture(base64.b64decode(raw_b64))
+                        if getattr(pic, "data", None):
+                            return bytes(pic.data), (getattr(pic, "mime", "") or "image/jpeg")
+        except Exception:
+            pass
+
+        # Fallback: direct ID3 tag read succeeds even if MPEG frame headers are irregular
+        if file_path.lower().endswith(".mp3"):
+            try:
+                from mutagen.id3 import ID3
+                id3 = ID3(file_path)
+                apics = id3.getall("APIC")
+                if apics and getattr(apics[0], "data", None):
+                    return bytes(apics[0].data), (getattr(apics[0], "mime", "") or "image/jpeg")
+            except Exception:
+                pass
+
+        stem = os.path.splitext(file_path)[0]
+        for ext, mime in ((".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp")):
+            sidecar = stem + ext
+            if os.path.isfile(sidecar):
+                try:
+                    if 0 < os.path.getsize(sidecar) <= 5 * 1024 * 1024:
+                        with open(sidecar, "rb") as f:
+                            raw = f.read()
+                        if raw:
+                            return raw, mime
+                except OSError:
+                    pass
+        return None
+
+    @staticmethod
+    def _read_audio_title_artist(file_path: str) -> Tuple[str, str]:
+        """Reads basic title/artist from audio tags or filename for fallback artwork search."""
+        title, artist = "", ""
+        try:
+            import mutagen
+            audio = mutagen.File(file_path, easy=True)
+            if audio and audio.tags:
+                t_val = audio.tags.get("title")
+                a_val = audio.tags.get("artist")
+                if t_val:
+                    title = str(t_val[0] if isinstance(t_val, list) else t_val).strip()
+                if a_val:
+                    artist = str(a_val[0] if isinstance(a_val, list) else a_val).strip()
+        except Exception:
+            pass
+        if not title:
+            stem = os.path.splitext(os.path.basename(file_path))[0]
+            if " - " in stem:
+                left, right = stem.split(" - ", 1)
+                title = right.strip() if left.strip() and right.strip() else stem.strip()
+                if not artist:
+                    artist = left.strip()
+            else:
+                title = re.sub(r"^\d+\s*[-._]\s*", "", stem).strip()
+        return title, artist
+
+    def _read_cached_cover_bytes(self, digest: str) -> Optional[Tuple[bytes, str]]:
+        cover_dir = self._get_cover_cache_dir()
+        for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp")):
+            p = os.path.join(cover_dir, f"{digest}{ext}")
+            if os.path.isfile(p):
+                try:
+                    with open(p, "rb") as f:
+                        data = f.read()
+                    if data:
+                        return data, mime
+                except OSError:
+                    pass
+        return None
+
+    def _write_cached_cover_bytes(self, digest: str, img_bytes: bytes, mime: str) -> None:
+        if not digest or not img_bytes:
+            return
+        ext = ".png" if "png" in (mime or "").lower() else (".webp" if "webp" in (mime or "").lower() else ".jpg")
+        cover_dir = self._get_cover_cache_dir()
+        target = os.path.join(cover_dir, f"{digest}{ext}")
+        tmp = f"{target}.{threading.get_ident()}.tmp"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(img_bytes)
+            os.replace(tmp, target)
+        except OSError:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+
+    def get_cover_payload(
+        self,
+        file_path: str,
+        allow_online_fallback: bool = False,
+        title: str = "",
+        artist: str = "",
+        remote_url: str = "",
+    ) -> Tuple[int, str, bytes]:
+        """Returns (status_code, mime_type, image_bytes) for an allowed local audio file."""
+        abs_target = self._is_allowed_audio_path(file_path)
+        if not abs_target or not os.path.isfile(abs_target):
+            return 404, "application/json", b'{"found":false}'
+
+        try:
+            st = os.stat(abs_target)
+            mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))
+            sig = f"{abs_target}|{st.st_size}|{mtime_ns}"
+        except OSError:
+            sig = abs_target
+        file_digest = hashlib.sha256(sig.encode("utf-8", errors="replace")).hexdigest()[:24]
+
+        with self._cover_cache_lock:
+            cached_mem = self._cover_mem_cache.get(file_digest)
+        if cached_mem is not None:
+            return 200, cached_mem[1], cached_mem[0]
+
+        disk_hit = self._read_cached_cover_bytes(file_digest)
+        if disk_hit is not None:
+            with self._cover_cache_lock:
+                if len(self._cover_mem_cache) >= 128:
+                    self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                self._cover_mem_cache[file_digest] = disk_hit
+            return 200, disk_hit[1], disk_hit[0]
+
+        extracted = self._extract_embedded_cover_bytes(abs_target)
+        if extracted is not None:
+            norm_bytes, norm_mime = self._normalize_cover_thumbnail(extracted[0], extracted[1])
+            self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+            with self._cover_cache_lock:
+                if len(self._cover_mem_cache) >= 128:
+                    self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+            return 200, norm_mime, norm_bytes
+
+        if remote_url and self._is_safe_remote_cover_url(remote_url):
+            try:
+                resp = requests.get(remote_url, timeout=3.0)
+                if resp.status_code == 200 and resp.content:
+                    ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                    if ctype.startswith("image/"):
+                        norm_bytes, norm_mime = self._normalize_cover_thumbnail(resp.content, ctype)
+                        self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+                        with self._cover_cache_lock:
+                            if len(self._cover_mem_cache) >= 128:
+                                self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                            self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+                        return 200, norm_mime, norm_bytes
+            except Exception:
+                pass
+
+        if allow_online_fallback:
+            clean_title = str(title or "").strip()
+            clean_artist = str(artist or "").strip()
+            if not clean_title:
+                clean_title, auto_artist = self._read_audio_title_artist(abs_target)
+                if not clean_artist:
+                    clean_artist = auto_artist
+            if clean_title:
+                meta_key = f"itunes|{clean_title.lower()}|{clean_artist.lower()}"
+                meta_digest = hashlib.sha256(meta_key.encode("utf-8", errors="replace")).hexdigest()[:24]
+                meta_hit = self._read_cached_cover_bytes(meta_digest)
+                if meta_hit is not None:
+                    self._write_cached_cover_bytes(file_digest, meta_hit[0], meta_hit[1])
+                    with self._cover_cache_lock:
+                        if len(self._cover_mem_cache) >= 128:
+                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                        self._cover_mem_cache[file_digest] = meta_hit
+                    return 200, meta_hit[1], meta_hit[0]
+
+                with self._cover_cache_lock:
+                    neg_until = self._cover_online_neg_cache.get(meta_digest, 0.0)
+                if time.monotonic() >= neg_until and self._cover_online_sem.acquire(timeout=1.5):
+                    try:
+                        term = f"{clean_title} {clean_artist}".strip()
+                        sr = requests.get(
+                            "https://itunes.apple.com/search",
+                            params={"term": term, "entity": "song", "limit": 1},
+                            timeout=2.5,
+                        )
+                        art_url = ""
+                        if sr.status_code == 200:
+                            items = (sr.json() or {}).get("results") or []
+                            if items and items[0].get("artworkUrl100"):
+                                art_url = str(items[0]["artworkUrl100"]).replace("100x100bb", "400x400bb")
+                        if art_url and self._is_safe_remote_cover_url(art_url):
+                            ar = requests.get(art_url, timeout=3.0)
+                            if ar.status_code == 200 and ar.content:
+                                ctype = (ar.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                                if ctype.startswith("image/"):
+                                    norm_bytes, norm_mime = self._normalize_cover_thumbnail(ar.content, ctype)
+                                    self._write_cached_cover_bytes(meta_digest, norm_bytes, norm_mime)
+                                    self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+                                    with self._cover_cache_lock:
+                                        if len(self._cover_mem_cache) >= 128:
+                                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                                        self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+                                    return 200, norm_mime, norm_bytes
+                        with self._cover_cache_lock:
+                            self._cover_online_neg_cache[meta_digest] = time.monotonic() + 300.0
+                    except Exception:
+                        with self._cover_cache_lock:
+                            self._cover_online_neg_cache[meta_digest] = time.monotonic() + 120.0
+                    finally:
+                        self._cover_online_sem.release()
+
+        return 404, "application/json", b'{"found":false}'
+
+    def get_track_cover(self, file_path: str, title: str = "", artist: str = "") -> Dict[str, Any]:
+        """IPC helper returning a base64 cover_data_url for a single library track."""
+        status, mime, data = self.get_cover_payload(
+            file_path,
+            allow_online_fallback=True,
+            title=title,
+            artist=artist,
+        )
+        if status == 200 and data:
+            b64 = base64.b64encode(data).decode("ascii")
+            return {"success": True, "cover_data_url": f"data:{mime};base64,{b64}", "mime_type": mime}
+        return {"success": False, "cover_data_url": ""}
+
+    def get_cover_base_url(self) -> str:
+        """Returns the loopback HTTP base URL serving /api/cover thumbnails."""
+        try:
+            return self._get_stream_proxy_base_url()
+        except Exception:
+            return ""
 
     def _resolve_safe_folder(self, folder_path: Optional[str]) -> str:
         """
@@ -720,6 +1055,18 @@ class AppAPI:
                     quality_label = f"{bitrate_kbps}kbps {ext_label}" if bitrate_kbps > 0 else ext_label
                     mp3_bytes += size_bytes
 
+                cover_url = ""
+                try:
+                    proxy_base = self._get_stream_proxy_base_url()
+                    if proxy_base:
+                        cover_url = (
+                            f"{proxy_base}/api/cover"
+                            f"?path={quote(entry.path)}"
+                            f"&v={int(stat.st_mtime)}"
+                            f"&fallback=1"
+                        )
+                except Exception:
+                    cover_url = ""
                 tracks.append({
                     "id": f"disk-{hashlib.md5(entry.path.encode('utf-8', errors='replace')).hexdigest()[:12]}",
                     "title": title,
@@ -731,6 +1078,7 @@ class AppAPI:
                     "bitrate": bitrate_kbps,
                     "size_bytes": size_bytes,
                     "size": size_mb,
+                    "cover_url": cover_url,
                     "file_path": entry.path,
                     "destination_file": entry.path,
                     "isFlac": is_flac,
@@ -1310,6 +1658,8 @@ class AppAPI:
                     parsed = urlparse(self.path)
                     if parsed.path == "/api/online_stream":
                         stream_proxy_request(self, parent_api, parsed.query, head_only=True)
+                    elif parsed.path == "/api/cover":
+                        cover_proxy_request(self, parent_api, parsed.query, head_only=True)
                     else:
                         self.send_response(404)
                         self.send_header("Content-Length", "0")
@@ -1319,6 +1669,8 @@ class AppAPI:
                     parsed = urlparse(self.path)
                     if parsed.path == "/api/online_stream":
                         stream_proxy_request(self, parent_api, parsed.query, head_only=False)
+                    elif parsed.path == "/api/cover":
+                        cover_proxy_request(self, parent_api, parsed.query, head_only=False)
                     else:
                         self.send_response(404)
                         self.send_header("Content-Length", "0")
@@ -1565,6 +1917,37 @@ def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query
                 resp.close()
             except Exception:
                 pass
+
+
+def cover_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query_string: str, head_only: bool = False) -> None:
+    """Serves cached/embedded audio artwork over localhost HTTP for Library and Queue cards."""
+    qs = parse_qs(query_string or "")
+    raw_path = (qs.get("path") or [""])[0]
+    fb_raw = (qs.get("fallback") or [""])[0].strip().lower()
+    allow_fallback = fb_raw in ("1", "true", "yes")
+    title = (qs.get("title") or [""])[0]
+    artist = (qs.get("artist") or [""])[0]
+    remote_url = (qs.get("remote") or [""])[0]
+
+    status_code, mime_type, payload = app_api.get_cover_payload(
+        raw_path,
+        allow_online_fallback=allow_fallback,
+        title=title,
+        artist=artist,
+        remote_url=remote_url,
+    )
+    try:
+        handler.send_response(status_code)
+        handler.send_header("Content-Type", mime_type)
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.send_header("Cache-Control", "private, max-age=3600" if status_code == 200 else "no-store")
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        if not head_only and payload:
+            handler.wfile.write(payload)
+    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+        pass
 
 
 # Module-level alias

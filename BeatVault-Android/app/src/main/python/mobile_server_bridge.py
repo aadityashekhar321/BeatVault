@@ -6,11 +6,14 @@ HTTPS WebViewAssetLoader (`https://appassets.androidplatform.net/`).
 
 import os
 import re
+import time
 import json
 import base64
+import ipaddress
 import mimetypes
 import tempfile
 import threading
+import requests
 from urllib.parse import urlparse, parse_qs
 from typing import Any, Dict, Optional, Tuple
 
@@ -20,6 +23,169 @@ import ffmpeg_bridge
 _init_lock = threading.Lock()
 _api_instance: Optional[AndroidAppAPI] = None
 _router_instance: Optional["BeatVaultLocalRouter"] = None
+_cover_fallback_lock = threading.Lock()
+_cover_fallback_neg: Dict[str, float] = {}
+_cover_fallback_sem = threading.Semaphore(2)
+
+
+def _is_safe_remote_cover_url(url: str) -> bool:
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
+def _extract_extra_local_cover(file_path: str) -> Optional[Tuple[bytes, str]]:
+    """Extracts direct ID3 APIC, OGG/Opus metadata_block_picture, or matching sidecar image if present."""
+    if not file_path or not os.path.isfile(file_path):
+        return None
+    if file_path.lower().endswith(".mp3"):
+        try:
+            from mutagen.id3 import ID3
+            id3 = ID3(file_path)
+            apics = id3.getall("APIC")
+            if apics and getattr(apics[0], "data", None):
+                return bytes(apics[0].data), (getattr(apics[0], "mime", "") or "image/jpeg")
+        except Exception:
+            pass
+    try:
+        import mutagen
+        from mutagen.flac import Picture
+        audio = mutagen.File(file_path)
+        tags = getattr(audio, "tags", None) if audio is not None else None
+        if tags and hasattr(tags, "get"):
+            mbp = tags.get("metadata_block_picture")
+            if mbp:
+                raw_b64 = mbp[0] if isinstance(mbp, list) else mbp
+                pic = Picture(base64.b64decode(raw_b64))
+                if getattr(pic, "data", None):
+                    return bytes(pic.data), (getattr(pic, "mime", "") or "image/jpeg")
+    except Exception:
+        pass
+    stem = os.path.splitext(file_path)[0]
+    for ext, mime in ((".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp")):
+        sidecar = stem + ext
+        if os.path.isfile(sidecar):
+            try:
+                if 0 < os.path.getsize(sidecar) <= 5 * 1024 * 1024:
+                    with open(sidecar, "rb") as f:
+                        data = f.read()
+                    if data:
+                        return data, mime
+            except OSError:
+                pass
+    return None
+
+
+def _is_cover_target_allowed(api: AndroidAppAPI, target: str) -> bool:
+    """Authorizes local audio paths and BeatVault-accessible SAF / MediaStore content:// URIs."""
+    if not target or not isinstance(target, str):
+        return False
+    if target.startswith("content://"):
+        if target.startswith(("content://media/external/audio/", "content://media/external_primary/audio/")):
+            return True
+        settings = api.get_settings().get("settings", {})
+        tree_uri = str(settings.get("custom_tree_uri") or "").strip()
+        if tree_uri and target.startswith(tree_uri):
+            return True
+        try:
+            with api._meta_lock:
+                saf_meta = api._load_json_cache("saf_meta_cache.json")
+                ms_map = api._load_json_cache("mediastore_uri_map.json")
+            if target in saf_meta or target in ms_map.values():
+                return True
+        except Exception:
+            pass
+        return bool(api.get_cached_cover(target))
+    return _is_path_allowed(api, target)
+
+
+def _resolve_missing_cover_impl(api: AndroidAppAPI, raw_path: str, title: str = "", artist: str = "") -> Dict[str, Any]:
+    path_str = str(raw_path or "").strip()
+    if not path_str or not _is_cover_target_allowed(api, path_str):
+        return {"success": False, "found": False}
+
+    hit = api.get_cached_cover(path_str)
+    if hit and hit[0]:
+        return {"success": True, "found": True, "source": "cache"}
+
+    if path_str.startswith("content://"):
+        native_cov = ffmpeg_bridge.extract_uri_cover_bytes(path_str)
+        if native_cov and native_cov[0]:
+            api.save_cached_cover(path_str, native_cov[0], native_cov[1])
+            return {"success": True, "found": True, "source": "native"}
+
+    router = BeatVaultLocalRouter(api)
+    readable = router.resolve_readable_path(path_str)
+    if readable and os.path.isfile(readable):
+        emb = api.extract_embedded_cover_bytes(readable) or _extract_extra_local_cover(readable)
+        if emb and emb[0]:
+            api.save_cached_cover(path_str, emb[0], emb[1])
+            return {"success": True, "found": True, "source": "embedded"}
+
+    clean_title = str(title or "").strip()
+    clean_artist = str(artist or "").strip()
+    if not clean_title and path_str and not path_str.startswith("content://"):
+        stem = os.path.splitext(os.path.basename(path_str))[0]
+        if " - " in stem:
+            left, right = stem.split(" - ", 1)
+            clean_title = right.strip() or stem.strip()
+            if not clean_artist:
+                clean_artist = left.strip()
+        else:
+            clean_title = re.sub(r"^\d+\s*[-._]\s*", "", stem).strip()
+
+    if clean_title:
+        meta_key = f"itunes|{clean_title.lower()}|{clean_artist.lower()}"
+        meta_hit = api.get_cached_cover(meta_key)
+        if meta_hit and meta_hit[0]:
+            api.save_cached_cover(path_str, meta_hit[0], meta_hit[1])
+            return {"success": True, "found": True, "source": "meta-cache"}
+
+        with _cover_fallback_lock:
+            neg_until = _cover_fallback_neg.get(meta_key, 0.0)
+        if time.monotonic() >= neg_until and _cover_fallback_sem.acquire(timeout=1.5):
+            try:
+                term = f"{clean_title} {clean_artist}".strip()
+                sr = requests.get(
+                    "https://itunes.apple.com/search",
+                    params={"term": term, "entity": "song", "limit": 1},
+                    timeout=2.5,
+                )
+                art_url = ""
+                if sr.status_code == 200:
+                    items = (sr.json() or {}).get("results") or []
+                    if items and items[0].get("artworkUrl100"):
+                        art_url = str(items[0]["artworkUrl100"]).replace("100x100bb", "400x400bb")
+                if art_url and _is_safe_remote_cover_url(art_url):
+                    ar = requests.get(art_url, timeout=3.0)
+                    if ar.status_code == 200 and ar.content:
+                        ctype = (ar.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                        if ctype.startswith("image/"):
+                            api.save_cached_cover(meta_key, ar.content, ctype)
+                            api.save_cached_cover(path_str, ar.content, ctype)
+                            return {"success": True, "found": True, "source": "online"}
+                with _cover_fallback_lock:
+                    _cover_fallback_neg[meta_key] = time.monotonic() + 300.0
+            except Exception:
+                with _cover_fallback_lock:
+                    _cover_fallback_neg[meta_key] = time.monotonic() + 120.0
+            finally:
+                _cover_fallback_sem.release()
+
+    return {"success": True, "found": False}
 
 
 def _guess_mime(path: str) -> str:
@@ -301,6 +467,16 @@ class BeatVaultLocalRouter:
                 )
             if route == "/api/get_library_tracks":
                 return (200, api.get_library_tracks(payload.get("folder_path", "")))
+            if route == "/api/resolve_missing_cover":
+                return (
+                    200,
+                    _resolve_missing_cover_impl(
+                        api,
+                        payload.get("file_path", "") or payload.get("path", ""),
+                        payload.get("title", ""),
+                        payload.get("artist", ""),
+                    ),
+                )
             if route == "/api/discover_music":
                 return (
                     200,

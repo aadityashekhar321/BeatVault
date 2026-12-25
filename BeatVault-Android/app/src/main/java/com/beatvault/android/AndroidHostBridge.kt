@@ -2,14 +2,20 @@ package com.beatvault.android
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.util.Log
+import android.util.Size
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 class AndroidHostBridge(private val context: Context) {
 
@@ -105,6 +111,107 @@ class AndroidHostBridge(private val context: Context) {
 
     fun resolveContentUriMetaJson(docUriStr: String): String {
         return StorageHelper.resolveContentUriMetaJson(context, docUriStr)
+    }
+
+    private fun normalizeCoverBytesForWeb(rawBytes: ByteArray): Pair<ByteArray, String>? {
+        if (rawBytes.isEmpty()) return null
+        val isPng = rawBytes.size >= 4 &&
+            rawBytes[0] == 0x89.toByte() && rawBytes[1] == 0x50.toByte() &&
+            rawBytes[2] == 0x4E.toByte() && rawBytes[3] == 0x47.toByte()
+        val isJpeg = rawBytes.size >= 2 &&
+            rawBytes[0] == 0xFF.toByte() && rawBytes[1] == 0xD8.toByte()
+        val isWebp = rawBytes.size >= 12 &&
+            rawBytes[0] == 'R'.code.toByte() && rawBytes[1] == 'I'.code.toByte() &&
+            rawBytes[2] == 'F'.code.toByte() && rawBytes[3] == 'F'.code.toByte() &&
+            rawBytes[8] == 'W'.code.toByte() && rawBytes[9] == 'E'.code.toByte() &&
+            rawBytes[10] == 'B'.code.toByte() && rawBytes[11] == 'P'.code.toByte()
+
+        if ((isJpeg || isPng) && rawBytes.size <= 320 * 1024) {
+            return Pair(rawBytes, if (isPng) "image/png" else "image/jpeg")
+        }
+
+        // Downsample/re-encode oversized bitmaps or WebP artwork cleanly to JPEG
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (maxSide > 0 && (maxSide / sample) > 720) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts)
+            if (bmp != null) {
+                val scale = if (maxOf(bmp.width, bmp.height) > 400) 400f / maxOf(bmp.width, bmp.height) else 1f
+                val outBmp = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        (bmp.width * scale).toInt().coerceAtLeast(1),
+                        (bmp.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    bmp
+                }
+                val baos = ByteArrayOutputStream()
+                outBmp.compress(Bitmap.CompressFormat.JPEG, 86, baos)
+                if (outBmp !== bmp && !outBmp.isRecycled) outBmp.recycle()
+                if (!bmp.isRecycled) bmp.recycle()
+                val encoded = baos.toByteArray()
+                if (encoded.isNotEmpty()) {
+                    return Pair(encoded, "image/jpeg")
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (isWebp) return Pair(rawBytes, "image/webp")
+        if (isPng) return Pair(rawBytes, "image/png")
+        return Pair(rawBytes, "image/jpeg")
+    }
+
+    fun extractUriCoverJson(docUriStr: String): String {
+        val obj = JSONObject()
+        obj.put("found", false)
+        if (docUriStr.isBlank() || !docUriStr.startsWith("content://")) return obj.toString()
+        val uri = try { Uri.parse(docUriStr) } catch (_: Exception) { return obj.toString() }
+
+        var mmr: MediaMetadataRetriever? = null
+        try {
+            mmr = MediaMetadataRetriever()
+            mmr.setDataSource(context, uri)
+            val embedded = mmr.embeddedPicture
+            if (embedded != null && embedded.isNotEmpty()) {
+                val norm = normalizeCoverBytesForWeb(embedded)
+                if (norm != null) {
+                    obj.put("found", true)
+                    obj.put("mime", norm.second)
+                    obj.put("data_b64", Base64.encodeToString(norm.first, Base64.NO_WRAP))
+                    return obj.toString()
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { mmr?.release() } catch (_: Exception) {}
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val bmp = context.contentResolver.loadThumbnail(uri, Size(400, 400), null)
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 86, baos)
+                val bytes = baos.toByteArray()
+                if (!bmp.isRecycled) bmp.recycle()
+                if (bytes.isNotEmpty()) {
+                    obj.put("found", true)
+                    obj.put("mime", "image/jpeg")
+                    obj.put("data_b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                    return obj.toString()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return obj.toString()
     }
 
     fun deleteSafFile(audioDocUriStr: String, lrcDocUriStr: String): Boolean {

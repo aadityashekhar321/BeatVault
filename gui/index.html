@@ -325,6 +325,32 @@
       transform: translateX(0);
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
     }
+    .bv-queue-row {
+      user-select: none;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+      will-change: transform;
+    }
+    .bv-queue-row.bv-dragging {
+      position: relative;
+      z-index: 30;
+      transition: none;
+      opacity: 0.96;
+      background: rgba(24, 28, 34, 0.98) !important;
+      border-color: rgb(var(--primary-rgb) / 0.78) !important;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.58), 0 0 0 1px rgb(var(--primary-rgb) / 0.35);
+      cursor: grabbing !important;
+    }
+    .bv-queue-drag-handle {
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+    }
+    .bv-queue-drag-handle:active {
+      cursor: grabbing;
+    }
+    #nowPlayingQueueList.bv-drag-active .bv-queue-row:not(.bv-dragging) {
+      pointer-events: none;
+    }
 
     /* Dynamic Karaoke Lyric Typography */
     #lyricsContainer {
@@ -5776,6 +5802,18 @@
         }
       },
 
+      moveTo(fromIdx, toIdx) {
+        const q = App.state.upNextQueue || [];
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= q.length || toIdx >= q.length || fromIdx === toIdx) return;
+        const [moved] = q.splice(fromIdx, 1);
+        q.splice(toIdx, 0, moved);
+        this.updateBadge();
+        if (App.player) {
+          App.player.syncNowPlayingMetadata();
+          if (App.player.isQueueDrawerOpen) App.player.renderQueueDrawer();
+        }
+      },
+
       clearQueue() {
         App.state.upNextQueue = [];
         this.updateBadge();
@@ -7905,6 +7943,75 @@
     App.library = {
       _syncPromise: null,
       _hasSyncedOnce: false,
+      _coverBaseUrl: '',
+      _postDownloadSyncTimer: null,
+
+      _sanitizeTrackForCache(track) {
+        if (!track || typeof track !== 'object') return track;
+        const copy = { ...track };
+        if (typeof copy.cover_data_url === 'string' && copy.cover_data_url.startsWith('data:') && copy.cover_data_url.length > 2048) {
+          delete copy.cover_data_url;
+        }
+        return copy;
+      },
+
+      _persistLibraryCache(tracks) {
+        try {
+          const list = Array.isArray(tracks) ? tracks.map(t => this._sanitizeTrackForCache(t)) : [];
+          localStorage.setItem('beatvault_offline_library', JSON.stringify(list));
+        } catch (e) {}
+      },
+
+      _buildLocalCoverUrl(filePath, addedAt, remoteFallback) {
+        const fp = String(filePath || '').trim();
+        const base = String(this._coverBaseUrl || '').trim();
+        if (!fp || !base) return '';
+        let url = `${base}/api/cover?path=${encodeURIComponent(fp)}&fallback=1`;
+        if (addedAt) url += `&v=${Math.floor(Number(addedAt) / 1000) || 1}`;
+        const rem = String(remoteFallback || '').trim();
+        if ((rem.startsWith('https://') || rem.startsWith('http://')) && !rem.startsWith('http://127.0.0.1:') && !rem.startsWith('http://localhost:')) {
+          url += `&remote=${encodeURIComponent(rem)}`;
+        }
+        return url;
+      },
+
+      _hydrateLibraryCovers(coverBaseOverride) {
+        let base = String(coverBaseOverride || this._coverBaseUrl || '').trim();
+        if (base) this._coverBaseUrl = base;
+        if (!Array.isArray(App.state.libraryTracks)) return;
+
+        let changed = false;
+        App.state.libraryTracks = App.state.libraryTracks.map(t => {
+          if (!t || typeof t !== 'object') return t;
+          const fp = t.file_path || t.destination_file || '';
+          const curCov = String(t.cover_url || '').trim();
+          if (curCov.startsWith('http://127.0.0.1:') && curCov.includes('/api/cover?') && !base) {
+            base = curCov.split('/api/cover?')[0];
+            this._coverBaseUrl = base;
+          }
+          const remoteCandidate = t.remote_cover_url || (
+            (curCov.startsWith('https://') || (curCov.startsWith('http://') && !curCov.startsWith('http://127.0.0.1:') && !curCov.startsWith('http://localhost:')))
+              ? curCov
+              : ''
+          );
+          if (fp && this._coverBaseUrl) {
+            const nextCov = this._buildLocalCoverUrl(fp, t.addedAt, remoteCandidate);
+            const hasHeavyBlob = typeof t.cover_data_url === 'string' && t.cover_data_url.startsWith('data:') && t.cover_data_url.length > 2048;
+            if (curCov !== nextCov || hasHeavyBlob || (remoteCandidate && t.remote_cover_url !== remoteCandidate)) {
+              changed = true;
+              const updated = { ...t, cover_url: nextCov };
+              if (remoteCandidate) updated.remote_cover_url = remoteCandidate;
+              if (hasHeavyBlob) delete updated.cover_data_url;
+              return updated;
+            }
+          }
+          return t;
+        });
+
+        if (changed) {
+          this._persistLibraryCache(App.state.libraryTracks);
+        }
+      },
 
       init() {
         try {
@@ -8016,15 +8123,20 @@
                 ? App.inspector.getFormattedQualityLabel('mp3', (App.state.settings && (App.state.settings.audioQuality || App.state.settings.audio_quality)) || '192')
                 : '192kbps MP3';
               App.state.libraryTracks = parsed.map(t => {
-                const fp = (t.file_path || t.destination_file || '').toLowerCase();
-                if (fp.endsWith('.mp3') && (t.isFlac || (t.quality && t.quality.includes('FLAC')))) {
-                  return { ...t, quality: fallbackMp3Label, isFlac: false };
+                if (!t || typeof t !== 'object') return t;
+                const next = this._sanitizeTrackForCache(t);
+                const cov = String(next.cover_url || '');
+                // Drop dead ephemeral loopback cover URLs from prior launches until syncFromDisk refreshes port
+                if ((cov.startsWith('http://127.0.0.1:') && cov.includes('/api/cover?')) || cov.includes('../assets/icon_')) {
+                  next.cover_url = next.remote_cover_url || '';
                 }
-                return t;
+                const fp = (next.file_path || next.destination_file || '').toLowerCase();
+                if (fp.endsWith('.mp3') && (next.isFlac || (next.quality && next.quality.includes('FLAC')))) {
+                  return { ...next, quality: fallbackMp3Label, isFlac: false };
+                }
+                return next;
               });
-              try {
-                localStorage.setItem('beatvault_offline_library', JSON.stringify(App.state.libraryTracks));
-              } catch (e) {}
+              this._persistLibraryCache(App.state.libraryTracks);
             } else {
               App.state.libraryTracks = [];
             }
@@ -8048,6 +8160,11 @@
           return this._syncPromise;
         }
         const runSync = async () => {
+          if (!this._coverBaseUrl && window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_cover_base_url === 'function' && !window.__beatvaultMockPywebview) {
+            try {
+              this._coverBaseUrl = String(await window.pywebview.api.get_cover_base_url() || '').trim();
+            } catch (e) {}
+          }
           const libList = document.getElementById('libraryTrackList');
           const libEmpty = document.getElementById('libraryEmptyState');
           const libContent = document.getElementById('libraryContent');
@@ -8146,6 +8263,7 @@
                 if (App.playlists) App.playlists.renderActiveIfVisible();
               }
 
+              this._hydrateLibraryCovers();
               this.render();
             };
             if (skelHandle) skelHandle.finish(applyLib);
@@ -8377,8 +8495,12 @@
           App.state.libraryTracks = App.state.libraryTracks.filter(t => (t.file_path || t.destination_file || '').toLowerCase() !== resolvedFilePath.toLowerCase());
         }
 
+        const nowMs = Date.now();
+        const remoteCov = (task.cover_url && !String(task.cover_url).startsWith('data:')) ? String(task.cover_url) : '';
+        const localApiCov = this._buildLocalCoverUrl(resolvedFilePath, nowMs, remoteCov);
+
         App.state.libraryTracks.unshift({
-          id: `lib-dl-${Date.now()}`,
+          id: `lib-dl-${nowMs}`,
           title: task.title,
           artist: task.artist,
           album: task.album || 'Single',
@@ -8389,17 +8511,20 @@
           size: task.size || 0,
           size_bytes: task.size_bytes || 0,
           has_lrc: !!(task.has_lrc),
-          cover_url: task.cover_url || '',
+          cover_url: localApiCov || task.cover_url || '',
+          remote_cover_url: remoteCov,
           preview_url: task.preview_url || '',
           file_path: resolvedFilePath,
           destination_file: resolvedFilePath,
           isFlac: isActualFlac,
-          addedAt: Date.now()
+          addedAt: nowMs
         });
-        try {
-          localStorage.setItem('beatvault_offline_library', JSON.stringify(App.state.libraryTracks));
-        } catch (e) {
-          console.warn('Error saving offline library to localStorage:', e);
+        this._persistLibraryCache(App.state.libraryTracks);
+        if (resolvedFilePath && App.ingest && typeof App.ingest.isRealApiReady === 'function' && App.ingest.isRealApiReady()) {
+          clearTimeout(this._postDownloadSyncTimer);
+          this._postDownloadSyncTimer = setTimeout(() => {
+            this.syncFromDisk();
+          }, 350);
         }
         this.render();
       },
@@ -10503,6 +10628,178 @@
         this.syncNowPlayingMetadata();
       },
 
+      moveQueueTrackTo(fromPos, toPos) {
+        const entries = this.getUpcomingQueueEntries();
+        if (fromPos < 0 || toPos < 0 || fromPos >= entries.length || toPos >= entries.length || fromPos === toPos) return;
+        if (!App.state.playbackQueue || App.state.playbackQueue.length === 0) {
+          this.syncPlaybackQueue(this.getActiveTrackList());
+        }
+        const tracks = App.state.playbackQueue;
+        if (this.isShuffled && Array.isArray(this.unplayedIndices)) {
+          const revFrom = this.unplayedIndices.length - 1 - fromPos;
+          const revTo = this.unplayedIndices.length - 1 - toPos;
+          if (revFrom >= 0 && revTo >= 0 && revFrom < this.unplayedIndices.length && revTo < this.unplayedIndices.length) {
+            const [movedIdx] = this.unplayedIndices.splice(revFrom, 1);
+            this.unplayedIndices.splice(revTo, 0, movedIdx);
+          }
+        } else if (tracks && tracks.length > 0) {
+          const cur = App.state.currentPlayback;
+          const curIdx = cur ? tracks.findIndex(t => this.isSameTrack(t, cur)) : -1;
+          const origIdx = entries[fromPos].trackIdx;
+          const destIdx = entries[toPos].trackIdx;
+          if (curIdx >= 0 && (origIdx < curIdx || destIdx < curIdx)) {
+            const reordered = entries.map(e => e.track);
+            const [mvTrack] = reordered.splice(fromPos, 1);
+            reordered.splice(toPos, 0, mvTrack);
+            App.state.playbackQueue = [tracks[curIdx], ...reordered];
+          } else {
+            const [mvTrack] = tracks.splice(origIdx, 1);
+            tracks.splice(destIdx, 0, mvTrack);
+          }
+        }
+        this.syncNowPlayingMetadata();
+      },
+
+      _bindQueueDragReorder(list) {
+        if (!list || list.dataset.bvDragBound === '1') return;
+        list.dataset.bvDragBound = '1';
+
+        list.addEventListener('click', (e) => {
+          if (this._suppressQueueRowClickUntil && Date.now() < this._suppressQueueRowClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+
+        list.addEventListener('pointerdown', (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          const row = e.target.closest('.bv-queue-row');
+          if (!row || !list.contains(row)) return;
+          const handle = e.target.closest('.bv-queue-drag-handle');
+          if (!handle) {
+            if (e.pointerType !== 'mouse' || e.target.closest('button, a, input, select, textarea')) return;
+          }
+
+          const section = row.dataset.qSection || '';
+          const sectionRows = Array.from(list.querySelectorAll(`.bv-queue-row[data-q-section="${section}"]`));
+          const fromPos = sectionRows.indexOf(row);
+          if (!section || sectionRows.length < 2 || fromPos < 0) return;
+
+          if (handle) e.preventDefault();
+          const pointerId = e.pointerId;
+          const startY = e.clientY;
+          const startScrollTop = list.scrollTop;
+          const rects = sectionRows.map(el => el.getBoundingClientRect());
+          const draggedRect = rects[fromPos];
+          const dragStartMid = draggedRect.top + draggedRect.height / 2;
+          const pitch = rects.length > 1
+            ? Math.max(draggedRect.height, rects[1].top - rects[0].top)
+            : draggedRect.height;
+
+          let dragging = false;
+          let targetPos = fromPos;
+          let rafAutoScroll = 0;
+          let lastClientY = startY;
+          const threshold = handle ? 3 : 6;
+
+          const updateTransforms = () => {
+            const scrollDelta = list.scrollTop - startScrollTop;
+            const dy = lastClientY - startY;
+            const curMid = dragStartMid + dy;
+            let nextTarget = 0;
+            for (let i = 0; i < rects.length; i++) {
+              if (i === fromPos) continue;
+              const restMid = rects[i].top + rects[i].height / 2 - scrollDelta;
+              if (restMid < curMid) nextTarget++;
+            }
+            targetPos = nextTarget;
+            row.style.transform = `translate3d(0, ${dy + scrollDelta}px, 0) scale(1.015)`;
+            for (let i = 0; i < sectionRows.length; i++) {
+              if (i === fromPos) continue;
+              let shift = 0;
+              if (fromPos < targetPos && i > fromPos && i <= targetPos) shift = -pitch;
+              else if (fromPos > targetPos && i >= targetPos && i < fromPos) shift = pitch;
+              sectionRows[i].style.transform = shift ? `translate3d(0, ${shift}px, 0)` : '';
+            }
+          };
+
+          const autoScrollLoop = () => {
+            if (!dragging) return;
+            const box = list.getBoundingClientRect();
+            const edge = 44;
+            let delta = 0;
+            if (lastClientY < box.top + edge) {
+              delta = -Math.max(2, Math.round(((box.top + edge - lastClientY) / edge) * 9));
+            } else if (lastClientY > box.bottom - edge) {
+              delta = Math.max(2, Math.round(((lastClientY - (box.bottom - edge)) / edge) * 9));
+            }
+            if (delta !== 0) {
+              const prevTop = list.scrollTop;
+              list.scrollTop += delta;
+              if (list.scrollTop !== prevTop) updateTransforms();
+            }
+            rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+          };
+
+          const cleanup = (commit) => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            if (rafAutoScroll) cancelAnimationFrame(rafAutoScroll);
+            if (dragging) {
+              list.classList.remove('bv-drag-active');
+              row.classList.remove('bv-dragging');
+              sectionRows.forEach(el => { el.style.transform = ''; });
+              try {
+                if (handle && handle.hasPointerCapture && handle.hasPointerCapture(pointerId)) {
+                  handle.releasePointerCapture(pointerId);
+                }
+              } catch (_) {}
+              this._suppressQueueRowClickUntil = Date.now() + 240;
+              if (commit && targetPos !== fromPos) {
+                if (section === 'upnext' && App.queueManager && typeof App.queueManager.moveTo === 'function') {
+                  App.queueManager.moveTo(fromPos, targetPos);
+                } else if (section === 'context') {
+                  this.moveQueueTrackTo(fromPos, targetPos);
+                }
+              }
+            }
+          };
+
+          const onMove = (mv) => {
+            if (mv.pointerId !== pointerId) return;
+            lastClientY = mv.clientY;
+            if (!dragging && Math.abs(lastClientY - startY) >= threshold) {
+              dragging = true;
+              list.classList.add('bv-drag-active');
+              row.classList.add('bv-dragging');
+              try {
+                if (handle && handle.setPointerCapture) handle.setPointerCapture(pointerId);
+              } catch (_) {}
+              rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+            }
+            if (dragging) {
+              mv.preventDefault();
+              updateTransforms();
+            }
+          };
+
+          const onUp = (up) => {
+            if (up.pointerId !== pointerId) return;
+            cleanup(true);
+          };
+
+          const onCancel = (cn) => {
+            if (cn.pointerId !== pointerId) return;
+            cleanup(false);
+          };
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onCancel);
+        });
+      },
+
       removeQueueTrack(queuePos, trackIdx) {
         if (!App.state.playbackQueue || App.state.playbackQueue.length === 0) {
           this.syncPlaybackQueue(this.getActiveTrackList());
@@ -10557,7 +10854,10 @@
           html += customQueue.map((tr, qIdx) => {
             const cov = tr.cover_data_url || tr.cover_url || tr.cover || tr.thumbnail || '../assets/icon_192.png';
             return `
-              <div class="group p-2 rounded-xl bg-surface-container-high/80 hover:bg-surface-container-highest border border-secondary/25 flex items-center gap-2.5 transition-colors cursor-pointer mb-1" onclick="App.queueManager.playAt(${qIdx})">
+              <div class="bv-queue-row group p-2 rounded-xl bg-surface-container-high/80 hover:bg-surface-container-highest border border-secondary/25 flex items-center gap-2 transition-colors cursor-pointer mb-1" data-q-section="upnext" data-q-idx="${qIdx}" onclick="App.queueManager.playAt(${qIdx})">
+                <button type="button" class="bv-queue-drag-handle w-6 h-8 rounded-lg flex items-center justify-center text-secondary/70 hover:text-secondary hover:bg-white/5 shrink-0" title="Drag to reorder" aria-label="Drag to reorder ${esc(tr.title || 'track')}" onclick="event.stopPropagation()">
+                  <span class="material-symbols-outlined text-[16px]">drag_indicator</span>
+                </button>
                 <span class="text-[11px] font-mono text-secondary w-5 text-center shrink-0">Q${qIdx + 1}</span>
                 <img src="${esc(cov)}" alt="" class="w-9 h-9 rounded-lg object-cover bg-surface-container-lowest shrink-0" onerror="App.ui.fallbackImage(this)"/>
                 <div class="min-w-0 flex-1">
@@ -10583,7 +10883,10 @@
           html += entries.map((item, idx) => {
             const cov = item.track.cover_data_url || item.track.cover_url || item.track.cover || item.track.thumbnail || '../assets/icon_transparent.png';
             return `
-              <div class="group p-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 flex items-center gap-2.5 transition-colors cursor-pointer" onclick="App.player.jumpToQueueTrack(${item.trackIdx})">
+              <div class="bv-queue-row group p-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 flex items-center gap-2 transition-colors cursor-pointer" data-q-section="context" data-q-idx="${idx}" onclick="App.player.jumpToQueueTrack(${item.trackIdx})">
+                <button type="button" class="bv-queue-drag-handle w-6 h-8 rounded-lg flex items-center justify-center text-on-surface-variant/60 hover:text-on-surface hover:bg-white/5 shrink-0" title="Drag to reorder" aria-label="Drag to reorder ${esc(item.track.title || 'track')}" onclick="event.stopPropagation()">
+                  <span class="material-symbols-outlined text-[16px]">drag_indicator</span>
+                </button>
                 <span class="text-[11px] font-mono text-on-surface-variant w-5 text-center shrink-0">${idx + 1}</span>
                 <img src="${esc(cov)}" alt="" class="w-9 h-9 rounded-lg object-cover bg-surface-container-lowest shrink-0" onerror="App.ui.fallbackImage(this)"/>
                 <div class="min-w-0 flex-1">
@@ -10605,6 +10908,7 @@
           }).join('');
         }
         list.innerHTML = html;
+        this._bindQueueDragReorder(list);
       },
 
       async loadAndPlay(track) {

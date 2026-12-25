@@ -27,6 +27,10 @@ class TestApiSettingsPersistence(unittest.TestCase):
 
     def tearDown(self):
         self.patcher.stop()
+        try:
+            self.api.close_stream_proxy()
+        except Exception:
+            pass
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     def test_get_settings_default_fallback_when_file_missing(self):
@@ -143,6 +147,10 @@ class TestConcurrencyClamping(unittest.TestCase):
         self.sample_tracks = [{"title": "Song", "artist": "Artist", "index": 1}]
 
     def tearDown(self):
+        try:
+            self.api.close_stream_proxy()
+        except Exception:
+            pass
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     @patch("downloader.DownloadWorker.run")
@@ -217,6 +225,10 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         self.api = AppAPI()
 
     def tearDown(self):
+        try:
+            self.api.close_stream_proxy()
+        except Exception:
+            pass
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     def test_empty_tracks_rejected(self):
@@ -795,6 +807,72 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         self.assertTrue(any(p["country"] == "kr" and "korean hip hop" in p["term"].lower() for p in search_params))
         self.assertTrue(any(p["country"] == "in" and "indian hip hop" in p["term"].lower() for p in search_params))
         self.assertTrue(any(p["country"] == "jp" and "j-rock" in p["term"].lower() for p in search_params))
+
+    def test_v182_library_covers_extract_cache_and_proxy_endpoint(self):
+        """Verify get_library_tracks exposes /api/cover URLs, extracts embedded/sidecar art, and caches online fallback."""
+        import urllib.request
+        from mutagen.id3 import ID3, TIT2, TPE1, APIC
+
+        minimal_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+            b"\x00\x04\x00\x01\r\n\x2d\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        mp3_art = os.path.join(self.test_dir, "With Art - Artist.mp3")
+        with open(mp3_art, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text="With Art"))
+        tags.add(TPE1(encoding=3, text="Artist"))
+        tags.add(APIC(encoding=3, mime="image/png", type=3, desc="Cover", data=minimal_png))
+        tags.save(mp3_art)
+
+        mp3_sidecar = os.path.join(self.test_dir, "Sidecar Song - Singer.mp3")
+        with open(mp3_sidecar, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
+        with open(os.path.join(self.test_dir, "Sidecar Song - Singer.jpg"), "wb") as f:
+            f.write(minimal_png)
+
+        mp3_bare = os.path.join(self.test_dir, "Bare Song - Band.mp3")
+        with open(mp3_bare, "wb") as f:
+            f.write(b"\xff\xfb\x90\x00" + b"\x00" * 1024)
+
+        with patch.object(self.api, "_get_config_path", return_value=os.path.join(self.test_dir, "settings.json")):
+            res = self.api.get_library_tracks(self.test_dir)
+            self.assertTrue(res["success"])
+            by_title = {t["title"]: t for t in res["tracks"]}
+            self.assertTrue(by_title["With Art"]["cover_url"].startswith("http://127.0.0.1:"))
+            self.assertIn("/api/cover?path=", by_title["With Art"]["cover_url"])
+
+            # Live loopback HTTP /api/cover serves extracted embedded artwork
+            with urllib.request.urlopen(by_title["With Art"]["cover_url"], timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.read(), minimal_png)
+
+            # Sidecar art & PyWebView IPC helper
+            ipc_res = self.api.get_track_cover(mp3_sidecar)
+            self.assertTrue(ipc_res["success"])
+            self.assertTrue(ipc_res["cover_data_url"].startswith("data:image/"))
+
+            # Without online fallback, bare MP3 returns 404
+            st404, _, _ = self.api.get_cover_payload(mp3_bare, allow_online_fallback=False)
+            self.assertEqual(st404, 404)
+
+            # With allow_online_fallback=True, fetches iTunes art once then hits disk cache
+            search_resp = MagicMock(status_code=200)
+            search_resp.json.return_value = {"results": [{"artworkUrl100": "https://cdn.example/100x100bb.jpg"}]}
+            art_resp = MagicMock(status_code=200, content=minimal_png, headers={"Content-Type": "image/png"})
+            with patch("api.requests.get", side_effect=[search_resp, art_resp]) as mock_get:
+                st1, mime1, pay1 = self.api.get_cover_payload(mp3_bare, allow_online_fallback=True)
+                self.assertEqual(st1, 200)
+                self.assertEqual(mime1, "image/png")
+                self.assertEqual(pay1, minimal_png)
+                self.assertEqual(mock_get.call_count, 2)
+
+                st2, _, pay2 = self.api.get_cover_payload(mp3_bare, allow_online_fallback=True)
+                self.assertEqual(st2, 200)
+                self.assertEqual(pay2, minimal_png)
+                self.assertEqual(mock_get.call_count, 2)
 
 
 if __name__ == "__main__":

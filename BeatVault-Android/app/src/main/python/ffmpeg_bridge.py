@@ -227,12 +227,46 @@ def list_saf_files(tree_uri: str) -> List[Dict[str, Any]]:
 
 
 _content_uri_resolver: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None
+_uri_cover_extractor: Optional[Callable[[str], Optional[Tuple[bytes, str]]]] = None
 
 
 def set_content_uri_resolver(callback: Optional[Callable[[str], Optional[Dict[str, Any]]]]) -> None:
     """Register a host/test resolver for content:// document metadata."""
     global _content_uri_resolver
     _content_uri_resolver = callback
+
+
+def set_uri_cover_extractor(callback: Optional[Callable[[str], Optional[Tuple[bytes, str]]]]) -> None:
+    """Register a host/test extractor returning (cover_bytes, mime) for content:// URIs."""
+    global _uri_cover_extractor
+    _uri_cover_extractor = callback
+
+
+def extract_uri_cover_bytes(doc_uri: str) -> Optional[Tuple[bytes, str]]:
+    """Extracts cover artwork bytes directly from any accessible content:// audio URI via Android APIs."""
+    if not doc_uri or not str(doc_uri).startswith("content://"):
+        return None
+    if _android_host is not None:
+        try:
+            raw = _android_host.extractUriCoverJson(str(doc_uri))
+            if isinstance(raw, str) and raw.strip():
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("found") and parsed.get("data_b64"):
+                    img_bytes = base64.b64decode(str(parsed["data_b64"]))
+                    if img_bytes:
+                        mime = str(parsed.get("mime") or "image/jpeg").strip() or "image/jpeg"
+                        return img_bytes, mime
+        except Exception as e:
+            logger.debug(f"extract_uri_cover_bytes warning: {e}")
+            return None
+    if _uri_cover_extractor is not None:
+        try:
+            res = _uri_cover_extractor(str(doc_uri))
+            if isinstance(res, tuple) and len(res) >= 2 and res[0]:
+                return bytes(res[0]), str(res[1] or "image/jpeg")
+        except Exception:
+            return None
+    return None
 
 
 def resolve_content_uri_meta(doc_uri: str) -> Optional[Dict[str, Any]]:
