@@ -55,27 +55,11 @@ class MediaPlaybackService : Service() {
     private var currentArtist: String = "Playing Audio"
     private var isPlaying: Boolean = false
 
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                hasAudioFocus = false
-                if (isPlaying) {
-                    PlaybackCommandBus.dispatch("pause")
-                }
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (isPlaying) {
-                    PlaybackCommandBus.dispatch("pause")
-                }
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // Keep foreground state without abruptly stopping playback on transient system ducking
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                hasAudioFocus = true
-            }
-        }
-    }
+    // WebView/Chromium natively acquires and tracks AudioManager audio focus for <audio> playback.
+    // Requesting a competing AudioFocus listener here caused Android to evict our listener ~1s into
+    // playback with AUDIOFOCUS_LOSS, triggering a false self-pause loop. Keep AudioManager for
+    // ACTION_AUDIO_BECOMING_NOISY (headphone unplug) only.
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { _ -> }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -171,7 +155,6 @@ class MediaPlaybackService : Service() {
                 currentTitle = intent?.getStringExtra(EXTRA_TITLE) ?: currentTitle
                 currentArtist = intent?.getStringExtra(EXTRA_ARTIST) ?: currentArtist
                 if (isPlaying) {
-                    requestAudioFocus()
                     acquireWakeLock()
                 } else {
                     releaseWakeLock()

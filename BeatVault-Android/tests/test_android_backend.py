@@ -2909,6 +2909,16 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn("fun extractUriCoverJson(", bridge_kt)
         self.assertIn("MediaMetadataRetriever", bridge_kt)
 
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MediaPlaybackService.kt"), encoding="utf-8") as msf:
+            media_svc_latest = msf.read()
+        self.assertIn("ACTION_AUDIO_BECOMING_NOISY", media_svc_latest)
+        # Ensure MediaPlaybackService does not call requestAudioFocus() against WebView's <audio>
+        # or dispatch pause on AUDIOFOCUS_LOSS (prevents 1s auto-pause loop on resume/play).
+        cmd_slice = media_svc_latest[media_svc_latest.index("override fun onStartCommand"):media_svc_latest.index("private fun requestAudioFocus")]
+        self.assertNotIn("requestAudioFocus()", cmd_slice)
+        focus_line = [ln for ln in media_svc_latest.splitlines() if "private val focusChangeListener" in ln]
+        self.assertTrue(focus_line and 'dispatch("pause")' not in focus_line[0])
+
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
             mob_html = mf.read()
         for token in (
@@ -2919,6 +2929,10 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "attachNpQueueDragHandlers(",
             "installGlobalCoverFallback(",
             "/api/resolve_missing_cover",
+            "min-width: 144px;",
+            "max-width: 144px;",
+            "repeat(2, minmax(0, 1fr))",
+            "_lastAndroidNotifSig",
         ):
             self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 cover/draggable queue token missing: {token}")
 

@@ -2128,20 +2128,13 @@
 
     .h-scroll-strip {
       display: flex;
+      align-items: stretch;
       gap: 10px;
       overflow-x: auto;
-      padding: 2px 2px 6px;
+      padding: 2px 2px 8px;
       scroll-snap-type: x proximity;
-      scroll-padding-inline: 18px;
+      scroll-padding-inline: 2px;
       scrollbar-width: none;
-      --bv-m-fade-size: 1.5rem;
-      mask:
-        linear-gradient(black, black) no-clip subtract,
-        linear-gradient(to right, black, transparent) 0 0 / var(--bv-m-fade-s) 100% no-repeat no-clip,
-        linear-gradient(to right, transparent, black) 100% 0 / var(--bv-m-fade-e) 100% no-repeat no-clip;
-      animation: bv-m-fade-in linear both, bv-m-fade-out linear both;
-      animation-timeline: scroll(self inline);
-      animation-range: 0 var(--bv-m-fade-size), calc(100% - var(--bv-m-fade-size)) 100%;
     }
 
     .h-scroll-strip::-webkit-scrollbar {
@@ -2151,6 +2144,11 @@
     .media-tile-card {
       position: relative;
       flex: 0 0 144px;
+      width: 144px;
+      min-width: 144px;
+      max-width: 144px;
+      overflow: hidden;
+      box-sizing: border-box;
       scroll-snap-align: start;
       background: var(--bg-surface);
       border: 1px solid var(--border);
@@ -2176,8 +2174,14 @@
     .media-tile-tap {
       display: flex;
       flex-direction: column;
+      align-items: stretch;
       gap: 7px;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      flex: 1 1 auto;
+      overflow: hidden;
+      box-sizing: border-box;
       padding: 0;
       margin: 0;
       background: none;
@@ -2190,6 +2194,11 @@
     .media-tile-thumb-wrap {
       position: relative;
       width: 100%;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      flex-shrink: 0;
+      border-radius: 10px;
+      background: var(--bg-void);
     }
 
     .media-tile-badge {
@@ -2222,11 +2231,19 @@
     .media-tile-art {
       width: 100%;
       aspect-ratio: 1 / 1;
+      flex-shrink: 0;
+      box-sizing: border-box;
       border-radius: 10px;
       object-fit: cover;
+      object-position: center;
       display: block;
       background: var(--bg-void);
       border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .media-tile-thumb-wrap > .media-tile-art,
+    .media-tile-thumb-wrap > .pl-mosaic-2x2 {
+      height: 100%;
     }
 
     .media-tile-more-btn {
@@ -2262,15 +2279,22 @@
       font-size: 12.5px;
       font-weight: 700;
       color: var(--text-primary);
-      line-height: 1.25;
+      line-height: 1.35;
+      padding-bottom: 1px;
+      flex-shrink: 0;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .media-tile-sub {
       font-size: 11px;
       color: var(--text-secondary);
-      line-height: 1.25;
+      line-height: 1.3;
+      flex-shrink: 0;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .media-tile-reason {
@@ -2337,11 +2361,13 @@
     .pl-mosaic-2x2 {
       width: 100%;
       aspect-ratio: 1 / 1;
+      flex-shrink: 0;
+      box-sizing: border-box;
       border-radius: 10px;
       overflow: hidden;
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      grid-template-rows: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
       gap: 1.5px;
       background: rgba(255, 255, 255, 0.08);
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -2350,14 +2376,23 @@
     .pl-mosaic-2x2 img {
       width: 100%;
       height: 100%;
+      min-width: 0;
+      min-height: 0;
       object-fit: cover;
+      object-position: center;
       display: block;
     }
 
     .playlist-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
+    }
+
+    @media (min-width: 560px) {
+      .playlist-grid {
+        grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+      }
     }
 
     .playlist-card {
@@ -2365,6 +2400,11 @@
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 12px;
+      min-width: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
+      box-sizing: border-box;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -2552,6 +2592,10 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
+      min-width: 0;
+      width: 100%;
+      overflow: hidden;
+      box-sizing: border-box;
       padding: 9px;
       border-radius: 14px;
       background: var(--bg-surface);
@@ -2568,6 +2612,7 @@
       position: relative;
       width: 100%;
       aspect-ratio: 1 / 1;
+      flex-shrink: 0;
       border-radius: 10px;
       overflow: hidden;
       background: var(--bg-elevated);
@@ -2577,6 +2622,7 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+      object-position: center;
       display: block;
     }
 
@@ -2591,9 +2637,18 @@
 
     .lib-grid-play {
       position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
       text-align: left;
       padding: 0;
+      background: none;
+      border: none;
+      color: inherit;
     }
 
     .lib-grid-footer {
@@ -8492,19 +8547,18 @@
         } catch (_) {}
       }
 
+      var _lastAndroidNotifSig = '';
       function syncAndroidPlaybackNotification() {
         var track = App.player.queue[App.player.index];
         if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.setPlaybackForegroundState === 'function') {
-          if (!track) {
-            window.BeatVaultAndroid.setPlaybackForegroundState(false, '', '', '');
-          } else {
-            window.BeatVaultAndroid.setPlaybackForegroundState(
-              Boolean(App.player.playing || App.player.loadingTrackKey),
-              track.title || 'BeatVault Audio',
-              track.artist || 'Unknown Artist',
-              track.album || 'BeatVault Vault'
-            );
-          }
+          var isPlayingFlag = Boolean(track) && Boolean(App.player.playing || App.player.loadingTrackKey);
+          var titleStr = track ? (track.title || 'BeatVault Audio') : '';
+          var artistStr = track ? (track.artist || 'Unknown Artist') : '';
+          var albumStr = track ? (track.album || 'BeatVault Vault') : '';
+          var sig = [isPlayingFlag ? '1' : '0', titleStr, artistStr, albumStr].join('\u0001');
+          if (sig === _lastAndroidNotifSig) return;
+          _lastAndroidNotifSig = sig;
+          window.BeatVaultAndroid.setPlaybackForegroundState(isPlayingFlag, titleStr, artistStr, albumStr);
         }
       }
 
