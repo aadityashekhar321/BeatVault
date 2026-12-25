@@ -2933,8 +2933,13 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "max-width: 144px;",
             "repeat(2, minmax(0, 1fr))",
             "_lastAndroidNotifSig",
+            "scrollChipIntoHorizontalView",
         ):
             self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 cover/draggable queue token missing: {token}")
+
+        # Ensure renderDiscoverRegionChips never calls scrollIntoView (which scrolls window to Made For You on launch)
+        chips_fn = mob_html[mob_html.index("function renderDiscoverRegionChips()"):mob_html.index("function addDiscoverHistory(")]
+        self.assertNotIn("scrollIntoView", chips_fn)
 
 
 if __name__ == "__main__":

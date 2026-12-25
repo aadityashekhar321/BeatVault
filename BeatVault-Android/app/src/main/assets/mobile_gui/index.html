@@ -5515,19 +5515,34 @@
       }
 
       /* Discover Charts & Search */
+      function scrollChipIntoHorizontalView(btn) {
+        if (!btn || !btn.parentElement) return;
+        var strip = btn.parentElement;
+        if (strip.scrollWidth <= strip.clientWidth + 2) return;
+        var sLeft = strip.scrollLeft;
+        var sWidth = strip.clientWidth;
+        var bLeft = btn.offsetLeft - strip.offsetLeft;
+        var bRight = bLeft + btn.offsetWidth;
+        if (bLeft < sLeft) {
+          strip.scrollLeft = Math.max(0, bLeft - 8);
+        } else if (bRight > sLeft + sWidth) {
+          strip.scrollLeft = Math.max(0, bRight - sWidth + 8);
+        }
+      }
+
       function renderDiscoverRegionChips() {
         document.querySelectorAll('.discover-region-btn').forEach(function (btn) {
           var active = btn.getAttribute('data-region') === App.discover.region;
           btn.setAttribute('aria-pressed', String(active));
-          if (active && typeof btn.scrollIntoView === 'function') {
-            try { btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+          if (active) {
+            scrollChipIntoHorizontalView(btn);
           }
         });
         document.querySelectorAll('.discover-genre-btn').forEach(function (btn) {
           var active = !App.discover.query && btn.getAttribute('data-genre') === App.discover.genre;
           btn.setAttribute('aria-pressed', String(active));
-          if (active && typeof btn.scrollIntoView === 'function') {
-            try { btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+          if (active) {
+            scrollChipIntoHorizontalView(btn);
           }
         });
         if (el('discoverRegionBadge')) {
@@ -10739,9 +10754,7 @@
             document.querySelectorAll('.lib-filter').forEach(function (b) {
               b.setAttribute('aria-pressed', String(b === btn));
             });
-            if (typeof btn.scrollIntoView === 'function') {
-              try { btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
-            }
+            scrollChipIntoHorizontalView(btn);
             renderLibrary();
           });
         });
