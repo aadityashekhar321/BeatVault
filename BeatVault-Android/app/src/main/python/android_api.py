@@ -1989,6 +1989,7 @@ class AndroidAppAPI:
         category: str = "trending",
         limit: int = 24,
         region: str = "us",
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         """Discovers regional trending charts or online search results."""
         try:
@@ -1997,6 +1998,7 @@ class AndroidAppAPI:
                 category=category,
                 limit=limit,
                 region=region,
+                force_refresh=bool(force_refresh),
             )
         except Exception as e:
             logger.error(f"Android discovery failed: {e}")

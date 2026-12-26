@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.8.2")
+        self.assertEqual(initial["app_version"], "1.8.3")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.8.2")
+                self.assertEqual(health["version"], "1.8.3")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.8.2",
+            "ANDROID v1.8.3",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.8.2",
+                "1.8.3",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.8.2 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.8.3 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2090,7 +2090,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.2")
+        self.assertEqual(__version__, "1.8.3")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2130,7 +2130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.2")
+        self.assertEqual(__version__, "1.8.3")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2517,11 +2517,11 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertNotIn("effectiveSec + 0.25", mob_html)
 
     def test_v181_discover_recommendations_playlists_eq_and_mobile_ui(self):
-        """Verify Android v1.8.2 Discover, Recommendations, persistent playlists, router endpoints, version bump & mobile UI."""
+        """Verify Android v1.8.3 Discover, Recommendations, persistent playlists, router endpoints, version bump & mobile UI."""
         from unittest.mock import MagicMock, patch
         from version import __version__
 
-        self.assertEqual(__version__, "1.8.2")
+        self.assertEqual(__version__, "1.8.3")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v181_")
         try:
@@ -2613,8 +2613,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         gradle_path = os.path.join(ANDROID_DIR, "app", "build.gradle.kts")
         with open(gradle_path, encoding="utf-8") as gf:
             gradle_src = gf.read()
-        self.assertIn("versionCode = 189", gradle_src)
-        self.assertIn('versionName = "1.8.2"', gradle_src)
+        self.assertIn("versionCode = 190", gradle_src)
+        self.assertIn('versionName = "1.8.3"', gradle_src)
 
         # 4. Android mobile UI tokens (Home, Discover spotlight, Playlists mosaic, 5-band EQ curve, variation, zero window.prompt)
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
@@ -2643,9 +2643,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             ".media-tile-reason",
             "--slider-progress",
             "upNextQueue",
-            "ANDROID v1.8.2",
+            "ANDROID v1.8.3",
         ):
-            self.assertIn(token, mob_html, f"Expected Android v1.8.2 token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Android v1.8.3 token missing: {token}")
 
     def test_v182_android_mini_player_eq_dsp_and_region_isolation(self):
         """Verify Android mini-player narrow layout, 5-Band EQ DSP/CORS wiring, and strict regional discover sync."""
@@ -2666,7 +2666,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "isSameOriginUrl || App.eq.wired",
             "activateEqIfAudioReady();",
         ):
-            self.assertIn(token, mob_html, f"Expected Android v1.8.2 follow-up token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Android v1.8.3 follow-up token missing: {token}")
 
         # Verify mirrored Android discover_service.py has localized genres and zero 'us' fallback
         desktop_ds = os.path.join(os.path.dirname(ANDROID_DIR), "discover_service.py")
@@ -2784,7 +2784,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertNotIn("stashedState", mob_html)
 
     def test_v182_mobile_playlists_discover_eq_hardening(self):
-        """Verify Mobile v1.8.2 Playlist CRUD/delete-confirm/return-nav, Discover, and 5-Band EQ touch hardening."""
+        """Verify Mobile v1.8.3 Playlist CRUD/delete-confirm/return-nav, Discover, and 5-Band EQ touch hardening."""
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
             mob_html = mf.read()
 
@@ -2810,7 +2810,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "createHomeSkeletonTiles(",
             "Added ✓",
         ):
-            self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 tab/playlist fix token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.3 tab/playlist fix token missing: {token}")
 
     def test_v182_android_mediastore_cover_cache_native_uri_fallback_and_draggable_queue(self):
         """Verify Public Music MediaStore cover_cache keying, native URI cover extraction fallback, and draggable queue."""
@@ -2935,11 +2935,63 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "_lastAndroidNotifSig",
             "scrollChipIntoHorizontalView",
         ):
-            self.assertIn(token, mob_html, f"Expected Mobile v1.8.2 cover/draggable queue token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.3 cover/draggable queue token missing: {token}")
 
         # Ensure renderDiscoverRegionChips never calls scrollIntoView (which scrolls window to Made For You on launch)
         chips_fn = mob_html[mob_html.index("function renderDiscoverRegionChips()"):mob_html.index("function addDiscoverHistory(")]
         self.assertNotIn("scrollIntoView", chips_fn)
+
+    def test_v183_mobile_live_spectrum_and_tabs_hardening(self):
+        """Verify Mobile v1.8.3 live FFT spectrum analyser for online streams, Home offline priority, Playlists/Up Next fixes & MainActivity routing."""
+        from unittest.mock import MagicMock, patch
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            "isSameOriginCorsAudio(",
+            "getMobileLiveSpectrumBands(",
+            "an.fftSize = 512;",
+            "targetRatio = App.eq.enabled ? 4 : 1",
+            "playMobileUpNextAt(",
+            'id="homeOfflineBanner"',
+            'id="homeOfflineRetryBtn"',
+            'id="discoverSavePlaylistBtn"',
+            'id="npQueueSavePlaylistBtn"',
+            'id="settingsOpenEqBtn"',
+            'id="libVaultAnalytics"',
+            "bv_deleted_playlist_ids_v1",
+            "bv_discover_hide_saved_v1",
+            "force_refresh: Boolean(o.forceRefresh)",
+            "if (res && res.empty_results)",
+            "[0, 1, 1, 0]",
+            "listEntries = hasSpotlight ? visibleEntries.slice(1)",
+            "if (App.view === 'inspector') {\n          switchView('ingest');",
+            ".home-feed-stack.is-offline",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.3 spectrum/tabs token missing: {token}")
+
+        # Kotlin MainActivity routes get_online_stream_url through slow background executor
+        kt_main_path = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt")
+        with open(kt_main_path, encoding="utf-8") as kf:
+            kt_main = kf.read()
+        self.assertIn('cleanRoute == "/api/get_online_stream_url"', kt_main)
+
+        # Router /api/discover_music honors force_refresh and empty_results cleanly
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+        mock_res = {"success": True, "tracks": [], "empty_results": True, "title": 'Search: "none"'}
+        with patch.object(api._discover_service, "discover_music", return_value=mock_res) as mock_disc:
+            st, body = router.dispatch_api(
+                "POST",
+                "/api/discover_music",
+                json.dumps({"query": "none", "category": "trending", "region": "us", "force_refresh": True}),
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(body["empty_results"])
+            mock_disc.assert_called_once()
+            _, kwargs = mock_disc.call_args
+            self.assertTrue(kwargs.get("force_refresh"))
 
 
 if __name__ == "__main__":

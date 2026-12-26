@@ -7,7 +7,7 @@ import json
 import os
 from typing import Dict, Any
 
-__version__ = "1.8.2"
+__version__ = "1.8.3"
 BUILD_ID = "2026.12-STABLE"
 
 

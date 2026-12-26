@@ -218,6 +218,7 @@ class DiscoverService:
         category: str = "trending",
         limit: int = 24,
         region: str = "us",
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         """
         Discovers real-time streaming chart tracks or online search results.
@@ -236,19 +237,20 @@ class DiscoverService:
 
         cache_key = (clean_region, clean_cat, clean_query.lower(), limit_val)
         now = time.monotonic()
-        with self._cache_lock:
-            cached = self._cache.get(cache_key)
-            if cached and (now - cached[0]) < self._cache_ttl:
-                res_copy = dict(cached[1])
-                res_copy["tracks"] = [dict(t) for t in cached[1].get("tracks", [])]
-                return res_copy
+        if not force_refresh:
+            with self._cache_lock:
+                cached = self._cache.get(cache_key)
+                if cached and (now - cached[0]) < self._cache_ttl:
+                    res_copy = dict(cached[1])
+                    res_copy["tracks"] = [dict(t) for t in cached[1].get("tracks", [])]
+                    return res_copy
 
         tracks: List[Dict[str, Any]] = []
         seen_keys = set()
 
         # 1. Real-time regional streaming charts strictly for the requested region
         if not clean_query and clean_cat == "trending":
-            tracks = self._fetch_rss_trending(clean_region, limit_val)
+            tracks = self._fetch_rss_trending(clean_region, limit_val, force_refresh=force_refresh)
             if not tracks:
                 return {
                     "success": False,
@@ -271,7 +273,7 @@ class DiscoverService:
             return result
 
         if not clean_query and clean_cat != "trending":
-            live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 50))
+            live_chart = self._fetch_rss_trending(clean_region, max(limit_val, 50), force_refresh=force_refresh)
             for t in live_chart:
                 if self._genre_matches_category(t.get("genre", ""), clean_cat):
                     t_title_val = str(t.get("title") or "")
@@ -362,6 +364,17 @@ class DiscoverService:
                     return {"success": False, "error": str(e)}
 
         if not tracks:
+            if clean_query:
+                return {
+                    "success": True,
+                    "empty_results": True,
+                    "title": f'Results for "{clean_query}"',
+                    "chart_source": "Online Search",
+                    "tracks": [],
+                    "category": clean_cat,
+                    "query": clean_query,
+                    "region": clean_region,
+                }
             return {
                 "success": False,
                 "error": f"No tracks found for {region_label}",
@@ -400,13 +413,14 @@ class DiscoverService:
             cached_copy["tracks"] = [dict(t) for t in result.get("tracks", [])]
             self._cache[cache_key] = (time.monotonic(), cached_copy)
 
-    def _fetch_rss_trending(self, region: str, limit_val: int) -> List[Dict[str, Any]]:
+    def _fetch_rss_trending(self, region: str, limit_val: int, force_refresh: bool = False) -> List[Dict[str, Any]]:
         chart_limit = max(1, min(50, int(limit_val or 25)))
         now = time.monotonic()
-        with self._cache_lock:
-            cached = self._chart_cache.get((region, chart_limit))
-            if cached and (now - cached[0]) < self._cache_ttl:
-                return [dict(t) for t in cached[1]]
+        if not force_refresh:
+            with self._cache_lock:
+                cached = self._chart_cache.get((region, chart_limit))
+                if cached and (now - cached[0]) < self._cache_ttl:
+                    return [dict(t) for t in cached[1]]
 
         tracks: List[Dict[str, Any]] = []
         # 1. Primary: Official Apple Music Most-Played streaming chart
@@ -800,6 +814,8 @@ class DiscoverService:
 
         # 1. Fetch seed-based candidates from catalog
         fetch_limit = 16 if var_idx > 0 else 12
+        ok_requests = 0
+        failed_requests = 0
         for q in queries:
             try:
                 resp = requests.get(
@@ -813,10 +829,22 @@ class DiscoverService:
                     timeout=(4, 6),
                 )
                 if resp.status_code != 200:
+                    failed_requests += 1
                     continue
-                for item in resp.json().get("results", []):
+                ok_requests += 1
+                results_list = resp.json().get("results", []) or []
+                if not results_list and clean_region == "kr":
+                    kr_resp = requests.get(
+                        "https://itunes.apple.com/search",
+                        params={"term": q["term"], "entity": "song", "country": "us", "limit": fetch_limit},
+                        timeout=(4, 6),
+                    )
+                    if kr_resp.status_code == 200:
+                        results_list = kr_resp.json().get("results", []) or []
+                for item in results_list:
                     _score_and_append(item, q["weight"], q["kind"])
             except Exception as e:
+                failed_requests += 1
                 logger.debug(f"Recommendation query '{q['term']}' failed: {e}")
 
         # 2. Expand into frequent collaborating / featured artists for fresh variety
@@ -826,18 +854,22 @@ class DiscoverService:
             top_collabs = (ordered_collabs[c_shift:] + ordered_collabs[:c_shift])[:2]
         else:
             top_collabs = ordered_collabs[:2]
+        collab_country = "us" if clean_region == "kr" else clean_region
         for collab_name, _cnt in top_collabs:
             try:
                 c_resp = requests.get(
                     "https://itunes.apple.com/search",
-                    params={"term": collab_name, "entity": "song", "country": clean_region, "limit": 8},
+                    params={"term": collab_name, "entity": "song", "country": collab_country, "limit": 8},
                     timeout=(4, 6),
                 )
                 if c_resp.status_code == 200:
+                    ok_requests += 1
                     for item in c_resp.json().get("results", []):
                         _score_and_append(item, 4, "collab")
+                else:
+                    failed_requests += 1
             except Exception:
-                pass
+                failed_requests += 1
 
         # 3. Blend regional live charts matching user's genres or artists (for freshness)
         try:
@@ -907,6 +939,13 @@ class DiscoverService:
             reason = f"Your {genres[0]} mix"
         else:
             reason = "Curated discovery mix"
+        if not final_tracks and failed_requests > 0 and ok_requests == 0:
+            return {
+                "success": False,
+                "error": "Could not reach recommendations while offline or disconnected.",
+                "tracks": [],
+                "region": clean_region,
+            }
         return {"success": True, "tracks": final_tracks, "reason": reason, "region": clean_region}
 
 
@@ -929,7 +968,8 @@ class UserPlaylistStore:
             "id", "track_id", "title", "artist", "album", "genre", "duration_ms",
             "duration_sec", "duration_formatted", "duration", "cover_url", "cover_data_url",
             "audio_preview", "preview_url", "url", "source_url", "direct_source_url",
-            "file_path", "filePath", "source", "quality",
+            "file_path", "filePath", "destination_file", "source", "quality",
+            "is_flac", "isFlac", "has_lrc", "bitrate", "size_bytes",
         )
         cleaned = {}
         for k in allowed:

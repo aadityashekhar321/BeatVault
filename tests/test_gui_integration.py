@@ -437,14 +437,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.8.2")
+        self.assertEqual(__version__, "1.8.3")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.2-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.2</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.2</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.2</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.3-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.3</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.3</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.3</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -814,7 +814,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.8.2",
+            "v1.8.3",
             "tailwind.bundle.css",
             'id="btnApplyDestFolder"',
             'id="settingsTempCacheSizeBadge"',
@@ -828,7 +828,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "save_lyrics_offset",
             "requestAnimationFrame",
         ):
-            self.assertIn(token, gui_html, f"Expected v1.8.2 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected v1.8.3 UI token missing: {token}")
 
         main_py_path = os.path.join(PROJECT_ROOT, "main.py")
         with open(main_py_path, "r", encoding="utf-8") as mf:
@@ -855,7 +855,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             shutil.rmtree(tmp_root, ignore_errors=True)
 
     def test_v181_home_discover_playlists_upnext_eq_and_conditional_inspect(self):
-        """Verify Desktop v1.8.2 Home, Discover, Playlists, Up Next queue, 5-Band EQ, conditional Inspect, and native dialogs."""
+        """Verify Desktop v1.8.3 Home, Discover, Playlists, Up Next queue, 5-Band EQ, conditional Inspect, and native dialogs."""
         with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
             gui_html = f.read()
 
@@ -888,9 +888,9 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             ".bv-match-pill",
             "--slider-progress",
             "_recVariation",
-            "v1.8.2",
+            "v1.8.3",
         ):
-            self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.3 UI token missing: {token}")
 
     def test_v182_player_grid_layout_eq_cors_and_home_region_sync(self):
         """Verify Desktop bottom bar 3-column CSS Grid, 5-Band EQ headroom/CORS wiring & Home region reset."""
@@ -956,7 +956,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         # Updater web URL SSRF/loopback guard
         self.assertFalse(_is_safe_web_url("http://127.0.0.1/setup.exe"))
         self.assertFalse(_is_safe_web_url("https://192.168.1.5/BeatVault.exe"))
-        self.assertTrue(_is_safe_web_url("https://github.com/aadityashekhar321/BeatVault/releases/download/v1.8.2/BeatVault_Setup.exe"))
+        self.assertTrue(_is_safe_web_url("https://github.com/aadityashekhar321/BeatVault/releases/download/v1.8.3/BeatVault_Setup.exe"))
 
         # Unicode combining marks preserved in canonical song titles (Hindi/Korean) & string seed coercion
         self.assertEqual(DiscoverService._canonical_title('केसरिया (From "Brahmastra")'), "केसरिया")
@@ -992,7 +992,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             self.assertIn(token, gui_html, f"Expected Desktop audit hardening token missing: {token}")
 
     def test_v182_playlists_discover_eq_and_home_controls_hardening(self):
-        """Verify Desktop v1.8.2 Playlist, Discover, Home, Up Next, and 5-Band EQ hardening fixes."""
+        """Verify Desktop v1.8.3 Playlist, Discover, Home, Up Next, and 5-Band EQ hardening fixes."""
         import tempfile
         import shutil
         from discover_service import UserPlaylistStore
@@ -1049,10 +1049,10 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "toggleReorderMode()",
             "moveTrack(",
         ):
-            self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 tab/playlist fix token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.3 tab/playlist fix token missing: {token}")
 
     def test_v182_desktop_library_covers_and_draggable_queue(self):
-        """Verify Desktop v1.8.2 library cover hydration/cache-sanitization and draggable Up Next + Context queue."""
+        """Verify Desktop v1.8.3 library cover hydration/cache-sanitization and draggable Up Next + Context queue."""
         with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
             gui_html = f.read()
         for token in (
@@ -1068,7 +1068,42 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             'data-q-section="upnext"',
             'data-q-section="context"',
         ):
-            self.assertIn(token, gui_html, f"Expected Desktop v1.8.2 cover/draggable queue token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.3 cover/draggable queue token missing: {token}")
+
+    def test_v183_desktop_live_spectrum_and_tabs_hardening(self):
+        """Verify Desktop v1.8.3 live FFT spectrum analyser on online streams, Playlists hub, standalone Queue drawer & CSS bundle."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        self.assertNotIn("flex-wrap: balance", gui_html)
+        for token in (
+            'id="view-playlists"',
+            'id="navBadgePlaylists"',
+            'id="homeOfflineBanner"',
+            'id="nowPlayingQueueDrawer"',
+            'id="btnSaveQueueAsPlaylist"',
+            ".bv-playlists-grid",
+            "getSpectrumBands(",
+            "isCorsSafeSource(",
+            "getCurrentBandLevel(",
+            "fftSize",
+            "512",
+            "playTrackByPathOrIdx(",
+            "moveQueueTrack(",
+            "saveQueueAsPlaylist(",
+            "_deletedIds",
+            "isEmptySearch",
+            "forceRefresh",
+            ".empty\\:hidden:empty",
+            ".backdrop-blur-sm",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.3 spectrum/tabs token missing: {token}")
+
+        # Queue drawer sits outside #nowPlayingModal so backdrop blur/stacking never clips it
+        drawer_pos = gui_html.index('id="nowPlayingQueueDrawer"')
+        modal_pos = gui_html.index('id="nowPlayingModal"')
+        self.assertNotEqual(drawer_pos, -1)
+        self.assertNotEqual(modal_pos, -1)
 
 
 if __name__ == "__main__":

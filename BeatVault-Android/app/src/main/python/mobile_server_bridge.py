@@ -379,6 +379,7 @@ class BeatVaultLocalRouter:
                         qs.get("category", qs.get("genre", ["trending"]))[0],
                         lim,
                         qs.get("region", ["us"])[0],
+                        str(qs.get("force_refresh", [""])[0]).lower() in ("1", "true", "yes"),
                     ),
                 )
             return (404, {"success": False, "error": "Unknown API endpoint"})
@@ -485,6 +486,7 @@ class BeatVaultLocalRouter:
                         payload.get("category", "trending"),
                         payload.get("limit", 24),
                         payload.get("region", "us"),
+                        bool(payload.get("force_refresh", False)),
                     ),
                 )
             if route == "/api/get_recommendations":

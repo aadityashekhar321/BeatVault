@@ -766,7 +766,6 @@
     .bv-pill-bar {
       display: flex;
       flex-wrap: wrap;
-      flex-wrap: balance;
       gap: 0.45rem;
       align-items: center;
     }
@@ -1023,8 +1022,8 @@
     }
     .bv-playlist-mosaic {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      grid-template-rows: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
       gap: 1.5px;
       width: 100%;
       height: 100%;
@@ -1033,8 +1032,15 @@
     .bv-playlist-mosaic img {
       width: 100%;
       height: 100%;
+      min-width: 0;
+      min-height: 0;
       object-fit: cover;
       display: block;
+    }
+    .bv-playlists-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 1rem;
     }
     #addToPlaylistList,
     #nowPlayingQueueList {
@@ -1072,13 +1078,66 @@
     .h-28 { height: 7rem; }
     .w-32 { width: 8rem; }
     .w-48 { width: 12rem; }
+    .w-3\/5 { width: 60%; }
+    .w-4\/5 { width: 80%; }
+    .w-\[92vw\] { width: 92vw; }
     .max-h-56 { max-height: 14rem; }
     .py-0\.2 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+    .py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+    .py-7 { padding-top: 1.75rem; padding-bottom: 1.75rem; }
+    .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+    .pb-2 { padding-bottom: 0.5rem; }
+    .mt-1 { margin-top: 0.25rem; }
+    .mt-3 { margin-top: 0.75rem; }
+    .mb-1\.5 { margin-bottom: 0.375rem; }
+    .ml-0\.5 { margin-left: 0.125rem; }
+    .ml-auto { margin-left: auto; }
+    .top-2 { top: 0.5rem; }
+    .left-2 { left: 0.5rem; }
+    .bottom-2 { bottom: 0.5rem; }
+    .right-2 { right: 0.5rem; }
+    .right-1\/6 { right: 16.666667%; }
+    .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+    .text-\[9px\] { font-size: 9px; }
+    .italic { font-style: italic; }
+    .opacity-60 { opacity: 0.6; }
+    .overflow-visible { overflow: visible; }
+    .border-dashed { border-style: dashed; }
+    .border-primary\/25 { border-color: rgb(var(--primary-rgb) / 0.25); }
+    .border-secondary\/30 { border-color: rgba(76, 215, 246, 0.3); }
+    .focus-within\:border-primary\/60:focus-within { border-color: rgb(var(--primary-rgb) / 0.6); }
+    .bg-black\/75 { background-color: rgba(0, 0, 0, 0.75); }
+    .bg-surface-container-lowest\/80 { background-color: rgba(10, 14, 22, 0.8); }
+    .bg-secondary-container\/20 { background-color: rgba(3, 181, 211, 0.2); }
+    .bg-secondary-container\/25 { background-color: rgba(3, 181, 211, 0.25); }
+    .hover\:bg-white\/5:hover { background-color: hsla(0, 0%, 100%, 0.05); }
+    .hover\:bg-surface:hover { background-color: rgb(15 19 28 / 1); }
+    .hover\:bg-error\/90:hover { background-color: rgba(255, 180, 171, 0.9); }
+    .hover\:text-secondary:hover { color: rgb(76 215 246 / 1); }
+    .text-on-error { color: rgb(105 0 5 / 1); }
+    .text-amber-300 { color: rgb(252 211 77 / 1); }
+    .text-secondary\/70 { color: rgba(76, 215, 246, 0.7); }
+    .text-on-surface-variant\/50 { color: rgba(188, 203, 185, 0.5); }
+    .text-on-surface-variant\/70 { color: rgba(188, 203, 185, 0.7); }
+    .backdrop-blur-sm { --tw-backdrop-blur: blur(4px); backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia); }
+    .bg-gradient-to-br { background-image: linear-gradient(to bottom right, var(--tw-gradient-stops)); }
+    .from-primary\/15 { --tw-gradient-from: rgb(var(--primary-rgb) / 0.15) var(--tw-gradient-from-position); --tw-gradient-to: rgb(var(--primary-rgb) / 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to); }
+    .via-surface-container-low { --tw-gradient-to: rgba(24, 28, 36, 0) var(--tw-gradient-to-position); --tw-gradient-stops: var(--tw-gradient-from), #181c24 var(--tw-gradient-via-position), var(--tw-gradient-to); }
+    .to-secondary\/10 { --tw-gradient-to: rgba(76, 215, 246, 0.1) var(--tw-gradient-to-position); }
     .empty\:hidden:empty { display: none; }
     .disabled\:opacity-40:disabled { opacity: 0.4; }
+    .disabled\:opacity-50:disabled { opacity: 0.5; }
+    .disabled\:cursor-not-allowed:disabled { cursor: not-allowed; }
     .disabled\:pointer-events-none:disabled { pointer-events: none; }
+    .group:hover .group-hover\:text-primary { color: rgb(var(--primary-rgb) / 1); }
+    .group:focus-visible .group-focus-visible\:opacity-100 { opacity: 1; }
     @media (min-width: 640px) { .sm\:inline { display: inline; } }
-    @media (min-width: 1024px) { .lg\:inline { display: inline; } }
+    @media (min-width: 768px) { .md\:items-center { align-items: center; } }
+    @media (min-width: 1024px) {
+      .lg\:inline { display: inline; }
+      .lg\:items-center { align-items: center; }
+      .lg\:text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+    }
   </style>
 </head>
 
@@ -1126,6 +1185,15 @@
           <a href="#discover" data-nav="discover" class="nav-item h-11 flex items-center gap-3.5 px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Discover &amp; Stream Online Music">
             <span class="material-symbols-outlined text-[21px] shrink-0">explore</span>
             <span class="sidebar-text truncate">Discover</span>
+          </a>
+
+          <!-- Playlists -->
+          <a href="#playlists" data-nav="playlists" class="nav-item h-11 flex items-center justify-between px-3.5 rounded-xl font-medium text-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all" title="Your Custom Playlists">
+            <div class="nav-item-inner flex items-center gap-3.5 min-w-0">
+              <span class="material-symbols-outlined text-[21px] shrink-0">queue_music</span>
+              <span class="sidebar-text truncate">Playlists</span>
+            </div>
+            <span id="navBadgePlaylists" class="sidebar-text px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[10px] font-bold leading-none tabular-nums">0</span>
           </a>
 
           <!-- Ingest -->
@@ -1189,7 +1257,7 @@
       <button type="button" onclick="App.nav.goTo('settings')" class="sidebar-text w-full text-left p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 hover:border-primary/30 flex flex-col gap-1 text-xs text-on-surface-variant transition-all cursor-pointer" title="Configure audio quality &amp; engine settings">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-on-surface">Audio Engine</span>
-          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.2</span>
+          <span id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.3</span>
         </div>
         <div class="flex items-center justify-between gap-1.5 text-primary">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -1284,6 +1352,15 @@
           </div>
         </div>
 
+        <!-- Offline Status Banner (shown automatically when internet is unavailable) -->
+        <div id="homeOfflineBanner" class="hidden items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-surface-container-low border border-error/30 text-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="material-symbols-outlined text-[18px] text-error shrink-0">cloud_off</span>
+            <span id="homeOfflineBannerText" class="text-on-surface-variant truncate">Offline mode — showing your saved Playlists and Offline Vault first.</span>
+          </div>
+          <button type="button" onclick="App.discover.refreshHomeFeeds(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 shrink-0 transition-colors">Reconnect</button>
+        </div>
+
         <!-- Recently Played -->
         <div id="homeRecentSection" class="hidden flex-col gap-3">
           <div class="flex items-center justify-between gap-2">
@@ -1301,11 +1378,11 @@
               <span id="homeRecommendedReason" class="text-xs text-on-surface-variant">Personalized mix based on your listening</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <button type="button" id="btnHomePlayMix" onclick="App.discover.playRecommended(0)" class="px-3.5 py-1.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1 transition-all shadow-sm">
+              <button type="button" id="btnHomePlayMix" onclick="App.discover.playRecommended(0)" class="px-3.5 py-1.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1 transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
                 <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
                 <span>Play Mix</span>
               </button>
-              <button type="button" id="btnHomeRefreshMix" onclick="App.discover.loadRecommendations(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/10 text-xs font-bold text-primary flex items-center gap-1 transition-all">
+              <button type="button" id="btnHomeRefreshMix" onclick="App.discover.loadRecommendations(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/10 text-xs font-bold text-primary flex items-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                 <span class="material-symbols-outlined text-[15px]">refresh</span>
                 <span>Refresh Mix</span>
               </button>
@@ -1315,7 +1392,7 @@
         </div>
 
         <!-- Trending Online Charts -->
-        <div class="flex flex-col gap-3.5">
+        <div id="homeTrendingSection" class="flex flex-col gap-3.5">
           <div class="flex items-center justify-between gap-3 flex-wrap">
             <div class="flex flex-col min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
@@ -1332,7 +1409,7 @@
                 <button type="button" data-discover-region="kr" class="discover-region-btn px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">Korea</button>
                 <button type="button" data-discover-region="jp" class="discover-region-btn px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface font-semibold text-[11px] shrink-0 transition-all">Japan</button>
               </div>
-              <button type="button" id="btnHomePlayTrending" onclick="App.discover.playHomeTrendingAll()" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/10 text-xs font-bold text-on-surface flex items-center gap-1 transition-all shrink-0 disabled:opacity-40">
+              <button type="button" id="btnHomePlayTrending" onclick="App.discover.playHomeTrendingAll()" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright border border-white/10 text-xs font-bold text-on-surface flex items-center gap-1 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
                 <span class="material-symbols-outlined text-[15px] text-primary" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
                 <span>Play Charts</span>
               </button>
@@ -1354,6 +1431,7 @@
             </div>
             <div class="flex items-center gap-3 shrink-0">
               <button type="button" id="btnHomeToggleAllPlaylists" onclick="App.playlists.toggleHomeExpanded()" class="hidden text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors">Show All</button>
+              <button type="button" onclick="App.nav.goTo('playlists')" class="text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors">Open Hub</button>
               <button type="button" onclick="App.playlists.openCreateModal()" class="text-xs font-bold text-primary hover:underline flex items-center gap-1">
                 <span class="material-symbols-outlined text-[16px]">add</span>
                 <span>New Playlist</span>
@@ -1364,7 +1442,7 @@
         </div>
 
         <!-- Offline Library Quick Access -->
-        <div class="flex flex-col gap-3.5">
+        <div id="homeLibrarySection" class="flex flex-col gap-3.5">
           <div class="flex items-center justify-between gap-3">
             <div class="flex flex-col">
               <h2 class="text-lg font-bold text-on-surface tracking-tight">Your Offline Vault</h2>
@@ -1474,6 +1552,52 @@
           </div>
           <div id="discoverTrackList" class="flex flex-col gap-1.5 mt-2"></div>
         </div>
+      </section>
+
+      <!-- ======================================================== -->
+      <!-- VIEW 0B-2: CUSTOM PLAYLISTS HUB                          -->
+      <!-- ======================================================== -->
+      <section id="view-playlists" class="view-panel hidden flex flex-col gap-6">
+        <div class="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary/15 via-surface-container-low to-secondary/10 p-6 lg:p-7 border border-white/5 shadow-md flex flex-col gap-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <span class="text-[11px] font-bold uppercase tracking-widest text-primary">Curated Collections</span>
+                <span id="playlistsHubCountBadge" class="px-2.5 py-0.5 rounded-full bg-surface-container-high/90 border border-white/10 text-[10px] font-mono font-bold text-secondary">0 Playlists</span>
+              </div>
+              <h1 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight mt-1">Your Playlists</h1>
+              <p class="text-xs text-on-surface-variant mt-1">Mix full-length online streams and offline vault tracks together in custom collections.</p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <button type="button" onclick="App.playlists.openCreateModal()" class="px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary font-bold text-xs flex items-center gap-2 shadow-glow-primary transition-all">
+                <span class="material-symbols-outlined text-[18px]">add</span>
+                <span>New Playlist</span>
+              </button>
+              <button type="button" onclick="App.nav.goTo('discover')" class="px-4 py-2.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold text-xs flex items-center gap-1.5 border border-white/10 transition-all">
+                <span class="material-symbols-outlined text-[17px] text-primary">explore</span>
+                <span>Browse Discover</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+            <div class="flex-1 flex items-center gap-2.5 bg-surface-container-lowest px-3.5 py-2.5 rounded-xl border border-white/10 focus-within:border-primary/60 transition-colors min-w-0">
+              <span class="material-symbols-outlined text-on-surface-variant text-[18px] shrink-0" aria-hidden="true">search</span>
+              <input id="playlistsSearchInput" type="text" aria-label="Filter playlists" placeholder="Filter playlists by name or song..." class="bg-transparent w-full text-xs text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none min-w-0"/>
+              <button id="btnPlaylistsClearSearch" type="button" class="hidden text-[11px] text-on-surface-variant hover:text-on-surface px-1.5">Clear</button>
+            </div>
+            <div class="relative shrink-0">
+              <select id="playlistsSortSelect" aria-label="Sort playlists" class="appearance-none bg-surface-container-lowest border border-white/10 rounded-xl pl-3.5 pr-9 py-2.5 text-xs font-semibold text-on-surface focus:outline-none focus:border-primary/60 cursor-pointer">
+                <option value="updated">Sort: Recently Updated</option>
+                <option value="name">Sort: Name (A–Z)</option>
+                <option value="count">Sort: Most Tracks</option>
+              </select>
+              <span class="material-symbols-outlined bv-select-chevron text-[16px]">expand_more</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="playlistsHubGrid" class="bv-playlists-grid"></div>
       </section>
 
       <!-- ======================================================== -->
@@ -2051,7 +2175,7 @@
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-surface-container-high text-secondary text-[11px] font-bold uppercase">SYSTEM_CONFIG</span>
               <span class="text-on-surface-variant text-xs">/</span>
-              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.2-STABLE</span>
+              <span id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.3-STABLE</span>
             </div>
             <h2 class="text-2xl lg:text-3xl font-extrabold text-on-surface tracking-tight">App Settings &amp; Storage Configuration</h2>
             <p class="text-xs text-on-surface-variant">Configure audio transcoding targets, local storage folders, metadata tagging, and worker concurrency.</p>
@@ -2347,7 +2471,7 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                       <h3 class="text-sm font-bold text-on-surface">BeatVault Studio</h3>
-                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.2</span>
+                      <span id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.3</span>
                     </div>
                     <p class="text-[11px] text-on-surface-variant">Bundled FFmpeg Audio Core • Python PyWebView Desktop</p>
                   </div>
@@ -2363,7 +2487,7 @@
                   <span id="checkUpdatesText">Check Updates</span>
                 </button>
               </div>
-              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.8.2</p>
+              <p id="settingsUpdateStatusText" class="text-[11px] font-mono text-on-surface-variant/85 border-t border-white/5 pt-2.5">Auto-update checks enabled on startup • Current build v1.8.3</p>
             </div>
           </div>
         </div>
@@ -2833,22 +2957,28 @@
         </div>
       </div>
     </footer>
+  </div>
 
-    <!-- SLIDE-OVER RIGHT "UP NEXT QUEUE" DRAWER -->
-    <div id="nowPlayingQueueBackdrop" class="hidden fixed inset-0 z-20 bg-black/45 backdrop-blur-[2px]" onclick="App.player.toggleQueueDrawer(false)"></div>
-    <aside id="nowPlayingQueueDrawer" aria-label="Up Next Playback Queue" inert class="fixed top-[60px] bottom-[84px] right-0 z-30 w-[min(390px,92vw)] bg-surface-container-low/95 backdrop-blur-2xl border-l border-t border-b border-white/10 rounded-l-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-3.5 border-b border-white/5 bg-surface-container/60 shrink-0">
-        <div class="min-w-0">
-          <div class="text-[10px] font-bold uppercase tracking-widest text-primary">Interactive Queue</div>
-          <h3 id="queueDrawerHeading" class="text-sm font-extrabold text-on-surface truncate">Playing Next (0)</h3>
-        </div>
+  <!-- SLIDE-OVER RIGHT "UP NEXT QUEUE" DRAWER (Sibling of NowPlayingModal so accessible both from Footer Bar & Modal) -->
+  <div id="nowPlayingQueueBackdrop" class="hidden fixed inset-0 z-[54] bg-black/45 backdrop-blur-[2px]" onclick="App.player.toggleQueueDrawer(false)"></div>
+  <aside id="nowPlayingQueueDrawer" aria-label="Up Next Playback Queue" inert class="fixed top-[64px] bottom-[88px] right-0 z-[55] w-[min(390px,92vw)] bg-surface-container-low/95 backdrop-blur-2xl border-l border-t border-b border-white/10 rounded-l-2xl shadow-2xl flex flex-col overflow-hidden">
+    <div class="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-white/5 bg-surface-container/60 shrink-0">
+      <div class="min-w-0 flex-1">
+        <div class="text-[10px] font-bold uppercase tracking-widest text-primary">Interactive Queue</div>
+        <h3 id="queueDrawerHeading" class="text-sm font-extrabold text-on-surface truncate">Playing Next (0)</h3>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnSaveQueueAsPlaylist" type="button" onclick="App.playlists.saveQueueAsPlaylist()" class="px-2.5 py-1.5 rounded-full bg-surface-container-high hover:bg-primary-container text-on-surface-variant hover:text-on-primary-container text-[11px] font-bold border border-white/10 flex items-center gap-1 transition-colors" title="Save active queue to a playlist">
+          <span class="material-symbols-outlined text-[15px]">library_add</span>
+          <span>Save</span>
+        </button>
         <button id="btnCloseQueueDrawer" type="button" onclick="App.player.toggleQueueDrawer(false)" class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors" aria-label="Close queue drawer">
           <span class="material-symbols-outlined text-[18px]">close</span>
         </button>
       </div>
-      <div id="nowPlayingQueueList" class="flex-1 overflow-y-auto p-3 flex flex-col gap-2"></div>
-    </aside>
-  </div>
+    </div>
+    <div id="nowPlayingQueueList" class="flex-1 overflow-y-auto p-3 flex flex-col gap-2"></div>
+  </aside>
 
   <!-- ============================================================ -->
   <!-- DUPLICATE TRACK RESOLUTION MODAL DIALOG                     -->
@@ -2964,11 +3094,11 @@
       <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-white/5 flex flex-col gap-2 text-xs">
         <div class="flex items-center justify-between">
           <span class="text-on-surface-variant">Installed Version:</span>
-          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.2</span>
+          <span id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.3</span>
         </div>
         <div class="flex items-center justify-between">
           <span id="modalLatestLabel" class="text-on-surface-variant">Latest Release:</span>
-          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.8.2</span>
+          <span id="modalLatestVersion" class="font-mono font-bold text-primary">v1.8.3</span>
         </div>
         <div class="pt-2 border-t border-white/5 flex flex-col gap-1.5">
           <div class="flex items-center justify-between gap-2">
@@ -3098,17 +3228,25 @@
       </div>
       <div class="bv-eq-wrap p-3">
         <div class="flex items-center justify-between text-[10px] font-mono text-on-surface-variant mb-1.5">
-          <span>+12 dB</span>
+          <span>+12 dB Boost</span>
           <span class="uppercase tracking-wider text-primary font-bold">Live Frequency Curve</span>
-          <span>-12 dB</span>
+          <span>0 dB / -12 dB</span>
         </div>
         <svg id="eqCurveSvg" viewBox="0 0 300 68" class="w-full h-16 overflow-visible" aria-hidden="true"></svg>
       </div>
-      <div id="eqSlidersContainer" class="bv-eq-grid pt-1"></div>
-      <div class="flex items-center justify-between text-[11px] text-on-surface-variant pt-1 border-t border-white/5">
-        <span id="eqStatusNote">Studio Direct (Bypass) — works on local &amp; online streams</span>
-        <button type="button" onclick="App.equalizer.reset()" class="font-bold text-primary hover:underline">Reset</button>
+      <div class="flex items-stretch gap-2.5 pt-1">
+        <div class="flex flex-col justify-between py-3 text-[10px] font-mono text-on-surface-variant/70 text-right shrink-0 select-none" aria-hidden="true">
+          <span>+12</span>
+          <span>0 dB</span>
+          <span>-12</span>
+        </div>
+        <div id="eqSlidersContainer" class="bv-eq-grid flex-1"></div>
       </div>
+      <div class="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant pt-1 border-t border-white/5">
+        <span id="eqStatusNote">Studio Direct (Bypass) — live spectrum active</span>
+        <button type="button" onclick="App.equalizer.reset()" class="font-bold text-primary hover:underline shrink-0">Reset Flat</button>
+      </div>
+      <div class="text-[10px] text-on-surface-variant/65 text-center -mt-3">Tip: Double-click any band slider to zero it cleanly.</div>
     </div>
   </dialog>
 
@@ -3470,13 +3608,18 @@
         loadedTracks: [],
         discoverTracks: [],
         homeTrendingTracks: [],
+        homeTrendingError: '',
         recommendedTracks: [],
         recommendedReason: '',
+        recommendedError: '',
         discoverCategory: 'trending',
         discoverQuery: '',
         discoverRegion: 'us',
         playlists: [],
+        playlistsSearch: '',
+        playlistsSort: 'updated',
         activePlaylistId: null,
+        playingPlaylistId: null,
         searchHistory: [],
         upNextQueue: [],
         recentlyPlayed: [],
@@ -3533,15 +3676,17 @@
               await this.settings.load();
             }
           }
+          const jobs = [];
+          if (this.discover && typeof this.discover.refreshHomeFeeds === 'function') {
+            jobs.push(Promise.resolve().then(() => this.discover.refreshHomeFeeds()));
+          }
           if (this.library && typeof this.library.syncFromDisk === 'function') {
-            await this.library.syncFromDisk();
+            jobs.push(this.library.syncFromDisk());
           }
           if (this.playlists && typeof this.playlists.syncFromBackend === 'function') {
-            await this.playlists.syncFromBackend();
+            jobs.push(this.playlists.syncFromBackend());
           }
-          if (this.discover && typeof this.discover.refreshHomeFeeds === 'function') {
-            this.discover.refreshHomeFeeds();
-          }
+          await Promise.allSettled(jobs);
           if (this.updates && typeof this.updates.hydrateBuildBadge === 'function') {
             await this.updates.hydrateBuildBadge();
           }
@@ -3556,7 +3701,6 @@
          INITIALIZATION ENTRYPOINT
          ======================================================== */
       async init() {
-        this.nav.init();
         this.ingest.init();
         this.settings.init();
         this.inspector.init();
@@ -3564,14 +3708,25 @@
         this.library.init();
         this.discover.init();
         this.playlists.init();
-        this.equalizer.init();
         this.queueManager.init();
         this.player.init();
+        this.equalizer.init();
         this.lyrics.init();
         this.visualizer.init();
         this.updates.init();
         this.ui.init();
+        this.nav.init();
         this._initialized = true;
+
+        window.addEventListener('online', () => {
+          if (this.discover) {
+            this.discover.renderHome();
+            this.discover.refreshHomeFeeds();
+          }
+        });
+        window.addEventListener('offline', () => {
+          if (this.discover) this.discover.renderHome();
+        });
 
         if (this.ingest.isRealApiReady()) {
           this.onBridgeConnected();
@@ -3593,7 +3748,7 @@
        MODULE: NAVIGATION & COLLAPSIBLE SIDEBAR
        ========================================================== */
     App.nav = {
-      validViews: ['home', 'discover', 'ingest', 'inspector', 'queue', 'library', 'settings', 'playlist'],
+      validViews: ['home', 'discover', 'playlists', 'ingest', 'inspector', 'queue', 'library', 'settings', 'playlist'],
 
       syncInspectorNav() {
         const navItem = document.getElementById('navItemInspector');
@@ -3609,6 +3764,16 @@
       },
 
       init() {
+        // Restore active playlist if directly loading #playlist
+        if (!App.state.activePlaylistId) {
+          try {
+            const savedPlId = localStorage.getItem('beatvault_active_playlist_id');
+            if (savedPlId && (App.state.playlists || []).some(p => p && p.id === savedPlId)) {
+              App.state.activePlaylistId = savedPlId;
+            }
+          } catch (e) {}
+        }
+
         // Sidebar Toggle
         const toggleBtn = document.getElementById('sidebarToggleBtn');
         if (toggleBtn) {
@@ -3723,7 +3888,7 @@
       goBackFromPlaylist() {
         const prev = (this._lastNonPlaylistView && this._lastNonPlaylistView !== 'playlist' && this.validViews.includes(this._lastNonPlaylistView))
           ? this._lastNonPlaylistView
-          : 'home';
+          : 'playlists';
         this.goTo(prev, true);
       },
 
@@ -3742,8 +3907,8 @@
 
         const backLabelEl = document.getElementById('playlistBackLabel');
         if (backLabelEl) {
-          const backNames = { home: 'Home', discover: 'Discover', library: 'Library', ingest: 'Ingest', inspector: 'Inspector', queue: 'Queue', settings: 'Settings' };
-          backLabelEl.textContent = `Back to ${backNames[this._lastNonPlaylistView] || 'Home'}`;
+          const backNames = { home: 'Home', discover: 'Discover', playlists: 'Playlists', library: 'Library', ingest: 'Ingest', inspector: 'Inspector', queue: 'Queue', settings: 'Settings' };
+          backLabelEl.textContent = `Back to ${backNames[this._lastNonPlaylistView] || 'Playlists'}`;
         }
 
         // Update active nav class, ARIA state, and filled icon variation
@@ -3751,7 +3916,8 @@
         navLinks.forEach(link => {
           const path = link.getAttribute('data-nav');
           const icon = link.querySelector('.material-symbols-outlined');
-          if (path === viewId) {
+          const isCurrent = path === viewId;
+          if (isCurrent) {
             link.classList.remove('text-on-surface-variant', 'hover:bg-surface-container-high', 'font-medium');
             link.classList.add('bg-primary-container', 'text-on-primary-container', 'font-bold', 'shadow-md');
             link.setAttribute('aria-current', 'page');
@@ -3784,6 +3950,8 @@
           } else {
             App.discover.render();
           }
+        } else if (viewId === 'playlists' && App.playlists) {
+          App.playlists.renderHub();
         } else if (viewId === 'playlist' && App.playlists) {
           App.playlists.renderActive();
         } else if (viewId === 'library' && App.library) {
@@ -3810,10 +3978,25 @@
        ========================================================== */
     App.discover = {
       isLoading: false,
+      _homeTrendingLoading: false,
+      _recLoading: false,
       hideSaved: false,
+      isEmptySearch: false,
       _loadSeq: 0,
       _recVariation: 0,
       regionLabels: { us: 'Global / US', in: 'India', gb: 'UK', kr: 'Korea', jp: 'Japan' },
+      categoryLabels: {
+        trending: 'Trending',
+        pop: 'Pop',
+        'hip-hop': 'Hip-Hop',
+        desi: 'Bollywood & Desi',
+        electronic: 'Electronic',
+        lofi: 'Lo-Fi & Chill',
+        rock: 'Rock',
+        indie: 'Indie',
+        'r&b': 'R&B',
+        jazz: 'Jazz'
+      },
 
       detectDefaultRegion() {
         try {
@@ -3827,6 +4010,21 @@
         return 'us';
       },
 
+      syncCategoryPills() {
+        const activeCat = App.state.discoverCategory || 'trending';
+        document.querySelectorAll('.discover-cat-btn').forEach(p => {
+          const active = (p.getAttribute('data-discover-cat') || 'trending') === activeCat;
+          p.setAttribute('aria-selected', String(active));
+          p.setAttribute('tabindex', active ? '0' : '-1');
+          p.classList.toggle('bg-primary-container', active);
+          p.classList.toggle('text-on-primary-container', active);
+          p.classList.toggle('font-bold', active);
+          p.classList.toggle('bg-surface-container-high', !active);
+          p.classList.toggle('text-on-surface-variant', !active);
+          p.classList.toggle('font-semibold', !active);
+        });
+      },
+
       init() {
         try {
           const savedRegion = localStorage.getItem('beatvault_discover_region');
@@ -3835,6 +4033,7 @@
           } else {
             App.state.discoverRegion = this.detectDefaultRegion();
           }
+          this.hideSaved = localStorage.getItem('beatvault_discover_hide_saved') === 'true';
         } catch (e) {
           App.state.discoverRegion = this.detectDefaultRegion();
         }
@@ -3874,18 +4073,22 @@
             const fromHome = Boolean(btn.closest && btn.closest('#homeRegionPills'));
             App.state.discoverRegion = reg;
             try { localStorage.setItem('beatvault_discover_region', reg); } catch (e) {}
-            if (fromHome && App.state.discoverQuery) {
+            if (fromHome && (App.state.discoverQuery || App.state.discoverCategory !== 'trending')) {
               App.state.discoverQuery = '';
               App.state.discoverCategory = 'trending';
               if (searchInput) searchInput.value = '';
               if (clearBtn) clearBtn.classList.add('hidden');
+              this.syncCategoryPills();
             }
             App.state.homeTrendingTracks = [];
             this.syncRegionPills();
-            this.renderHome();
             this.loadHomeTrending();
             this.loadRecommendations();
-            this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', reg);
+            if (App.state.activeView === 'discover') {
+              this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', reg);
+            } else {
+              App.state.discoverTracks = [];
+            }
           });
         });
 
@@ -3896,17 +4099,7 @@
           App.state.discoverQuery = '';
           if (searchInput) searchInput.value = '';
           if (clearBtn) clearBtn.classList.add('hidden');
-          pills.forEach(p => {
-            const active = p === btn;
-            p.setAttribute('aria-selected', String(active));
-            p.setAttribute('tabindex', active ? '0' : '-1');
-            p.classList.toggle('bg-primary-container', active);
-            p.classList.toggle('text-on-primary-container', active);
-            p.classList.toggle('font-bold', active);
-            p.classList.toggle('bg-surface-container-high', !active);
-            p.classList.toggle('text-on-surface-variant', !active);
-            p.classList.toggle('font-semibold', !active);
-          });
+          this.syncCategoryPills();
           if (typeof btn.scrollIntoView === 'function') {
             btn.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
           }
@@ -3936,6 +4129,7 @@
         } catch (e) {}
 
         this.syncRegionPills();
+        this.syncCategoryPills();
         this.updateGreeting();
         this.renderHistory();
         this.renderHome();
@@ -3950,7 +4144,9 @@
         if (searchInput) searchInput.value = '';
         if (clearBtn) clearBtn.classList.add('hidden');
         App.state.discoverQuery = '';
-        this.load('', App.state.discoverCategory || 'trending', App.state.discoverRegion);
+        App.state.discoverCategory = 'trending';
+        this.syncCategoryPills();
+        this.load('', 'trending', App.state.discoverRegion);
       },
 
       syncRegionPills() {
@@ -3968,11 +4164,11 @@
         if (badge) badge.textContent = this.regionLabels[reg] || reg.toUpperCase();
       },
 
-      refreshHomeFeeds() {
-        this.loadHomeTrending();
-        this.loadRecommendations();
+      refreshHomeFeeds(forceRefresh = false) {
+        this.loadHomeTrending(Boolean(forceRefresh));
+        this.loadRecommendations(Boolean(forceRefresh));
         if (App.state.activeView === 'discover') {
-          this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', App.state.discoverRegion);
+          this.load(App.state.discoverQuery, App.state.discoverCategory || 'trending', App.state.discoverRegion, Boolean(forceRefresh));
         }
       },
 
@@ -4006,9 +4202,14 @@
         bar.classList.remove('hidden');
         bar.classList.add('flex');
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
-        wrap.innerHTML = items.slice(0, 8).map(q => `
-          <button type="button" onclick="App.discover.runHistoryQuery('${esc(q).replace(/'/g, '&#39;')}')" class="px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-bright text-[11px] text-on-surface-variant hover:text-primary border border-white/5 transition-colors">${esc(q)}</button>
+        wrap.innerHTML = items.slice(0, 8).map((q, idx) => `
+          <button type="button" onclick="App.discover.runHistoryByIdx(${idx})" class="px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-bright text-[11px] text-on-surface-variant hover:text-primary border border-white/5 transition-colors">${esc(q)}</button>
         `).join('');
+      },
+
+      runHistoryByIdx(idx) {
+        const q = (App.state.searchHistory || [])[idx];
+        if (q) this.runHistoryQuery(q);
       },
 
       runHistoryQuery(q) {
@@ -4021,68 +4222,88 @@
       },
 
       formatDurationLabel(track) {
-        if (!track) return '--:--';
-        const fmt = track.duration_formatted || track.duration || '';
-        if (!fmt || fmt === '0:00' || (fmt === '0:30' && (!track.duration_ms || track.duration_ms === 30000))) {
-          return '--:--';
+        if (!track) return '';
+        const fmt = String(track.duration_formatted || track.duration || '').trim();
+        if (!fmt || fmt === '0:00' || fmt === '--:--' || (fmt === '0:30' && (!track.duration_ms || track.duration_ms === 30000))) {
+          return '';
         }
         return fmt;
       },
 
-      async loadHomeTrending() {
+      async loadHomeTrending(forceRefresh = false) {
         const hSeq = (this._homeTrendingSeq = (this._homeTrendingSeq || 0) + 1);
         const reg = App.state.discoverRegion || 'us';
         App.state.homeTrendingError = '';
-        const grid = document.getElementById('homeTrendingGrid');
-        if (grid && (!App.state.homeTrendingTracks || App.state.homeTrendingTracks.length === 0)) {
-          const lbl = this.regionLabels[reg] || reg.toUpperCase();
-          grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Loading ${lbl} live charts...</div>`;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          this._homeTrendingLoading = false;
+          App.state.homeTrendingError = 'You are offline. Connect to load live charts.';
+          this.renderHome();
+          return;
         }
+        this._homeTrendingLoading = true;
+        this.renderHome();
         try {
           let res = null;
           if (window.pywebview && window.pywebview.api && window.pywebview.api.discover_music) {
-            res = await window.pywebview.api.discover_music('', 'trending', 24, reg);
+            res = await window.pywebview.api.discover_music('', 'trending', 24, reg, Boolean(forceRefresh));
+          } else {
+            App.state.homeTrendingError = 'Discover backend is still starting up.';
           }
           if (hSeq !== this._homeTrendingSeq) return;
           if (res && res.success && Array.isArray(res.tracks)) {
             App.state.homeTrendingTracks = res.tracks;
-            App.state.homeTrendingError = '';
-          } else {
-            App.state.homeTrendingError = (res && res.error) || 'Could not reach regional charts right now.';
+            App.state.homeTrendingError = res.tracks.length === 0 ? 'No regional chart tracks returned right now.' : '';
+          } else if (res) {
+            App.state.homeTrendingError = res.error || 'Could not reach regional charts right now.';
           }
-          this.renderHome();
         } catch (e) {
           console.warn('Home trending load error:', e);
           if (hSeq === this._homeTrendingSeq) {
             App.state.homeTrendingError = 'Offline or chart service unavailable right now.';
+          }
+        } finally {
+          if (hSeq === this._homeTrendingSeq) {
+            this._homeTrendingLoading = false;
             this.renderHome();
           }
         }
       },
 
       playHomeTrendingAll() {
-        const pool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0)
-          ? App.state.homeTrendingTracks
-          : (App.state.discoverTracks || []);
+        const pool = App.state.homeTrendingTracks || [];
         if (!pool.length) {
-          App.ui.showToast('Charts are still loading', 'info');
+          App.ui.showToast('Regional charts are not loaded yet', 'info');
           return;
         }
         this.playHomeTrending(0);
       },
 
       async loadRecommendations(forceRefresh = false) {
-        const seq = ++this._recLoadSeq || (this._recLoadSeq = 1);
+        const seq = (this._recLoadSeq = (this._recLoadSeq || 0) + 1);
         const grid = document.getElementById('homeRecommendedGrid');
         const reasonEl = document.getElementById('homeRecommendedReason');
+        const refBtn = document.getElementById('btnHomeRefreshMix');
         App.state.recommendedError = '';
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          this._recLoading = false;
+          App.state.recommendedError = 'You are offline. Reconnect to refresh Made For You.';
+          this.renderHome();
+          return;
+        }
+        this._recLoading = true;
+        if (refBtn) {
+          refBtn.disabled = true;
+          const ico = refBtn.querySelector('.material-symbols-outlined');
+          if (ico) ico.classList.add('animate-spin');
+        }
         if (forceRefresh) {
           this._recVariation = ((this._recVariation || 0) + 1) % 6;
           if (grid) {
-            grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-on-surface-variant">Refreshing your personalized mix...</div>`;
+            grid.innerHTML = this._renderHomeSkeletonCards(5);
           }
         } else {
           this._recVariation = 0;
+          this.renderHome();
         }
         const artistWeights = {};
         const genreWeights = {};
@@ -4139,6 +4360,8 @@
           const reg = App.state.discoverRegion || 'us';
           if (window.pywebview && window.pywebview.api && window.pywebview.api.get_recommendations) {
             res = await window.pywebview.api.get_recommendations(seedArtists, seedGenres, Array.from(excludeTitles), 18, reg, this._recVariation || 0);
+          } else {
+            App.state.recommendedError = 'Recommendations engine unavailable right now.';
           }
           if (seq !== this._recLoadSeq) return;
           if (res && res.success && Array.isArray(res.tracks)) {
@@ -4146,16 +4369,23 @@
             App.state.recommendedError = '';
             App.state.recommendedReason = res.reason || 'Personalized mix based on your listening';
             if (reasonEl) reasonEl.textContent = App.state.recommendedReason;
-            this.renderHome();
-          } else if (forceRefresh || !(App.state.recommendedTracks && App.state.recommendedTracks.length > 0)) {
-            App.state.recommendedError = (res && res.error) || 'Could not load recommendations right now.';
-            this.renderHome();
+          } else if (res && (forceRefresh || !(App.state.recommendedTracks && App.state.recommendedTracks.length > 0))) {
+            App.state.recommendedError = res.error || 'Could not load recommendations right now.';
           }
         } catch (e) {
           if (seq !== this._recLoadSeq) return;
           console.warn('Recommendations load error:', e);
           if (forceRefresh || !(App.state.recommendedTracks && App.state.recommendedTracks.length > 0)) {
             App.state.recommendedError = 'Could not load recommendations right now.';
+          }
+        } finally {
+          if (seq === this._recLoadSeq) {
+            this._recLoading = false;
+            if (refBtn) {
+              refBtn.disabled = false;
+              const ico = refBtn.querySelector('.material-symbols-outlined');
+              if (ico) ico.classList.remove('animate-spin');
+            }
             this.renderHome();
           }
         }
@@ -4190,12 +4420,14 @@
         const seq = ++this._loadSeq;
         this.isLoading = true;
         this.lastError = '';
+        this.isEmptySearch = false;
         this.renderLoading();
         const reg = region || App.state.discoverRegion || 'us';
         const heading = document.getElementById('discoverResultsHeading');
         const srcBadge = document.getElementById('discoverSourceBadge');
+        const catLabel = this.categoryLabels[category] || (category.charAt(0).toUpperCase() + category.slice(1));
         if (heading) {
-          heading.textContent = query ? `Results for "${query}"` : `${category.charAt(0).toUpperCase() + category.slice(1)} Tracks (${this.regionLabels[reg] || reg.toUpperCase()})`;
+          heading.textContent = query ? `Results for "${query}"` : `${catLabel} Tracks (${this.regionLabels[reg] || reg.toUpperCase()})`;
         }
         if (srcBadge) {
           srcBadge.textContent = query ? 'Live Catalog Search' : 'Apple Music Most-Played Charts';
@@ -4203,7 +4435,7 @@
         try {
           let res = null;
           if (window.pywebview && window.pywebview.api && window.pywebview.api.discover_music) {
-            res = await window.pywebview.api.discover_music(query, category, 24, reg);
+            res = await window.pywebview.api.discover_music(query, category, 24, reg, Boolean(forceRefresh));
           } else if (window.pywebview && window.pywebview.api && window.pywebview.api.search_single_song) {
             res = await window.pywebview.api.search_single_song(query || category || 'top hits');
           }
@@ -4211,9 +4443,11 @@
           if (res && res.success && Array.isArray(res.tracks)) {
             App.state.discoverTracks = res.tracks;
             this.lastError = '';
+            this.isEmptySearch = res.tracks.length === 0 || Boolean(res.empty_results);
           } else {
             App.state.discoverTracks = [];
             this.lastError = (res && res.error) || 'Could not reach online charts right now.';
+            this.isEmptySearch = false;
           }
           if (srcBadge && !query) {
             srcBadge.textContent = (res && res.chart_source) ? res.chart_source : 'Apple Music Most-Played Charts';
@@ -4226,6 +4460,7 @@
           if (seq === this._loadSeq) {
             App.state.discoverTracks = [];
             this.lastError = (e && e.message) ? `Network error: ${e.message}` : 'Network error loading online catalog.';
+            this.isEmptySearch = false;
           }
         } finally {
           if (seq === this._loadSeq) {
@@ -4251,10 +4486,14 @@
         if (!track) return null;
         const tasks = App.state.activeTasks || [];
         const tTitle = (track.title || '').trim().toLowerCase();
-        return tasks.find(t =>
-          (t.id && track.id && t.id === track.id) ||
-          ((t.title || '').trim().toLowerCase() === tTitle)
-        ) || null;
+        const tArtist = (track.artist || '').trim().toLowerCase();
+        return tasks.find(t => {
+          if (t.id && track.id && t.id === track.id) return true;
+          const sameTitle = (t.title || '').trim().toLowerCase() === tTitle;
+          if (!sameTitle) return false;
+          const candArtist = (t.artist || '').trim().toLowerCase();
+          return !tArtist || !candArtist || candArtist === tArtist;
+        }) || null;
       },
 
       renderLoading() {
@@ -4282,6 +4521,7 @@
 
       toggleHideSaved() {
         this.hideSaved = !this.hideSaved;
+        try { localStorage.setItem('beatvault_discover_hide_saved', String(this.hideSaved)); } catch (e) {}
         const btn = document.getElementById('btnDiscoverHideSaved');
         if (btn) btn.setAttribute('aria-pressed', String(this.hideSaved));
         this.render();
@@ -4328,7 +4568,9 @@
         const shuffleBtn = document.getElementById('btnDiscoverShuffle');
         if (playAllBtn) playAllBtn.disabled = visibleEntries.length === 0;
         if (shuffleBtn) shuffleBtn.disabled = visibleEntries.length === 0;
-        if (colsHeader) colsHeader.classList.toggle('hidden', visibleEntries.length === 0);
+        const showSpotlight = Boolean(spot && visibleEntries.length >= 3);
+        const rowEntries = showSpotlight ? visibleEntries.slice(1) : visibleEntries;
+        if (colsHeader) colsHeader.classList.toggle('hidden', rowEntries.length === 0);
         if (countEl) {
           countEl.textContent = this.lastError && allTracks.length === 0
             ? 'Connection unavailable'
@@ -4342,7 +4584,7 @@
           if (spot) spot.innerHTML = '';
           const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
           const isFilterEmpty = this.hideSaved && allTracks.length > 0;
-          const isErrEmpty = !isFilterEmpty && Boolean(this.lastError);
+          const isErrEmpty = !isFilterEmpty && !this.isEmptySearch && Boolean(this.lastError);
           list.innerHTML = `
             <div class="py-16 flex flex-col items-center justify-center text-center text-on-surface-variant gap-3">
               <span class="material-symbols-outlined text-4xl ${isErrEmpty ? 'text-error/70' : 'text-on-surface-variant/40'}">${isErrEmpty ? 'cloud_off' : (isFilterEmpty ? 'inventory_2' : 'music_off')}</span>
@@ -4360,7 +4602,7 @@
 
         // Featured Chart Spotlight card
         if (spot) {
-          if (visibleEntries.length >= 3) {
+          if (showSpotlight) {
             const top = visibleEntries[0].track;
             const topIdx = visibleEntries[0].origIdx;
             const rankNum = topIdx + 1;
@@ -4373,6 +4615,7 @@
               : (rankNum === 1 ? '#1 CHART-TOPPER' : `#${rankNum} UNARCHIVED PICK`);
             const topGenre = top.genre && top.genre.toLowerCase() !== 'music' ? top.genre : 'Chart Hit';
             const topYear = top.release_date ? String(top.release_date).slice(0, 4) : '';
+            const topDur = this.formatDurationLabel(top);
             const safeHeroCover = esc(top.cover_url || '../assets/icon_192.png');
             let topDlHtml = '';
             if (topActiveDl) {
@@ -4391,7 +4634,7 @@
                     <span class="bv-rank-badge is-rank-1">${topBadge}</span>
                     <span class="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-on-surface-variant">${esc(topGenre)}</span>
                     ${topYear ? `<span class="px-2 py-0.5 rounded-full bg-white/5 text-[10px] font-semibold text-on-surface-variant tabular-nums">${esc(topYear)}</span>` : ''}
-                    <span class="text-[11px] text-on-surface-variant tabular-nums">${esc(this.formatDurationLabel(top))}</span>
+                    ${topDur ? `<span class="text-[11px] text-on-surface-variant tabular-nums">${esc(topDur)}</span>` : ''}
                   </div>
                   <h3 class="text-base lg:text-lg font-extrabold ${topPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(top.title || 'Unknown Title')}</h3>
                   <p class="text-xs text-on-surface-variant truncate">${esc(top.artist || 'Unknown Artist')} · ${esc(top.album || 'Top Charts')}</p>
@@ -4407,7 +4650,10 @@
                   <button type="button" onclick="App.playlists.openPicker(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-primary border border-white/10 flex items-center justify-center transition-colors" title="Add to Playlist" aria-label="Add #${rankNum} track to playlist">
                     <span class="material-symbols-outlined text-[18px]">library_add</span>
                   </button>
-                  <button type="button" onclick="App.queueManager.add(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-colors" title="Add to Queue" aria-label="Add #${rankNum} track to queue">
+                  <button type="button" onclick="App.queueManager.addNext(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-colors" title="Play Next in Queue" aria-label="Play #${rankNum} track next">
+                    <span class="material-symbols-outlined text-[18px]">playlist_play</span>
+                  </button>
+                  <button type="button" onclick="App.queueManager.add(App.state.discoverTracks[${topIdx}])" class="w-9 h-9 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-white/10 flex items-center justify-center transition-colors" title="Add to Up Next Queue" aria-label="Add #${rankNum} track to queue">
                     <span class="material-symbols-outlined text-[18px]">playlist_add</span>
                   </button>
                   ${topDlHtml}
@@ -4419,7 +4665,7 @@
           }
         }
 
-        list.innerHTML = visibleEntries.map((entry, rowIdx) => {
+        list.innerHTML = rowEntries.map((entry, rowIdx) => {
           const t = entry.track;
           const idx = entry.origIdx;
           const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
@@ -4485,12 +4731,15 @@
                 <span class="text-xs text-on-surface-variant truncate block">${safeAlbum}</span>
               </div>
               <div class="flex items-center justify-end gap-1.5">
-                <span class="hidden lg:inline text-xs text-on-surface-variant tabular-nums mr-1">${safeDur}</span>
+                ${safeDur ? `<span class="hidden lg:inline text-xs text-on-surface-variant tabular-nums mr-1">${safeDur}</span>` : ''}
                 <button type="button" onclick="event.stopPropagation(); App.discover.toggleLike(${idx})" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Favorite" aria-pressed="${liked}">
                   <span class="material-symbols-outlined text-[17px] ${liked ? 'text-primary' : ''}" style="${liked ? "font-variation-settings: 'FILL' 1;" : ''}">${liked ? 'favorite' : 'favorite_border'}</span>
                 </button>
                 <button type="button" onclick="event.stopPropagation(); App.playlists.openPicker(App.state.discoverTracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container-highest transition-colors" title="Add to Playlist" aria-label="Add to playlist">
                   <span class="material-symbols-outlined text-[17px]">library_add</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); App.queueManager.addNext(App.state.discoverTracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors" title="Play Next" aria-label="Play next in queue">
+                  <span class="material-symbols-outlined text-[17px]">playlist_play</span>
                 </button>
                 <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.state.discoverTracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors" title="Add to Up Next Queue" aria-label="Add to queue">
                   <span class="material-symbols-outlined text-[17px]">playlist_add</span>
@@ -4502,7 +4751,7 @@
         }).join('');
       },
 
-      _renderHomeSkeletonCards(count = 6) {
+      _renderHomeSkeletonCards(count = 5) {
         return Array.from({ length: count }).map(() => `
           <div class="rounded-2xl p-3 bg-surface-container-low border border-white/5 flex flex-col gap-2.5" aria-hidden="true">
             <div class="aspect-square rounded-xl bv-skel-bone w-full"></div>
@@ -4524,6 +4773,27 @@
           statsBadge.textContent = `${vCnt} Vault ${vCnt === 1 ? 'Song' : 'Songs'} · ${pCnt} ${pCnt === 1 ? 'Playlist' : 'Playlists'}`;
         }
 
+        const isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false)
+          || (Boolean(App.state.homeTrendingError) && Boolean(App.state.recommendedError)
+              && !(App.state.homeTrendingTracks || []).length && !(App.state.recommendedTracks || []).length);
+        const offlineBanner = document.getElementById('homeOfflineBanner');
+        if (offlineBanner) {
+          offlineBanner.classList.toggle('hidden', !isOffline);
+          offlineBanner.classList.toggle('flex', isOffline);
+        }
+        const recSecEl = document.getElementById('homeRecommendedSection');
+        const trendSecEl = document.getElementById('homeTrendingSection');
+        const plSecEl = document.getElementById('homePlaylistsSection');
+        const libSecEl = document.getElementById('homeLibrarySection');
+        if (isOffline) {
+          if (plSecEl) plSecEl.style.order = '1';
+          if (libSecEl) libSecEl.style.order = '2';
+          if (recSecEl) recSecEl.style.order = '3';
+          if (trendSecEl) trendSecEl.style.order = '4';
+        } else {
+          [plSecEl, libSecEl, recSecEl, trendSecEl].forEach(el => { if (el) el.style.order = ''; });
+        }
+
         // 1. Recently Played
         const recentSec = document.getElementById('homeRecentSection');
         const recentGrid = document.getElementById('homeRecentGrid');
@@ -4532,18 +4802,22 @@
           if (recent.length > 0) {
             recentSec.classList.remove('hidden');
             recentSec.classList.add('flex');
-            recentGrid.innerHTML = recent.slice(0, 6).map((t, idx) => `
-              <button type="button" onclick="App.player.playRecent(${idx})" class="group w-full text-left flex items-center gap-3 p-2 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-white/5 hover:border-primary/30 cursor-pointer transition-all">
-                <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-12 h-12 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
-                <div class="flex-1 min-w-0">
-                  <div class="text-xs font-bold text-on-surface truncate">${esc(t.title || 'Unknown')}</div>
-                  <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
-                </div>
-                <span class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity shadow-glow-primary shrink-0 mr-1" aria-hidden="true">
-                  <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
-                </span>
-              </button>
-            `).join('');
+            const cur = App.state.currentPlayback;
+            recentGrid.innerHTML = recent.slice(0, 6).map((t, idx) => {
+              const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
+              return `
+                <button type="button" onclick="App.player.playRecent(${idx})" class="group w-full text-left flex items-center gap-3 p-2 rounded-xl ${isPlaying ? 'bg-surface-container-high border-primary/40' : 'bg-surface-container-low hover:bg-surface-container-high border-white/5 hover:border-primary/30'} border cursor-pointer transition-all">
+                  <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-12 h-12 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-xs font-bold ${isPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(t.title || 'Unknown')}</div>
+                    <div class="text-[11px] text-on-surface-variant truncate">${esc(t.artist || 'Unknown')}</div>
+                  </div>
+                  <span class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center ${isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'} transition-opacity shadow-glow-primary shrink-0 mr-1" aria-hidden="true">
+                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+                  </span>
+                </button>
+              `;
+            }).join('');
           } else {
             recentSec.classList.add('hidden');
             recentSec.classList.remove('flex');
@@ -4559,12 +4833,12 @@
         if (recReason && App.state.recommendedReason) recReason.textContent = App.state.recommendedReason;
         if (recGrid) {
           if (recTracks.length === 0) {
-            const errMsg = App.state.recommendedError || '';
+            const errMsg = App.state.recommendedError || (this._recLoading ? '' : (typeof navigator !== 'undefined' && navigator.onLine === false ? 'Offline mode — connect to refresh Made For You.' : ''));
             if (errMsg) {
-              const safeErr = (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(errMsg) : errMsg;
+              const safeErr = esc(errMsg);
               recGrid.innerHTML = `<div class="col-span-full py-6 flex flex-col items-center justify-center gap-2 text-center text-xs text-on-surface-variant"><span>${safeErr}</span><button type="button" onclick="App.discover.loadRecommendations(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 transition-colors">Retry Mix</button></div>`;
             } else {
-              recGrid.innerHTML = this._renderHomeSkeletonCards(6);
+              recGrid.innerHTML = this._renderHomeSkeletonCards(5);
             }
           } else {
             recGrid.innerHTML = recTracks.map((t, idx) => this._renderHomeCard(t, idx, 'playRecommended', 'downloadRecommended')).join('');
@@ -4574,17 +4848,15 @@
         // 3. Trending Online
         const trendingGrid = document.getElementById('homeTrendingGrid');
         const trendingPlayBtn = document.getElementById('btnHomePlayTrending');
-        const trendingPool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0
-          ? App.state.homeTrendingTracks
-          : (App.state.discoverTracks || [])).slice(0, 12);
+        const trendingPool = (App.state.homeTrendingTracks || []).slice(0, 12);
         if (trendingPlayBtn) trendingPlayBtn.disabled = trendingPool.length === 0;
         if (trendingGrid) {
           if (trendingPool.length === 0) {
-            const trErr = App.state.homeTrendingError || '';
+            const trErr = App.state.homeTrendingError || (this._homeTrendingLoading ? '' : (typeof navigator !== 'undefined' && navigator.onLine === false ? 'Offline mode — connect to load regional charts.' : ''));
             if (trErr) {
-              trendingGrid.innerHTML = `<div class="col-span-full py-6 flex flex-col items-center justify-center gap-2 text-center text-xs text-on-surface-variant"><span>${esc(trErr)}</span><button type="button" onclick="App.discover.loadHomeTrending()" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 transition-colors">Retry Charts</button></div>`;
+              trendingGrid.innerHTML = `<div class="col-span-full py-6 flex flex-col items-center justify-center gap-2 text-center text-xs text-on-surface-variant"><span>${esc(trErr)}</span><button type="button" onclick="App.discover.loadHomeTrending(true)" class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface font-semibold border border-white/10 transition-colors">Retry Charts</button></div>`;
             } else {
-              trendingGrid.innerHTML = this._renderHomeSkeletonCards(6);
+              trendingGrid.innerHTML = this._renderHomeSkeletonCards(5);
             }
           } else {
             trendingGrid.innerHTML = trendingPool.map((t, idx) => this._renderHomeCard(t, idx, 'playHomeTrending', 'downloadHomeTrending')).join('');
@@ -4655,17 +4927,25 @@
             libGrid.innerHTML = libTracks.map((t, idx) => {
               const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
               const fmt = (t.quality && String(t.quality).toUpperCase().includes('FLAC')) ? 'FLAC' : 'MP3';
+              const liked = App.player && App.player.isTrackLiked ? App.player.isTrackLiked(t) : false;
+              const safeFp = esc(t.file_path || t.destination_file || '').replace(/'/g, '&#39;');
               return `
-                <article tabindex="0" role="button" onclick="App.library.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.library.playTrack(${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
+                <article tabindex="0" role="button" onclick="App.library.playTrackByPathOrIdx('${safeFp}', ${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.library.playTrackByPathOrIdx('${safeFp}', ${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
                   <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
                     <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
-                    <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm border border-white/10 text-[9px] font-mono font-bold ${fmt === 'FLAC' ? 'text-primary' : 'text-on-surface-variant'}">${fmt}</span>
-                    <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1.5">
-                      <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.state.libraryTracks[${idx}])" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add ${esc(t.title || 'track')} to Up Next queue">
-                        <span class="material-symbols-outlined text-[16px]">playlist_add</span>
+                    <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-mono font-bold ${fmt === 'FLAC' ? 'text-primary' : 'text-on-surface-variant'}">${fmt}</span>
+                    <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1">
+                      <button type="button" onclick="event.stopPropagation(); App.player.toggleFavorite(App.state.libraryTracks[${idx}])" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface ${liked ? 'text-primary' : 'text-on-surface'} flex items-center justify-center shadow-lg" title="Favorite" aria-pressed="${liked}">
+                        <span class="material-symbols-outlined text-[14px]" style="${liked ? "font-variation-settings: 'FILL' 1;" : ''}">${liked ? 'favorite' : 'favorite_border'}</span>
                       </button>
-                      <button type="button" onclick="event.stopPropagation(); App.library.playTrack(${idx})" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play ${esc(t.title || 'track')} from vault">
-                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+                      <button type="button" onclick="event.stopPropagation(); App.playlists.openPicker(App.state.libraryTracks[${idx}])" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Playlist" aria-label="Add to playlist">
+                        <span class="material-symbols-outlined text-[14px]">library_add</span>
+                      </button>
+                      <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.state.libraryTracks[${idx}])" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add ${esc(t.title || 'track')} to Up Next queue">
+                        <span class="material-symbols-outlined text-[15px]">playlist_add</span>
+                      </button>
+                      <button type="button" onclick="event.stopPropagation(); App.library.playTrackByPathOrIdx('${safeFp}', ${idx})" class="w-8 h-8 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play ${esc(t.title || 'track')} from vault">
+                        <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
                       </button>
                     </div>
                   </div>
@@ -4680,17 +4960,38 @@
         }
       },
 
-      queueFromPool(playMethod, idx) {
-        const pool = playMethod === 'playRecommended'
+      _getHomePool(playMethod) {
+        return playMethod === 'playRecommended'
           ? (App.state.recommendedTracks || [])
-          : ((App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) ? App.state.homeTrendingTracks : App.state.discoverTracks || []);
+          : (App.state.homeTrendingTracks || []);
+      },
+
+      queueFromPool(playMethod, idx) {
+        const pool = this._getHomePool(playMethod);
         const tr = pool && pool[idx];
         if (tr && App.queueManager) App.queueManager.add(tr);
+      },
+
+      pickPlaylistFromPool(playMethod, idx) {
+        const pool = this._getHomePool(playMethod);
+        const tr = pool && pool[idx];
+        if (tr && App.playlists) App.playlists.openPicker(tr);
+      },
+
+      toggleHomeLike(playMethod, idx) {
+        const pool = this._getHomePool(playMethod);
+        const tr = pool && pool[idx];
+        if (tr && App.player) {
+          App.player.toggleFavorite(tr);
+          this.renderHome();
+        }
       },
 
       _renderHomeCard(t, idx, playMethod, dlMethod) {
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
         const saved = this.isTrackDownloaded(t);
+        const activeDl = this.isTrackDownloading(t);
+        const liked = App.player && App.player.isTrackLiked ? App.player.isTrackLiked(t) : false;
         const cur = App.state.currentPlayback;
         const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
         const rankPill = playMethod === 'playHomeTrending'
@@ -4699,26 +5000,29 @@
         const matchChip = (playMethod === 'playRecommended' && t.match_reason)
           ? `<span class="bv-match-pill" title="${esc(t.match_reason)}">${esc(t.match_reason)}</span>`
           : '';
+        const dlAction = activeDl
+          ? `<span class="px-1.5 h-7 rounded-full bg-surface-container-lowest/90 text-secondary text-[10px] font-bold flex items-center gap-0.5 shadow-lg tabular-nums"><span class="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>${Math.round(activeDl.progress || 0)}%</span>`
+          : (saved
+            ? `<span class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-primary flex items-center justify-center shadow-lg" title="Saved in Library"><span class="material-symbols-outlined text-[15px]">download_done</span></span>`
+            : `<button type="button" onclick="event.stopPropagation(); App.discover.${dlMethod}(${idx})" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Download" aria-label="Download to vault"><span class="material-symbols-outlined text-[15px]">download</span></button>`);
         return `
           <article tabindex="0" role="button" onclick="App.discover.${playMethod}(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.${playMethod}(${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
             <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
               <img src="${esc(t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
               ${rankPill}
-              <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1.5">
-                <button type="button" onclick="event.stopPropagation(); App.discover.queueFromPool('${playMethod}', ${idx})" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add to Up Next queue">
-                  <span class="material-symbols-outlined text-[16px]">playlist_add</span>
+              <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1">
+                <button type="button" onclick="event.stopPropagation(); App.discover.toggleHomeLike('${playMethod}', ${idx})" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface ${liked ? 'text-primary' : 'text-on-surface'} flex items-center justify-center shadow-lg" title="Favorite" aria-pressed="${liked}">
+                  <span class="material-symbols-outlined text-[14px]" style="${liked ? "font-variation-settings: 'FILL' 1;" : ''}">${liked ? 'favorite' : 'favorite_border'}</span>
                 </button>
-                ${saved ? `
-                  <span class="w-8 h-8 rounded-full bg-surface-container-lowest/90 text-primary flex items-center justify-center shadow-lg" title="Saved in Library">
-                    <span class="material-symbols-outlined text-[16px]">download_done</span>
-                  </span>
-                ` : `
-                  <button type="button" onclick="event.stopPropagation(); App.discover.${dlMethod}(${idx})" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Download" aria-label="Download to vault">
-                    <span class="material-symbols-outlined text-[16px]">download</span>
-                  </button>
-                `}
-                <button type="button" onclick="event.stopPropagation(); App.discover.${playMethod}(${idx})" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play track">
-                  <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
+                <button type="button" onclick="event.stopPropagation(); App.discover.pickPlaylistFromPool('${playMethod}', ${idx})" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Playlist" aria-label="Add to playlist">
+                  <span class="material-symbols-outlined text-[14px]">library_add</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); App.discover.queueFromPool('${playMethod}', ${idx})" class="w-7 h-7 rounded-full bg-surface-container-lowest/90 hover:bg-surface text-on-surface flex items-center justify-center shadow-lg" title="Add to Queue" aria-label="Add to Up Next queue">
+                  <span class="material-symbols-outlined text-[15px]">playlist_add</span>
+                </button>
+                ${dlAction}
+                <button type="button" onclick="event.stopPropagation(); App.discover.${playMethod}(${idx})" class="w-8 h-8 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play track">
+                  <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">${isPlaying ? 'graphic_eq' : 'play_arrow'}</span>
                 </button>
               </div>
             </div>
@@ -4732,7 +5036,7 @@
       },
 
       playHomeTrending(idx) {
-        const pool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) ? App.state.homeTrendingTracks : App.state.discoverTracks;
+        const pool = App.state.homeTrendingTracks || [];
         const track = pool && pool[idx];
         if (!track) return;
         App.player.playbackContext = 'home_trending';
@@ -4752,7 +5056,7 @@
       },
 
       async downloadHomeTrending(idx) {
-        const pool = (App.state.homeTrendingTracks && App.state.homeTrendingTracks.length > 0) ? App.state.homeTrendingTracks : App.state.discoverTracks;
+        const pool = App.state.homeTrendingTracks || [];
         const track = pool && pool[idx];
         if (track) await App.player.downloadTrackObject(track);
         this.renderHome();
@@ -4775,8 +5079,20 @@
       },
 
       playAll() {
-        if (App.state.discoverTracks && App.state.discoverTracks.length > 0) this.playTrack(0);
-        else App.ui.showToast('Load songs in Discover first', 'info');
+        const pool = App.state.discoverTracks || [];
+        if (!pool.length) {
+          App.ui.showToast('Load songs in Discover first', 'info');
+          return;
+        }
+        const visible = this.hideSaved ? pool.filter(t => !this.isTrackDownloaded(t)) : pool;
+        const source = visible.length > 0 ? visible : pool;
+        if (App.player && App.player.isShuffled && typeof App.player.toggleShuffle === 'function') {
+          App.player.toggleShuffle();
+        }
+        App.player.playbackContext = 'discover';
+        App.player.syncPlaybackQueue(source);
+        App.player.loadAndPlay(source[0], 'discover');
+        this.render();
       },
 
       toggleLike(idx) {
@@ -4803,6 +5119,8 @@
       _showAllHome: false,
       _pendingDeleteId: '',
       _reorderMode: false,
+      _deletedIds: new Set(),
+      _lastRemoved: null,
 
       toggleReorderMode() {
         this._reorderMode = !this._reorderMode;
@@ -4814,15 +5132,103 @@
         if (!pl || !Array.isArray(pl.tracks)) return;
         const target = idx + delta;
         if (idx < 0 || target < 0 || target >= pl.tracks.length) return;
-        const tmp = pl.tracks[idx];
-        pl.tracks[idx] = pl.tracks[target];
-        pl.tracks[target] = tmp;
+        this.moveTrackTo(idx, target);
+      },
+
+      moveTrackTo(fromIdx, toIdx) {
+        const pl = this.getActive();
+        if (!pl || !Array.isArray(pl.tracks)) return;
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= pl.tracks.length || toIdx >= pl.tracks.length || fromIdx === toIdx) return;
+        const [moved] = pl.tracks.splice(fromIdx, 1);
+        pl.tracks.splice(toIdx, 0, moved);
         pl.updatedAt = Date.now();
         this.save();
-        if (App.player && App.player.playbackContext === 'playlist') {
+        if (App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === pl.id) {
           App.player.syncPlaybackQueue(pl.tracks);
+          if (App.player.isShuffled && typeof App.player.resetUnplayedTracks === 'function') {
+            App.player.resetUnplayedTracks();
+          }
+          App.player.syncNowPlayingMetadata();
         }
         this.renderActive();
+      },
+
+      _bindPlaylistDragReorder(list) {
+        if (!list || list.dataset.bvPlDragBound === '1') return;
+        list.dataset.bvPlDragBound = '1';
+        list.addEventListener('click', (e) => {
+          if (this._suppressPlClickUntil && Date.now() < this._suppressPlClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+        list.addEventListener('pointerdown', (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          const handle = e.target.closest('.bv-pl-drag-handle');
+          if (!handle) return;
+          const row = handle.closest('.bv-pl-row');
+          if (!row || !list.contains(row)) return;
+          const rows = Array.from(list.querySelectorAll('.bv-pl-row'));
+          const fromPos = rows.indexOf(row);
+          if (rows.length < 2 || fromPos < 0) return;
+          e.preventDefault();
+          const pointerId = e.pointerId;
+          const startY = e.clientY;
+          const rects = rows.map(el => el.getBoundingClientRect());
+          const dragStartMid = rects[fromPos].top + rects[fromPos].height / 2;
+          const pitch = rects.length > 1 ? Math.max(rects[fromPos].height, rects[1].top - rects[0].top) : rects[fromPos].height;
+          let dragging = false;
+          let targetPos = fromPos;
+          const update = (clientY) => {
+            const dy = clientY - startY;
+            const curMid = dragStartMid + dy;
+            let nextTarget = 0;
+            for (let i = 0; i < rects.length; i++) {
+              if (i === fromPos) continue;
+              if ((rects[i].top + rects[i].height / 2) < curMid) nextTarget++;
+            }
+            targetPos = nextTarget;
+            row.style.transform = `translate3d(0, ${dy}px, 0) scale(1.01)`;
+            rows.forEach((el, i) => {
+              if (i === fromPos) return;
+              let shift = 0;
+              if (fromPos < targetPos && i > fromPos && i <= targetPos) shift = -pitch;
+              else if (fromPos > targetPos && i >= targetPos && i < fromPos) shift = pitch;
+              el.style.transform = shift ? `translate3d(0, ${shift}px, 0)` : '';
+            });
+          };
+          const cleanup = (commit) => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            if (dragging) {
+              row.classList.remove('bv-dragging');
+              rows.forEach(el => { el.style.transform = ''; });
+              try {
+                if (handle.hasPointerCapture && handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+              } catch (_) {}
+              this._suppressPlClickUntil = Date.now() + 240;
+              if (commit && targetPos !== fromPos) this.moveTrackTo(fromPos, targetPos);
+            }
+          };
+          const onMove = (mv) => {
+            if (mv.pointerId !== pointerId) return;
+            if (!dragging && Math.abs(mv.clientY - startY) >= 4) {
+              dragging = true;
+              row.classList.add('bv-dragging');
+              try { if (handle.setPointerCapture) handle.setPointerCapture(pointerId); } catch (_) {}
+            }
+            if (dragging) {
+              mv.preventDefault();
+              update(mv.clientY);
+            }
+          };
+          const onUp = (up) => { if (up.pointerId === pointerId) cleanup(true); };
+          const onCancel = (cn) => { if (cn.pointerId === pointerId) cleanup(false); };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onCancel);
+        });
       },
 
       init() {
@@ -4832,8 +5238,44 @@
             const parsed = JSON.parse(saved);
             if (Array.isArray(parsed)) App.state.playlists = parsed;
           }
+          const delRaw = localStorage.getItem('beatvault_deleted_playlists');
+          if (delRaw) {
+            const delArr = JSON.parse(delRaw);
+            if (Array.isArray(delArr)) this._deletedIds = new Set(delArr);
+          }
         } catch (e) {}
+
+        const hubSearch = document.getElementById('playlistsSearchInput');
+        const hubClear = document.getElementById('btnPlaylistsClearSearch');
+        const hubSort = document.getElementById('playlistsSortSelect');
+        if (hubSearch) {
+          hubSearch.addEventListener('input', () => {
+            App.state.playlistsSearch = hubSearch.value;
+            if (hubClear) hubClear.classList.toggle('hidden', !hubSearch.value.trim());
+            this.renderHub();
+          });
+        }
+        if (hubClear && hubSearch) {
+          hubClear.addEventListener('click', () => {
+            hubSearch.value = '';
+            App.state.playlistsSearch = '';
+            hubClear.classList.add('hidden');
+            this.renderHub();
+          });
+        }
+        if (hubSort) {
+          hubSort.addEventListener('change', () => {
+            App.state.playlistsSort = hubSort.value || 'updated';
+            this.renderHub();
+          });
+        }
         this.renderSidebar();
+      },
+
+      _persistDeletedIds() {
+        try {
+          localStorage.setItem('beatvault_deleted_playlists', JSON.stringify(Array.from(this._deletedIds)));
+        } catch (e) {}
       },
 
       _sanitizeTrack(track) {
@@ -4864,13 +5306,20 @@
           if (!api || typeof api.get_user_playlists !== 'function') return;
           const res = await api.get_user_playlists();
           if (res && res.success && Array.isArray(res.playlists)) {
-            if (res.playlists.length > 0) {
-              App.state.playlists = res.playlists;
-              try { localStorage.setItem('beatvault_playlists', JSON.stringify(res.playlists)); } catch (_) {}
+            const filtered = res.playlists.filter(p => p && !this._deletedIds.has(p.id));
+            if (filtered.length !== res.playlists.length && typeof api.save_user_playlists === 'function') {
+              await api.save_user_playlists(filtered);
+            }
+            if (filtered.length > 0) {
+              App.state.playlists = filtered;
+              try { localStorage.setItem('beatvault_playlists', JSON.stringify(filtered)); } catch (_) {}
             } else if ((App.state.playlists || []).length > 0 && typeof api.save_user_playlists === 'function') {
               await api.save_user_playlists(App.state.playlists);
+            } else {
+              App.state.playlists = [];
             }
             this.renderSidebar();
+            if (App.state.activeView === 'playlists') this.renderHub();
             if (App.state.activeView === 'playlist') this.renderActive();
             if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
           }
@@ -4940,6 +5389,7 @@
             pl.updatedAt = Date.now();
             this.save();
             this.renderSidebar();
+            if (App.state.activeView === 'playlists') this.renderHub();
             this.renderActive();
             if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
             App.ui.showToast(`Renamed playlist to "${name}"`, 'success');
@@ -4950,21 +5400,53 @@
         }
       },
 
-      create(name) {
+      create(name, options = {}) {
         const now = Date.now();
         const pl = {
           id: 'pl_' + now + '_' + Math.random().toString(36).slice(2, 6),
           name: (name || '').trim() || 'Untitled Playlist',
-          tracks: [],
+          tracks: Array.isArray(options.initialTracks) ? options.initialTracks.map(t => this._sanitizeTrack(t)).filter(Boolean) : [],
           createdAt: now,
           updatedAt: now
         };
         App.state.playlists.push(pl);
         this.save();
         this.renderSidebar();
+        if (App.state.activeView === 'playlists') this.renderHub();
         if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
-        App.ui.showToast(`Created playlist "${pl.name}"`, 'success');
+        if (!options.silent) {
+          App.ui.showToast(`Created playlist "${pl.name}"`, 'success');
+        }
         return pl;
+      },
+
+      saveQueueAsPlaylist() {
+        const items = [];
+        const seen = new Set();
+        const pushUnique = (t) => {
+          if (!t) return;
+          const clean = this._sanitizeTrack(t);
+          if (!clean) return;
+          const key = `${(clean.title || '').trim().toLowerCase()}::${(clean.artist || '').trim().toLowerCase()}`;
+          if (key === '::' || seen.has(key)) return;
+          seen.add(key);
+          items.push(clean);
+        };
+        if (App.state.currentPlayback) pushUnique(App.state.currentPlayback);
+        (App.state.upNextQueue || []).forEach(pushUnique);
+        if (App.player && typeof App.player.getUpcomingQueueEntries === 'function') {
+          App.player.getUpcomingQueueEntries().forEach(e => pushUnique(e && e.track));
+        }
+        if (items.length === 0) {
+          App.ui.showToast('Queue is currently empty', 'info');
+          return;
+        }
+        const curName = App.state.currentPlayback && App.state.currentPlayback.title
+          ? `${App.state.currentPlayback.title} Mix`
+          : `Queue Mix ${(App.state.playlists || []).length + 1}`;
+        const pl = this.create(curName.slice(0, 60), { silent: true, initialTracks: items });
+        App.ui.showToast(`Saved ${items.length} track${items.length === 1 ? '' : 's'} as "${pl.name}"`, 'success');
+        this.open(pl.id);
       },
 
       openByIndex(idx) {
@@ -4974,6 +5456,7 @@
 
       open(playlistId) {
         App.state.activePlaylistId = playlistId;
+        try { localStorage.setItem('beatvault_active_playlist_id', playlistId || ''); } catch (e) {}
         App.nav.goTo('playlist');
       },
 
@@ -4983,13 +5466,16 @@
 
       renderActiveIfVisible() {
         if (App.state.activeView === 'playlist') this.renderActive();
+        if (App.state.activeView === 'playlists') this.renderHub();
       },
 
       renderSidebar() {
         const list = document.getElementById('sidebarPlaylistList');
+        const navBadge = document.getElementById('navBadgePlaylists');
+        const pls = App.state.playlists || [];
+        if (navBadge) navBadge.textContent = String(pls.length);
         if (!list) return;
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
-        const pls = App.state.playlists || [];
         if (pls.length === 0) {
           list.innerHTML = `<div class="px-2 py-1 text-[11px] text-on-surface-variant/60 italic">No playlists yet</div>`;
           return;
@@ -5011,14 +5497,15 @@
         const seen = new Set();
         for (const t of (tracks || [])) {
           const url = t && (t.cover_data_url || t.cover_url);
-          if (url && !seen.has(url)) {
+          if (url && !String(url).includes('icon_192.png') && !String(url).includes('icon_transparent.png') && !seen.has(url)) {
             seen.add(url);
             uniqueCovers.push(url);
             if (uniqueCovers.length >= 4) break;
           }
         }
         if (uniqueCovers.length >= 2) {
-          const tiles = [0, 1, 2 % uniqueCovers.length, 3 % uniqueCovers.length].map(idx =>
+          const order = uniqueCovers.length === 2 ? [0, 1, 1, 0] : [0, 1, 2 % uniqueCovers.length, 3 % uniqueCovers.length];
+          const tiles = order.map(idx =>
             `<img src="${esc(uniqueCovers[idx])}" alt="" loading="lazy" decoding="async" onerror="App.ui.fallbackImage(this)"/>`
           ).join('');
           return `<div class="bv-playlist-mosaic">${tiles}</div>`;
@@ -5027,6 +5514,89 @@
           return `<img src="${esc(uniqueCovers[0])}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
         }
         return `<span class="material-symbols-outlined ${iconCls}">queue_music</span>`;
+      },
+
+      renderHub() {
+        this.renderSidebar();
+        const grid = document.getElementById('playlistsHubGrid');
+        const badge = document.getElementById('playlistsHubCountBadge');
+        const pls = App.state.playlists || [];
+        if (badge) badge.textContent = `${pls.length} ${pls.length === 1 ? 'Playlist' : 'Playlists'}`;
+        if (!grid) return;
+
+        const q = (App.state.playlistsSearch || '').trim().toLowerCase();
+        const sortBy = App.state.playlistsSort || 'updated';
+        let list = pls.filter(p => {
+          if (!q) return true;
+          if ((p.name || '').toLowerCase().includes(q)) return true;
+          return (p.tracks || []).some(t =>
+            (t.title || '').toLowerCase().includes(q) || (t.artist || '').toLowerCase().includes(q)
+          );
+        });
+        list = [...list].sort((a, b) => {
+          if (sortBy === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+          if (sortBy === 'count') return (b.tracks || []).length - (a.tracks || []).length;
+          return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+        });
+
+        const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
+        if (list.length === 0) {
+          grid.innerHTML = `
+            <div class="col-span-full py-14 px-6 rounded-2xl bg-surface-container-low border border-white/5 text-center flex flex-col items-center gap-3">
+              <span class="material-symbols-outlined text-4xl text-primary/60">queue_music</span>
+              <p class="text-sm font-bold text-on-surface">${pls.length === 0 ? 'Create your first playlist' : 'No matching playlists found'}</p>
+              <p class="text-xs text-on-surface-variant max-w-sm">${pls.length === 0 ? 'Group favorite Discover streams and Offline Vault songs into seamless custom mixes.' : 'Try clearing your filter or create a brand new collection.'}</p>
+              <div class="flex items-center gap-2.5 mt-1">
+                ${pls.length === 0
+                  ? `<button type="button" onclick="App.playlists.openCreateModal()" class="px-5 py-2.5 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">+ Create Playlist</button>`
+                  : `<button type="button" onclick="document.getElementById('btnPlaylistsClearSearch').click()" class="px-4 py-2 rounded-full bg-surface-container-high text-on-surface text-xs font-semibold border border-white/10">Clear Filter</button>`}
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        grid.innerHTML = list.map(p => {
+          const pTracks = p.tracks || [];
+          const covHtml = this.renderCoverHtml(pTracks, 'text-4xl text-primary');
+          const stats = this.formatStats(pTracks);
+          const safeId = esc(p.id).replace(/'/g, '&#39;');
+          const isCurrentPl = App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === p.id;
+          return `
+            <article tabindex="0" role="button" onclick="App.playlists.open('${safeId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.playlists.open('${safeId}');}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3.5 border ${isCurrentPl ? 'border-primary/40' : 'border-white/5 hover:border-primary/30'} cursor-pointer transition-all flex flex-col gap-3">
+              <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest flex items-center justify-center">
+                ${covHtml}
+                <div class="bv-card-actions absolute bottom-2 right-2 flex items-center gap-1.5">
+                  <button type="button" onclick="event.stopPropagation(); App.playlists.playById('${safeId}')" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" title="Play playlist" aria-label="Play ${esc(p.name)}">
+                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">${isCurrentPl ? 'graphic_eq' : 'play_arrow'}</span>
+                  </button>
+                </div>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-extrabold ${isCurrentPl ? 'text-primary' : 'text-on-surface'} truncate">${esc(p.name)}</div>
+                <div class="text-[11px] text-on-surface-variant truncate mt-0.5">${esc(stats)}</div>
+              </div>
+            </article>
+          `;
+        }).join('');
+      },
+
+      playById(playlistId) {
+        const pl = (App.state.playlists || []).find(p => p.id === playlistId);
+        if (!pl || !pl.tracks || pl.tracks.length === 0) {
+          this.open(playlistId);
+          App.ui.showToast('Add tracks to this playlist first', 'info');
+          return;
+        }
+        App.state.activePlaylistId = pl.id;
+        App.state.playingPlaylistId = pl.id;
+        App.player.playbackContext = 'playlist';
+        App.player.syncPlaybackQueue(pl.tracks);
+        App.player.loadAndPlay(pl.tracks[0], 'playlist');
+        if (App.player.isShuffled && typeof App.player.resetUnplayedTracks === 'function') {
+          App.player.resetUnplayedTracks();
+        }
+        this.renderHub();
       },
 
       formatStats(tracks) {
@@ -5097,7 +5667,7 @@
               <div class="py-12 text-center flex flex-col items-center gap-3 text-on-surface-variant">
                 <p class="text-xs font-semibold text-on-surface">This playlist could not be found.</p>
                 <div class="flex items-center gap-2">
-                  <button type="button" onclick="App.nav.goTo('home')" class="px-4 py-2 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold border border-white/10 transition-colors">Go Home</button>
+                  <button type="button" onclick="App.nav.goTo('playlists')" class="px-4 py-2 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold border border-white/10 transition-colors">All Playlists</button>
                   <button type="button" onclick="App.playlists.openCreateModal()" class="px-4 py-2 rounded-full bg-primary-container hover:bg-primary text-on-primary-container text-xs font-bold transition-colors">+ New Playlist</button>
                 </div>
               </div>
@@ -5109,14 +5679,16 @@
         if (titleEl) titleEl.textContent = pl.name;
         const tracks = pl.tracks || [];
         if (tracks.length < 2) this._reorderMode = false;
-        const missingCount = tracks.filter(t => !(App.discover && App.discover.isTrackDownloaded(t))).length;
+        const missingTracks = tracks.filter(t => !(App.discover && App.discover.isTrackDownloaded(t)));
+        const missingCount = missingTracks.length;
+        const activePlTasks = missingTracks.filter(t => App.discover && App.discover.isTrackDownloading(t));
         const offlinePct = tracks.length > 0 ? Math.round(((tracks.length - missingCount) / tracks.length) * 100) : 0;
         if (metaEl) metaEl.textContent = this.formatStats(tracks);
         if (coverEl) {
           coverEl.innerHTML = this.renderCoverHtml(tracks, 'text-4xl text-primary');
         }
         if (heroBg) {
-          const heroArt = tracks.map(t => t && (t.cover_url || t.cover_data_url)).find(u => u && /^(?:https?:\/\/|\/|\.\.\/|data:image\/(?:png|jpeg|jpg|webp|gif);)/i.test(String(u)));
+          const heroArt = tracks.map(t => t && (t.cover_url || t.cover_data_url)).find(u => u && !String(u).includes('icon_192.png') && /^(?:https?:\/\/|\/|\.\.\/|data:image\/(?:png|jpeg|jpg|webp|gif);)/i.test(String(u)));
           if (heroArt) {
             heroBg.style.backgroundImage = `url('${String(heroArt).replace(/["'()\\\r\n]/g, encodeURIComponent)}')`;
             heroBg.classList.remove('hidden');
@@ -5143,11 +5715,12 @@
         if (renBtn) renBtn.disabled = false;
         if (delBtn) delBtn.disabled = false;
         if (dlBtn) {
-          dlBtn.disabled = tracks.length === 0 || missingCount === 0;
+          const isBatchBusy = activePlTasks.length > 0;
+          dlBtn.disabled = tracks.length === 0 || missingCount === 0 || isBatchBusy;
           if (dlLbl) {
             dlLbl.textContent = tracks.length === 0
               ? 'Download Missing'
-              : (missingCount > 0 ? `Download Missing (${missingCount})` : 'All Offline');
+              : (isBatchBusy ? `Downloading (${activePlTasks.length})...` : (missingCount > 0 ? `Download Missing (${missingCount})` : 'All Offline'));
           }
         }
         if (!listEl) return;
@@ -5169,9 +5742,10 @@
         const canReorder = this._reorderMode && tracks.length >= 2;
         listEl.innerHTML = tracks.map((t, idx) => {
           const isPlaying = Boolean(cur && App.player && App.player.isSameTrack(cur, t));
-          const dur = App.discover ? App.discover.formatDurationLabel(t) : (t.duration_formatted || t.duration || '--:--');
+          const dur = App.discover ? App.discover.formatDurationLabel(t) : '';
           const saved = App.discover && App.discover.isTrackDownloaded(t);
           const activeDl = App.discover && App.discover.isTrackDownloading(t);
+          const liked = App.player && App.player.isTrackLiked ? App.player.isTrackLiked(t) : false;
           let dlCell = '';
           if (activeDl) {
             dlCell = `<span class="px-2 py-0.5 rounded-full bg-secondary-container/20 text-secondary text-[10px] font-bold tabular-nums">${Math.round(activeDl.progress || 0)}%</span>`;
@@ -5180,15 +5754,24 @@
           } else {
             dlCell = `<button type="button" onclick="event.stopPropagation(); App.player.downloadTrackObject(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Download track" aria-label="Download ${esc(t.title || 'track')}"><span class="material-symbols-outlined text-[16px]">download</span></button>`;
           }
-          const reorderBtns = canReorder ? `
+          const reorderControls = canReorder ? `
             <div class="inline-flex items-center gap-0.5 mr-1 bg-surface-container-lowest/80 rounded-full px-1 py-0.5 border border-white/10" onclick="event.stopPropagation()">
+              <button type="button" class="bv-pl-drag-handle bv-queue-drag-handle w-6 h-6 rounded-full hover:bg-white/10 flex items-center justify-center text-secondary hover:text-primary" title="Drag to reorder" aria-label="Drag ${esc(t.title || 'track')}"><span class="material-symbols-outlined text-[14px]">drag_indicator</span></button>
               <button type="button" ${idx === 0 ? 'disabled' : ''} onclick="App.playlists.moveTrack(${idx}, -1)" class="w-6 h-6 rounded-full hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-primary" title="Move Up" aria-label="Move ${esc(t.title || 'track')} up"><span class="material-symbols-outlined text-[14px]">arrow_upward</span></button>
               <button type="button" ${idx === tracks.length - 1 ? 'disabled' : ''} onclick="App.playlists.moveTrack(${idx}, 1)" class="w-6 h-6 rounded-full hover:bg-white/10 disabled:opacity-25 flex items-center justify-center text-on-surface-variant hover:text-primary" title="Move Down" aria-label="Move ${esc(t.title || 'track')} down"><span class="material-symbols-outlined text-[14px]">arrow_downward</span></button>
             </div>
           ` : '';
           return `
-            <div onclick="App.playlists.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.playlists.playTrack(${idx});}" tabindex="0" role="button" class="group bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} cursor-pointer transition-all">
-              <div class="text-xs ${isPlaying ? 'text-primary font-bold' : 'text-on-surface-variant'} tabular-nums">${isPlaying ? '▶' : idx + 1}</div>
+            <div onclick="App.playlists.playTrack(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.playlists.playTrack(${idx});}" tabindex="0" role="button" class="bv-pl-row bv-queue-row group bv-discover-row px-4 py-2.5 rounded-xl ${isPlaying ? 'bg-surface-container-high/90 border border-primary/30' : 'hover:bg-surface-container-high/60 border border-transparent'} cursor-pointer transition-all">
+              <div class="flex items-center">
+                ${isPlaying ? `
+                  <div class="flex items-end gap-0.5 h-4">
+                    <span class="w-1 bg-primary rounded-full eq-bar-1"></span>
+                    <span class="w-1 bg-primary rounded-full eq-bar-2"></span>
+                    <span class="w-1 bg-primary rounded-full eq-bar-3"></span>
+                  </div>
+                ` : `<span class="text-xs text-on-surface-variant tabular-nums">${idx + 1}</span>`}
+              </div>
               <div class="flex items-center gap-3 min-w-0 pr-2">
                 <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" class="w-10 h-10 rounded-lg object-cover bg-surface-container-highest shrink-0" onerror="App.ui.fallbackImage(this)"/>
                 <div class="min-w-0">
@@ -5197,21 +5780,25 @@
                 </div>
               </div>
               <div class="hidden md:block text-xs text-on-surface-variant truncate pr-2">${esc(t.album || 'Single')}</div>
-              <div class="flex items-center justify-end gap-1.5">
-                ${reorderBtns}
-                <span class="text-xs text-on-surface-variant tabular-nums mr-1">${esc(dur)}</span>
+              <div class="flex items-center justify-end gap-1">
+                ${reorderControls}
+                ${dur ? `<span class="text-xs text-on-surface-variant tabular-nums mr-1">${esc(dur)}</span>` : ''}
                 ${dlCell}
+                <button type="button" onclick="event.stopPropagation(); App.player.toggleFavorite(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-primary transition-colors" title="Favorite" aria-pressed="${liked}"><span class="material-symbols-outlined text-[16px] ${liked ? 'text-primary' : ''}" style="${liked ? "font-variation-settings: 'FILL' 1;" : ''}">${liked ? 'favorite' : 'favorite_border'}</span></button>
+                <button type="button" onclick="event.stopPropagation(); App.queueManager.addNext(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface transition-colors" title="Play Next" aria-label="Play ${esc(t.title || 'track')} next"><span class="material-symbols-outlined text-[16px]">playlist_play</span></button>
                 <button type="button" onclick="event.stopPropagation(); App.queueManager.add(App.playlists.getActive().tracks[${idx}])" class="p-1.5 rounded-full text-on-surface-variant hover:text-on-surface transition-colors" title="Add to Queue" aria-label="Add ${esc(t.title || 'track')} to Up Next queue"><span class="material-symbols-outlined text-[16px]">playlist_add</span></button>
                 <button type="button" onclick="event.stopPropagation(); App.playlists.removeTrack(${idx})" class="p-1.5 rounded-full text-on-surface-variant hover:text-error transition-colors" title="Remove from Playlist" aria-label="Remove ${esc(t.title || 'track')} from playlist"><span class="material-symbols-outlined text-[16px]">close</span></button>
               </div>
             </div>
           `;
         }).join('');
+        this._bindPlaylistDragReorder(listEl);
       },
 
       playTrack(idx) {
         const pl = this.getActive();
         if (!pl || !pl.tracks[idx]) return;
+        App.state.playingPlaylistId = pl.id;
         App.player.playbackContext = 'playlist';
         App.player.syncPlaybackQueue(pl.tracks);
         App.player.loadAndPlay(pl.tracks[idx], 'playlist');
@@ -5352,11 +5939,18 @@
         const pl = (App.state.playlists || []).find(p => p.id === targetId);
         this.closeDeleteModal();
         if (!pl) return;
+        this._deletedIds.add(pl.id);
+        this._persistDeletedIds();
         App.state.playlists = (App.state.playlists || []).filter(p => p.id !== pl.id);
-        if (App.state.activePlaylistId === pl.id) App.state.activePlaylistId = '';
+        if (App.state.activePlaylistId === pl.id) {
+          App.state.activePlaylistId = '';
+          try { localStorage.removeItem('beatvault_active_playlist_id'); } catch (e) {}
+        }
+        if (App.state.playingPlaylistId === pl.id) App.state.playingPlaylistId = '';
         this.save();
         this.renderSidebar();
-        App.nav.goBackFromPlaylist();
+        if (App.state.activeView === 'playlists') this.renderHub();
+        if (App.state.activeView === 'playlist') App.nav.goBackFromPlaylist();
         App.ui.showToast(`Deleted playlist "${pl.name}"`, 'info');
       },
 
@@ -5364,9 +5958,10 @@
         const pl = this.getActive();
         if (!pl || !Array.isArray(pl.tracks) || idx < 0 || idx >= pl.tracks.length) return;
         const [removed] = pl.tracks.splice(idx, 1);
+        this._lastRemoved = { playlistId: pl.id, index: idx, track: removed };
         pl.updatedAt = Date.now();
         this.save();
-        if (App.player && App.player.playbackContext === 'playlist') {
+        if (App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === pl.id) {
           App.player.syncPlaybackQueue(pl.tracks);
           if (App.player.isShuffled && typeof App.player.resetUnplayedTracks === 'function') {
             App.player.resetUnplayedTracks();
@@ -5375,7 +5970,26 @@
         }
         this.renderActive();
         if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
-        App.ui.showToast(`Removed "${(removed && removed.title) || 'Track'}" from "${pl.name}"`, 'info');
+        App.ui.showToast(`Removed "${(removed && removed.title) || 'Track'}" from "${pl.name}"`, 'info', {
+          actionLabel: 'Undo',
+          onAction: () => this.undoLastRemove()
+        });
+      },
+
+      undoLastRemove() {
+        const rec = this._lastRemoved;
+        if (!rec || !rec.track) return;
+        this._lastRemoved = null;
+        const pl = (App.state.playlists || []).find(p => p.id === rec.playlistId);
+        if (!pl) return;
+        const insertAt = Math.min(Math.max(0, rec.index), (pl.tracks || []).length);
+        pl.tracks.splice(insertAt, 0, rec.track);
+        pl.updatedAt = Date.now();
+        this.save();
+        this.renderSidebar();
+        this.renderActiveIfVisible();
+        if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
+        App.ui.showToast(`Restored "${rec.track.title || 'Track'}" to "${pl.name}"`, 'success');
       },
 
       openPickerForCurrent() {
@@ -5403,12 +6017,12 @@
               const hasTrack = pTracks.some(t => App.player && App.player.isSameTrack(t, track));
               const miniArt = this.renderCoverHtml(pTracks, 'text-primary text-[16px]');
               return `
-                <button type="button" onclick="App.playlists.addTrackToByIndex(${idx})" class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-white/5 text-xs font-semibold text-on-surface transition-colors">
+                <button type="button" onclick="App.playlists.addTrackToByIndex(${idx})" class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border ${hasTrack ? 'border-primary/40' : 'border-white/5'} text-xs font-semibold text-on-surface transition-colors">
                   <div class="flex items-center gap-2.5 min-w-0 flex-1">
                     <div class="w-8 h-8 rounded-lg bg-surface-container-highest overflow-hidden shrink-0 flex items-center justify-center">${miniArt}</div>
                     <span class="truncate">${esc(p.name)}</span>
                   </div>
-                  <span class="inline-flex items-center gap-1 text-[11px] shrink-0 ${hasTrack ? 'text-primary font-bold' : 'text-on-surface-variant'}">${hasTrack ? '<span class="material-symbols-outlined text-[15px]">check_circle</span><span>Added</span>' : `${pTracks.length} track${pTracks.length === 1 ? '' : 's'}`}</span>
+                  <span class="inline-flex items-center gap-1 text-[11px] shrink-0 ${hasTrack ? 'text-primary font-bold' : 'text-on-surface-variant'}">${hasTrack ? '<span class="material-symbols-outlined text-[15px]">check_circle</span><span>In Playlist</span>' : `${pTracks.length} track${pTracks.length === 1 ? '' : 's'}`}</span>
                 </button>
               `;
             }).join('');
@@ -5427,12 +6041,19 @@
         if (pl && pl.id) this.addTrackTo(pl.id);
       },
 
-      addTrackTo(playlistId) {
+      addTrackTo(playlistId, opts = {}) {
         const pl = (App.state.playlists || []).find(p => p.id === playlistId);
         if (!pl || !this.pickerTrack) return;
-        const exists = (pl.tracks || []).some(t => App.player && App.player.isSameTrack(t, this.pickerTrack));
-        if (exists) {
-          App.ui.showToast(`Already in "${pl.name}"`, 'info');
+        const existIdx = (pl.tracks || []).findIndex(t => App.player && App.player.isSameTrack(t, this.pickerTrack));
+        if (existIdx >= 0) {
+          pl.tracks.splice(existIdx, 1);
+          pl.updatedAt = Date.now();
+          this.save();
+          this.renderSidebar();
+          if (App.state.activeView === 'playlist' && App.state.activePlaylistId === pl.id) this.renderActive();
+          if (App.state.activeView === 'playlists') this.renderHub();
+          if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
+          if (!opts.silent) App.ui.showToast(`Removed from "${pl.name}"`, 'info');
         } else {
           const cleanTrack = this._sanitizeTrack(this.pickerTrack);
           if (cleanTrack) {
@@ -5441,8 +6062,9 @@
             this.save();
             this.renderSidebar();
             if (App.state.activeView === 'playlist' && App.state.activePlaylistId === pl.id) this.renderActive();
+            if (App.state.activeView === 'playlists') this.renderHub();
             if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
-            App.ui.showToast(`Added to "${pl.name}"`, 'success');
+            if (!opts.silent) App.ui.showToast(`Added to "${pl.name}"`, 'success');
           }
         }
         this.closePicker();
@@ -5456,14 +6078,15 @@
           if (inp) inp.focus();
           return;
         }
-        const pl = this.create(name);
+        const pl = this.create(name, { silent: true });
         if (inp) inp.value = '';
-        this.addTrackTo(pl.id);
+        this.addTrackTo(pl.id, { silent: true });
+        App.ui.showToast(`Created "${pl.name}" and added track`, 'success');
       }
     };
 
     /* ==========================================================
-       MODULE: 5-BAND WEB AUDIO EQUALIZER (Lazy & Same-Origin Safe)
+       MODULE: 5-BAND WEB AUDIO EQUALIZER & LIVE FFT ANALYSER
        ========================================================== */
     App.equalizer = {
       freqs: [85, 250, 950, 3500, 10000],
@@ -5476,14 +6099,37 @@
         rock: [5, 3, -1, 4, 5],
         latenight: [4, 2, 0, -3, -5]
       },
+      presetLabels: {
+        flat: 'Flat (0 dB)',
+        bass: 'Bass Boost',
+        vocal: 'Vocal',
+        electronic: 'Electronic',
+        rock: 'Rock',
+        latenight: 'Late Night',
+        custom: 'Custom Curve'
+      },
       enabled: false,
       preset: 'flat',
       gains: [0, 0, 0, 0, 0],
       filters: [],
       compressor: null,
+      analyser: null,
+      _freqData: null,
       ctx: null,
       connected: false,
       _connectFailed: false,
+
+      isCorsSafeSource(src) {
+        if (!src || typeof src !== 'string') return false;
+        if (src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('/')) return true;
+        try {
+          const parsed = new URL(src, window.location.href);
+          if (parsed.origin === window.location.origin) return true;
+          return ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
+        } catch (_) {
+          return false;
+        }
+      },
 
       init() {
         try {
@@ -5514,7 +6160,11 @@
           App.player.audio.addEventListener('playing', () => this.onAudioPlay());
         }
         const unlock = () => {
-          if (this.enabled) {
+          const audio = App.player && App.player.audio;
+          const curSrc = audio ? (audio.currentSrc || audio.src || '') : '';
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          } else if (this.enabled || (audio && !audio.paused && this.isCorsSafeSource(curSrc))) {
             this.ensureNodes();
             if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
             this.syncFilters();
@@ -5549,14 +6199,25 @@
           });
           if (typeof this.ctx.createDynamicsCompressor === 'function') {
             const comp = this.ctx.createDynamicsCompressor();
-            comp.threshold.value = -2.0;
+            comp.threshold.value = this.enabled ? -2.0 : 0.0;
             comp.knee.value = 6.0;
-            comp.ratio.value = 4.0;
+            comp.ratio.value = this.enabled ? 4.0 : 1.0;
             comp.attack.value = 0.003;
             comp.release.value = 0.15;
             prev.connect(comp);
-            comp.connect(this.ctx.destination);
+            prev = comp;
             this.compressor = comp;
+          }
+          if (typeof this.ctx.createAnalyser === 'function') {
+            const analyser = this.ctx.createAnalyser();
+            analyser.fftSize = 512;
+            analyser.smoothingTimeConstant = 0.72;
+            analyser.minDecibels = -88;
+            analyser.maxDecibels = -10;
+            prev.connect(analyser);
+            analyser.connect(this.ctx.destination);
+            this.analyser = analyser;
+            this._freqData = new Uint8Array(analyser.frequencyBinCount);
           } else {
             prev.connect(this.ctx.destination);
           }
@@ -5570,8 +6231,44 @@
         }
       },
 
+      getSpectrumBands(barCount = 32) {
+        if (!this.connected || !this.analyser || !this._freqData) return null;
+        if (this.ctx && this.ctx.state !== 'running') return null;
+        this.analyser.getByteFrequencyData(this._freqData);
+        const len = this._freqData.length;
+        if (!len) return null;
+        const minBin = 1;
+        const maxBin = Math.max(minBin + 8, Math.min(len - 1, Math.floor(len * 0.78)));
+        const out = new Float32Array(barCount);
+        let maxEnergy = 0;
+        for (let i = 0; i < barCount; i++) {
+          const r0 = i / barCount;
+          const r1 = (i + 1) / barCount;
+          const b0 = Math.min(maxBin, Math.floor(minBin * Math.pow(maxBin / minBin, r0)));
+          const b1 = Math.max(b0, Math.min(maxBin, Math.floor(minBin * Math.pow(maxBin / minBin, r1))));
+          let peak = 0;
+          let sum = 0;
+          let cnt = 0;
+          for (let b = b0; b <= b1; b++) {
+            const val = this._freqData[b] || 0;
+            if (val > peak) peak = val;
+            sum += val;
+            cnt += 1;
+          }
+          const avg = cnt > 0 ? (sum / cnt) : 0;
+          const raw = (peak * 0.65 + avg * 0.35) / 255;
+          const boost = 1 + r0 * 0.35;
+          const level = Math.min(1, raw * boost);
+          if (level > maxEnergy) maxEnergy = level;
+          out[i] = Math.max(0.06, level);
+        }
+        return maxEnergy > 0.015 ? out : null;
+      },
+
       onAudioPlay() {
-        if (this.enabled) {
+        const audio = App.player && App.player.audio;
+        const src = audio ? (audio.currentSrc || audio.src || '') : '';
+        if (this.enabled || this.isCorsSafeSource(src)) {
           this.ensureNodes();
         }
         if (this.ctx && this.ctx.state === 'suspended') {
@@ -5596,7 +6293,7 @@
         const vals = this.presets[key] || this.presets.flat;
         this.preset = key;
         this.gains = [...vals];
-        if (key !== 'flat' && !this.enabled) {
+        if (!this.enabled) {
           this.enabled = true;
           this.ensureNodes();
           if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
@@ -5616,6 +6313,12 @@
         this.syncFilters();
         this.syncButtonsAndNote();
         this.renderCurve();
+      },
+
+      resetBand(idx) {
+        if (idx < 0 || idx >= this.gains.length) return;
+        this.setBand(idx, 0);
+        this.syncUI();
       },
 
       reset() {
@@ -5641,6 +6344,12 @@
             f.gain.value = target;
           }
         });
+        if (this.compressor) {
+          try {
+            this.compressor.ratio.value = this.enabled ? 4.0 : 1.0;
+            this.compressor.threshold.value = this.enabled ? -2.0 : 0.0;
+          } catch (_) {}
+        }
         try {
           localStorage.setItem('beatvault_eq_state_v1', JSON.stringify({
             enabled: this.enabled,
@@ -5710,11 +6419,12 @@
         });
         const note = document.getElementById('eqStatusNote');
         if (note) {
+          const label = this.presetLabels[this.preset] || this.preset;
           note.textContent = (this.enabled && this._connectFailed)
             ? 'Direct Web Audio EQ unavailable for this stream (hardware passthrough active)'
             : (this.enabled
-              ? `Active (${this.preset}) — shaping offline & streamed audio`
-              : 'Studio Direct (Bypass) — turn on or pick a preset');
+              ? `Active (${label}) — shaping offline & streamed audio`
+              : 'Studio Direct (Bypass) — live spectrum active');
         }
       },
 
@@ -5729,7 +6439,7 @@
           return `
             <div class="flex flex-col items-center gap-2 bg-surface-container rounded-xl p-2.5 border border-white/5">
               <span class="text-[10px] font-mono text-primary tabular-nums">${g > 0 ? '+' : ''}${g}dB</span>
-              <input type="range" min="-12" max="12" step="1" value="${g}" aria-label="${lbl} gain" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value); this.style.setProperty('--slider-progress',(((parseFloat(this.value)+12)/24)*100)+'%'); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
+              <input type="range" min="-12" max="12" step="1" value="${g}" aria-label="${lbl} gain" ondblclick="App.equalizer.resetBand(${i})" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value); this.style.setProperty('--slider-progress',(((parseFloat(this.value)+12)/24)*100)+'%'); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
               <span class="text-[10px] font-semibold text-on-surface-variant">${lbl}</span>
             </div>
           `;
@@ -8923,6 +9633,29 @@
         }
       },
 
+      playTrackByPathOrIdx(filePath, fallbackIdx) {
+        const all = App.state.libraryTracks || [];
+        let track = null;
+        if (filePath) {
+          const targetFp = String(filePath).trim().toLowerCase();
+          track = all.find(t => t && ((t.file_path || t.destination_file || '').trim().toLowerCase() === targetFp));
+        }
+        if (!track && typeof fallbackIdx === 'number' && fallbackIdx >= 0) {
+          track = all[fallbackIdx];
+        }
+        if (!track) return;
+        App.player.playbackContext = 'library';
+        if (typeof App.player.syncPlaybackQueue === 'function') {
+          App.player.syncPlaybackQueue(all);
+        }
+        App.player.loadAndPlay(track, 'library');
+        if (App.player.isShuffled && typeof App.player.resetUnplayedTracks === 'function') {
+          App.player.resetUnplayedTracks();
+        }
+        this.render();
+        if (App.state.activeView === 'home' && App.discover) App.discover.renderHome();
+      },
+
       playTrack(idx) {
         const list = (App.state.filteredLibraryTracks && App.state.filteredLibraryTracks.length > 0)
           ? App.state.filteredLibraryTracks
@@ -9811,6 +10544,7 @@
         App.visualizer.stop();
         App.state.currentPlayback = null;
         App.state.playbackQueue = [];
+        App.state.playingPlaylistId = null;
         this.playHistory = [];
         this.unplayedIndices = [];
         this._shuffleInitialized = false;
@@ -10283,6 +11017,12 @@
         if (App.library && Array.isArray(App.state.libraryTracks) && App.state.libraryTracks.length > 0 && typeof App.library.render === 'function') {
           App.library.render();
         }
+        if (App.discover && typeof App.discover.renderIfVisible === 'function') {
+          App.discover.renderIfVisible();
+        }
+        if (App.playlists && typeof App.playlists.renderActiveIfVisible === 'function') {
+          App.playlists.renderActiveIfVisible();
+        }
         App.ui.showToast(added ? `Added "${track.title}" to favorites` : `Removed "${track.title}" from favorites`, added ? 'success' : 'info');
       },
 
@@ -10608,24 +11348,7 @@
         const entries = this.getUpcomingQueueEntries();
         const targetPos = queuePos + delta;
         if (queuePos < 0 || targetPos < 0 || targetPos >= entries.length) return;
-        if (!App.state.playbackQueue || App.state.playbackQueue.length === 0) {
-          this.syncPlaybackQueue(this.getActiveTrackList());
-        }
-        const tracks = App.state.playbackQueue;
-        if (this.isShuffled) {
-          const revA = this.unplayedIndices.length - 1 - queuePos;
-          const revB = this.unplayedIndices.length - 1 - targetPos;
-          const tmp = this.unplayedIndices[revA];
-          this.unplayedIndices[revA] = this.unplayedIndices[revB];
-          this.unplayedIndices[revB] = tmp;
-        } else if (tracks && tracks.length > 0) {
-          const idxA = entries[queuePos].trackIdx;
-          const idxB = entries[targetPos].trackIdx;
-          const tmp = tracks[idxA];
-          tracks[idxA] = tracks[idxB];
-          tracks[idxB] = tmp;
-        }
-        this.syncNowPlayingMetadata();
+        this.moveQueueTrackTo(queuePos, targetPos);
       },
 
       moveQueueTrackTo(fromPos, toPos) {
@@ -10724,6 +11447,7 @@
           };
 
           const autoScrollLoop = () => {
+            rafAutoScroll = 0;
             if (!dragging) return;
             const box = list.getBoundingClientRect();
             const edge = 44;
@@ -10736,9 +11460,11 @@
             if (delta !== 0) {
               const prevTop = list.scrollTop;
               list.scrollTop += delta;
-              if (list.scrollTop !== prevTop) updateTransforms();
+              if (list.scrollTop !== prevTop) {
+                updateTransforms();
+                rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+              }
             }
-            rafAutoScroll = requestAnimationFrame(autoScrollLoop);
           };
 
           const cleanup = (commit) => {
@@ -10776,11 +11502,13 @@
               try {
                 if (handle && handle.setPointerCapture) handle.setPointerCapture(pointerId);
               } catch (_) {}
-              rafAutoScroll = requestAnimationFrame(autoScrollLoop);
             }
             if (dragging) {
               mv.preventDefault();
               updateTransforms();
+              if (!rafAutoScroll) {
+                rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+              }
             }
           };
 
@@ -11218,8 +11946,12 @@
         if (this.playbackContext === 'recommended' && App.state.recommendedTracks && App.state.recommendedTracks.length > 0) {
           return App.state.recommendedTracks;
         }
+        if (this.playbackContext === 'recent' && App.state.recentlyPlayed && App.state.recentlyPlayed.length > 0) {
+          return App.state.recentlyPlayed;
+        }
         if (this.playbackContext === 'playlist' && App.playlists) {
-          const pl = App.playlists.getActive();
+          const targetId = App.state.playingPlaylistId || App.state.activePlaylistId;
+          const pl = (App.state.playlists || []).find(p => p.id === targetId) || App.playlists.getActive();
           if (pl && pl.tracks && pl.tracks.length > 0) return pl.tracks;
         }
         if (this.playbackContext === 'discover' && App.state.discoverTracks && App.state.discoverTracks.length > 0) {
@@ -11360,9 +12092,21 @@
 
       recordRecentlyPlayed(track) {
         if (!track || !track.title) return;
+        const clean = { ...track };
+        if (typeof clean.cover_data_url === 'string' && clean.cover_data_url.startsWith('data:') && clean.cover_data_url.length > 1024) {
+          delete clean.cover_data_url;
+        }
+        delete clean._resolvedStreamUrl;
+        delete clean._streamRetryAttempted;
+        delete clean._localRetryAttempted;
+        delete clean._previewFallbackUsed;
+        delete clean.duplicate_info;
+        delete clean.raw;
+        delete clean.selected;
+        delete clean._cancelledLocally;
         const list = App.state.recentlyPlayed || [];
-        const filtered = list.filter(t => !this.isSameTrack(t, track));
-        filtered.unshift({ ...track });
+        const filtered = list.filter(t => !this.isSameTrack(t, clean));
+        filtered.unshift(clean);
         App.state.recentlyPlayed = filtered.slice(0, 12);
         try {
           localStorage.setItem('beatvault_recently_played', JSON.stringify(App.state.recentlyPlayed));
@@ -11376,6 +12120,7 @@
         const pool = [...(App.state.recentlyPlayed || [])];
         const track = pool[idx];
         if (!track) return;
+        this.playbackContext = 'recent';
         this.syncPlaybackQueue(pool);
         this.loadAndPlay(track, 'recent');
       },
@@ -11442,11 +12187,17 @@
 
       async downloadTrackObject(track) {
         if (!track) return;
+        if (App.state.isCancelling) {
+          App.ui.showToast('Cancelling previous download — please wait', 'warning');
+          return;
+        }
         if (App.state.isDownloading) {
           App.ui.showToast('Another download is currently running. Check Downloads.', 'info');
           return;
         }
-        const folder = App.state.settings.destinationFolder || App.state.settings.destination_folder || '';
+        const folder = (App.queue && typeof App.queue._resolveDestinationFolder === 'function')
+          ? await App.queue._resolveDestinationFolder()
+          : (App.state.settings.destinationFolder || App.state.settings.destination_folder || '');
         const quality = App.state.settings.audioQuality || App.state.settings.audio_quality || '192';
         const template = App.state.settings.filenameTemplate || 'title_artist';
         const embedLyrics = App.state.settings.embedLyrics !== false;
@@ -11454,8 +12205,17 @@
         const embedArtwork = App.state.settings.embedArtwork !== false;
         const autoSkipDupes = App.state.settings.autoSkipDupes !== false;
         const concurrency = App.state.settings.concurrency || 2;
+        const qLabel = quality === 'flac' ? 'FLAC' : `${quality}kbps`;
 
-        const isolatedList = [{ ...track, index: 1, status: 'queued', status_message: 'Queued...', progress: 0 }];
+        const isolatedList = [{
+          ...track,
+          index: 1,
+          _uid: 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          status: 'queued',
+          status_message: 'Queued...',
+          progress: 0,
+          quality: qLabel
+        }];
         App.state.activeTasks = isolatedList;
         App.state.isDownloading = true;
         App.state.isPaused = false;
@@ -11464,6 +12224,8 @@
           App.queue.updateTelemetry();
         }
         this.syncDownloadButtons();
+        if (App.discover) App.discover.renderIfVisible();
+        if (App.playlists) App.playlists.renderActiveIfVisible();
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.start_download) {
           try {
@@ -11485,14 +12247,26 @@
               App.state.isDownloading = false;
               App.state.activeTasks = [];
               this.syncDownloadButtons();
+              if (App.queue) { App.queue.renderActiveTasks(); App.queue.updateTelemetry(); }
+              if (App.discover) App.discover.renderIfVisible();
+              if (App.playlists) App.playlists.renderActiveIfVisible();
               App.ui.showToast((res && res.error) || 'Failed to start download', 'error');
             }
           } catch (e) {
             App.state.isDownloading = false;
             App.state.activeTasks = [];
             this.syncDownloadButtons();
+            if (App.queue) { App.queue.renderActiveTasks(); App.queue.updateTelemetry(); }
+            if (App.discover) App.discover.renderIfVisible();
+            if (App.playlists) App.playlists.renderActiveIfVisible();
             App.ui.showToast('Download error: ' + e.message, 'error');
           }
+        } else {
+          App.state.isDownloading = false;
+          App.state.activeTasks = [];
+          this.syncDownloadButtons();
+          if (App.queue) { App.queue.renderActiveTasks(); App.queue.updateTelemetry(); }
+          App.ui.showToast('Download engine unavailable right now', 'error');
         }
       },
 
@@ -12505,11 +13279,16 @@
       },
 
       getCurrentBandLevel(idx, totalBars) {
-        const audio = App.player && App.player.audio;
         const bands = 32;
+        const mappedBand = Math.min(bands - 1, Math.floor((idx / Math.max(1, totalBars)) * bands));
+        if (this._liveBands32 && this._liveBands32.length === bands) {
+          const target = Math.max(0.06, this._liveBands32[mappedBand]);
+          this.smoothedBars[mappedBand] = this.smoothedBars[mappedBand] * 0.36 + target * 0.64;
+          return this.smoothedBars[mappedBand];
+        }
+        const audio = App.player && App.player.audio;
         if (this.spectrumFrames && audio && !isNaN(audio.currentTime)) {
           const frameIdx = Math.floor(audio.currentTime * this.spectrumFps);
-          const mappedBand = Math.min(bands - 1, Math.floor((idx / totalBars) * bands));
           const offset = frameIdx * bands + mappedBand;
           if (offset >= 0 && offset < this.spectrumFrames.length) {
             const target = Math.max(0.08, this.spectrumFrames[offset]);
@@ -12551,6 +13330,9 @@
 
       draw() {
         const accentPrimary = this.cachedAccentPrimary || '#53e076';
+        this._liveBands32 = (App.equalizer && typeof App.equalizer.getSpectrumBands === 'function')
+          ? App.equalizer.getSpectrumBands(32)
+          : null;
 
         if (this.ctx && this.canvas) {
           const w = this.canvas.width;
@@ -12737,7 +13519,7 @@
           let res = null;
           try {
             if (!window.pywebview || !window.pywebview.api || window.__beatvaultMockPywebview || !window.pywebview.api.check_for_updates) {
-              res = { success: true, update_available: false, current_version: '1.8.2', latest_version: '1.8.2' };
+              res = { success: true, update_available: false, current_version: '1.8.3', latest_version: '1.8.3' };
             } else {
               res = await window.pywebview.api.check_for_updates(this._checkManualRequested);
             }
@@ -12772,7 +13554,7 @@
             if (isMan) App.ui.showToast(res.error || 'Could not check for updates', 'error');
           } else {
             if (settingsUpdStatus) {
-              const curV = (res && res.current_version) || '1.8.2';
+              const curV = (res && res.current_version) || '1.8.3';
               const curB = Number((res && res.current_build_number) || 0);
               settingsUpdStatus.textContent = (res && res.status_message) || `Up to date • Running BeatVault v${curV}${curB > 0 ? ' (Build #' + curB + ')' : ''}`;
             }
@@ -12935,7 +13717,7 @@
         const subEl = document.getElementById('modalUpdateSubtitle');
         if (subEl) {
           subEl.textContent = isSameVer
-            ? `A newer build inside v${rel.latest_version || '1.8.2'} is ready to install`
+            ? `A newer build inside v${rel.latest_version || '1.8.3'} is ready to install`
             : 'A new stable studio release is ready';
         }
         const latestLabelEl = document.getElementById('modalLatestLabel');
@@ -13225,6 +14007,8 @@
 
           // Contain Tab cycle strictly inside open dialog modals
           if (e.key === 'Tab') {
+            const topDialog = document.querySelector('dialog[open]');
+            if (topDialog) return;
             const npModal = (App.state.lyrics && App.state.lyrics.isOpen) ? document.getElementById('nowPlayingModal') : null;
             const activeDialog = isDupOpen ? dup : (isRstOpen ? rst : (isUpdOpen ? upd : npModal));
             if (activeDialog) {
@@ -13282,7 +14066,11 @@
             if (App.state.lyrics && App.state.lyrics.isOpen) return;
             e.preventDefault();
             let searchTarget = null;
-            if (App.state.activeView === 'inspector') {
+            if (App.state.activeView === 'discover') {
+              searchTarget = document.getElementById('discoverSearchInput');
+            } else if (App.state.activeView === 'playlists') {
+              searchTarget = document.getElementById('playlistsSearchInput');
+            } else if (App.state.activeView === 'inspector') {
               const inspContent = document.getElementById('inspectorContent');
               if (inspContent && !inspContent.classList.contains('hidden')) {
                 searchTarget = document.getElementById('inspectorSearchInput');
@@ -13465,7 +14253,7 @@
         }
       },
 
-      showToast(message, type = 'info') {
+      showToast(message, type = 'info', options = {}) {
         const container = document.getElementById('toastContainer');
         if (!container) return;
 
@@ -13493,8 +14281,19 @@
         toast.className = `flex items-center gap-3 px-4 py-3 rounded-2xl bg-surface-container-high/95 backdrop-blur-xl border ${borderColor} shadow-2xl text-xs font-semibold text-on-surface transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
         toast.innerHTML = `
           <span class="material-symbols-outlined text-[18px]">${iconName}</span>
-          <span class="leading-normal">${this.escapeHtml(message)}</span>
+          <span class="leading-normal flex-1">${this.escapeHtml(message)}</span>
         `;
+        if (options && options.actionLabel && typeof options.onAction === 'function') {
+          const actBtn = document.createElement('button');
+          actBtn.type = 'button';
+          actBtn.className = 'px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary text-[11px] font-bold shrink-0 transition-colors';
+          actBtn.textContent = options.actionLabel;
+          actBtn.addEventListener('click', () => {
+            try { options.onAction(); } catch (_) {}
+            toast.remove();
+          });
+          toast.appendChild(actBtn);
+        }
 
         container.appendChild(toast);
         requestAnimationFrame(() => {
@@ -13504,7 +14303,7 @@
         setTimeout(() => {
           toast.classList.add('translate-y-2', 'opacity-0');
           setTimeout(() => toast.remove(), 300);
-        }, 3200);
+        }, options && options.actionLabel ? 5200 : 3200);
       },
 
       showDuplicateModal(track, dupInfo) {
@@ -13624,7 +14423,8 @@
               }
               App.queue.updateTelemetry({ sampleSparkline: true });
               if (App.player && typeof App.player.syncDownloadButtons === 'function') App.player.syncDownloadButtons();
-              if (App.state.activeView === 'discover' && App.discover) App.discover.render();
+              if (App.discover) App.discover.renderIfVisible();
+              if (App.playlists) App.playlists.renderActiveIfVisible();
             }
           }
           break;
@@ -13809,9 +14609,9 @@
           async get_online_stream_url(title, artist, track_id, url) { return { success: false, stream_url: null }; },
           async get_lyrics() { return { success: true, synced_lyrics: SAMPLE_LRC }; },
           async save_lyrics_offset() { return { success: true, synced: SAMPLE_LRC }; },
-          async check_for_updates() { return { success: true, update_available: false, current_version: '1.8.2' }; },
+          async check_for_updates() { return { success: true, update_available: false, current_version: '1.8.3' }; },
           async open_release_page() { return { success: true }; },
-          async get_version_info() { return { success: true, info: { version: '1.8.2' } }; },
+          async get_version_info() { return { success: true, info: { version: '1.8.3' } }; },
           async scan_duplicates(tracks, folder) { return { success: true, duplicate_count: 0, tracks: tracks }; },
           async get_library_tracks() {
             return { success: true, folder: '', tracks: (window.App && window.App.state) ? window.App.state.libraryTracks : [], stats: { total_tracks: 0, total_bytes: 0, flac_bytes: 0, mp3_bytes: 0, cache_bytes: 0, flac_count: 0 } };

@@ -1748,6 +1748,7 @@ class AppAPI:
         category: str = "trending",
         limit: int = 24,
         region: str = "us",
+        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         """Discovers curated region charts or searches online tracks without API keys."""
         try:
@@ -1756,6 +1757,7 @@ class AppAPI:
                 category=category,
                 limit=limit,
                 region=region,
+                force_refresh=bool(force_refresh),
             )
         except Exception as e:
             logger.error(f"Discovery failed: {e}")

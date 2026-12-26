@@ -1357,7 +1357,8 @@
         padding: 10px 10px;
         gap: 6px;
       }
-      .header-status-pill {
+      .header-status-pill,
+      .header-update-pill {
         padding: 4px 8px;
         font-size: 10px;
       }
@@ -1365,9 +1366,26 @@
         padding: 6px 8px;
         gap: 4px;
       }
-      #miniNextBtn {
+      .mini-art {
         width: 38px;
-        min-inline-size: 38px;
+        height: 38px;
+      }
+      .mini-title {
+        font-size: 12.5px;
+      }
+      .mini-sub {
+        font-size: 10.5px;
+      }
+      #miniNextBtn {
+        width: 40px;
+        min-inline-size: 40px;
+      }
+      .home-hero-card {
+        padding: 14px 12px;
+      }
+      .discover-row {
+        padding: 8px 9px;
+        gap: 8px;
       }
     }
 
@@ -2108,7 +2126,7 @@
     .seg-flac { background: #38bdf8; }
     .seg-cache { background: #f59e0b; }
 
-    /* Home, Discover, Playlists, Equalizer & Up Next (v1.8.2) */
+    /* Home, Discover, Playlists, Equalizer & Up Next (v1.8.3) */
     .home-hero-card {
       background:
         radial-gradient(circle at top right, var(--accent-soft), transparent 58%),
@@ -2316,14 +2334,23 @@
     .home-region-strip {
       display: flex;
       gap: 6px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
       margin-bottom: 10px;
+      padding-bottom: 2px;
+    }
+
+    .home-region-strip::-webkit-scrollbar {
+      display: none;
     }
 
     .home-region-strip .chip-btn {
-      min-block-size: 40px;
+      min-block-size: 38px;
       padding: 0 12px;
       font-size: 11px;
+      flex-shrink: 0;
     }
 
     .pl-hero-card {
@@ -2739,7 +2766,29 @@
       margin: 10px 0 6px;
     }
 
+    .eq-grid-wrap {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      margin: 8px 0 12px;
+    }
+
+    .eq-axis-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 12px 2px 30px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      user-select: none;
+      flex-shrink: 0;
+    }
+
     .eq-grid {
+      flex: 1;
+      min-width: 0;
       position: relative;
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2748,7 +2797,6 @@
       border-radius: 16px;
       background: var(--bg-void);
       border: 1px solid var(--border);
-      margin: 8px 0 12px;
     }
 
     .eq-grid::before {
@@ -2758,6 +2806,72 @@
       top: 50%;
       border-top: 1px dashed rgba(255, 255, 255, 0.14);
       pointer-events: none;
+    }
+
+    .home-pill-btn {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .home-pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .home-offline-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      margin-bottom: 14px;
+    }
+
+    .home-feed-stack {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .home-feed-stack.is-offline #homeVaultSection { order: -3; }
+    .home-feed-stack.is-offline #homePlaylistsSection { order: -2; }
+    .home-feed-stack.is-offline #homeRecentsSection { order: -1; }
+
+    .bv-btn-busy {
+      opacity: 0.72;
+      pointer-events: none;
+    }
+
+    .npq-play-btn {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      padding: 2px 0;
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .pl-reorder-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .pl-reorder-btn {
+      min-inline-size: 36px;
+      min-block-size: 40px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-void);
+      color: var(--text-secondary);
     }
 
     #npQueueList, #atpList {
@@ -2947,7 +3061,7 @@
       <img src="assets/icon-192.png" alt="BeatVault logo" class="brand-logo">
       <div class="truncate">
         <div class="brand-title">BEATVAULT</div>
-        <div class="brand-sub" id="versionTag">ANDROID v1.8.2</div>
+        <div class="brand-sub" id="versionTag">ANDROID v1.8.3</div>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -2972,8 +3086,8 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div class="section-kicker" style="margin:0;">Mobile Command Center</div>
           <div style="display:flex;align-items:center;gap:6px;">
-            <span id="homePlaylistsCountPill" class="badge-mini">0 Playlists</span>
-            <span id="homeVaultPill" class="badge-mini">0 Offline Songs</span>
+            <button type="button" id="homePlaylistsCountPill" class="badge-mini home-pill-btn">0 Playlists</button>
+            <button type="button" id="homeVaultPill" class="badge-mini home-pill-btn">0 Offline Songs</button>
           </div>
         </div>
         <h1 id="home-heading" style="margin:6px 0 4px;">Good Evening</h1>
@@ -2985,6 +3099,14 @@
         </div>
       </div>
 
+      <div id="homeOfflineBanner" class="home-offline-banner hidden" role="status">
+        <div style="min-width:0;flex:1;">
+          <div class="mono" style="font-size:10px;color:var(--warn);font-weight:700;text-transform:uppercase;letter-spacing:.06em;">Offline Mode Active</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">No internet connection — prioritizing your saved Vault songs &amp; Playlists.</div>
+        </div>
+        <button type="button" id="homeOfflineRetryBtn" class="btn-ghost" style="min-block-size:38px;padding:0 12px;font-size:11px;flex-shrink:0;">Retry</button>
+      </div>
+
       <div id="homeInspectResumeBanner" class="inspector-quick-banner hidden">
         <div style="min-width:0;flex:1;">
           <div class="mono" style="font-size:10px;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;">Loaded Tracklist Ready</div>
@@ -2993,62 +3115,64 @@
         <button type="button" id="homeInspectResumeBtn" class="btn-primary" style="min-block-size:38px;padding:0 12px;font-size:12px;">Inspect</button>
       </div>
 
-      <div id="homeRecentsSection" class="card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <h2 style="margin:0;">Recently Played</h2>
-          <span class="mono" style="font-size:10px;color:var(--text-muted);" id="homeRecentsCount">0</span>
-        </div>
-        <div id="homeRecentsList" class="h-scroll-strip"></div>
-      </div>
-
-      <div id="homeForYouSection" class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-          <div style="min-width:0;flex:1 1 160px;">
-            <div class="section-kicker" style="margin-bottom:2px;">Personalized For You</div>
-            <h2 style="margin:0;">Made For You</h2>
-            <div id="homeForYouSub" class="truncate" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Curating based on your listening taste...</div>
+      <div id="homeFeedStack" class="home-feed-stack">
+        <div id="homeRecentsSection" class="card hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Recently Played</h2>
+            <span class="mono" style="font-size:10px;color:var(--text-muted);" id="homeRecentsCount">0</span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-            <button type="button" id="homeRefreshForYouBtn" class="btn-ghost" style="min-block-size:40px;padding:0 12px;font-size:12px;">Refresh</button>
-            <button type="button" id="homePlayForYouBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play Mix</button>
+          <div id="homeRecentsList" class="h-scroll-strip"></div>
+        </div>
+
+        <div id="homeForYouSection" class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1 1 160px;">
+              <div class="section-kicker" style="margin-bottom:2px;">Personalized For You</div>
+              <h2 style="margin:0;">Made For You</h2>
+              <div id="homeForYouSub" class="truncate" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Curating based on your listening taste...</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" id="homeRefreshForYouBtn" class="btn-ghost" style="min-block-size:40px;padding:0 12px;font-size:12px;">Refresh</button>
+              <button type="button" id="homePlayForYouBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play Mix</button>
+            </div>
           </div>
+          <div id="homeForYouList" class="h-scroll-strip"></div>
         </div>
-        <div id="homeForYouList" class="h-scroll-strip"></div>
-      </div>
 
-      <div id="homePlaylistsSection" class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <h2 style="margin:0;">Your Playlists</h2>
-          <button type="button" id="homeNewPlaylistBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">+ New Playlist</button>
-        </div>
-        <div id="homePlaylistsList" class="h-scroll-strip"></div>
-        <p id="homePlaylistsEmpty" class="subtitle" style="margin:2px 0 0;font-size:12px;">Create custom mobile playlists across offline vault and online cloud tracks.</p>
-      </div>
-
-      <div id="homeTrendingSection" class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-          <div style="min-width:0;flex:1;">
-            <h2 style="margin:0;">Trending Now</h2>
-            <div id="homeTrendingSub" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">REGION: INDIA · APPLE MUSIC CHARTS</div>
+        <div id="homePlaylistsSection" class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Your Playlists</h2>
+            <button type="button" id="homeNewPlaylistBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">+ New Playlist</button>
           </div>
-          <button type="button" id="homeSeeAllDiscoverBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">See All</button>
+          <div id="homePlaylistsList" class="h-scroll-strip"></div>
+          <p id="homePlaylistsEmpty" class="subtitle" style="margin:2px 0 0;font-size:12px;">Create custom mobile playlists across offline vault and online cloud tracks.</p>
         </div>
-        <div class="home-region-strip" role="group" aria-label="Home Chart Region">
-          <button type="button" class="chip-btn discover-region-btn" data-region="in" aria-pressed="true">India</button>
-          <button type="button" class="chip-btn discover-region-btn" data-region="us" aria-pressed="false">Global / US</button>
-          <button type="button" class="chip-btn discover-region-btn" data-region="gb" aria-pressed="false">UK</button>
-          <button type="button" class="chip-btn discover-region-btn" data-region="kr" aria-pressed="false">Korea</button>
-          <button type="button" class="chip-btn discover-region-btn" data-region="jp" aria-pressed="false">Japan</button>
-        </div>
-        <div id="homeTrendingList" class="h-scroll-strip"></div>
-      </div>
 
-      <div id="homeVaultSection" class="card hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <h2 style="margin:0;">Jump Back In (Vault)</h2>
-          <button type="button" id="homeOpenVaultBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">Library</button>
+        <div id="homeTrendingSection" class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <div style="min-width:0;flex:1;">
+              <h2 style="margin:0;">Trending Now</h2>
+              <div id="homeTrendingSub" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">REGION: INDIA · APPLE MUSIC CHARTS</div>
+            </div>
+            <button type="button" id="homeSeeAllDiscoverBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">See All</button>
+          </div>
+          <div class="home-region-strip" role="group" aria-label="Home Chart Region">
+            <button type="button" class="chip-btn discover-region-btn" data-region="in" aria-pressed="true">India</button>
+            <button type="button" class="chip-btn discover-region-btn" data-region="us" aria-pressed="false">Global / US</button>
+            <button type="button" class="chip-btn discover-region-btn" data-region="gb" aria-pressed="false">UK</button>
+            <button type="button" class="chip-btn discover-region-btn" data-region="kr" aria-pressed="false">Korea</button>
+            <button type="button" class="chip-btn discover-region-btn" data-region="jp" aria-pressed="false">Japan</button>
+          </div>
+          <div id="homeTrendingList" class="h-scroll-strip"></div>
         </div>
-        <div id="homeVaultList" class="h-scroll-strip"></div>
+
+        <div id="homeVaultSection" class="card hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Jump Back In (Vault)</h2>
+            <button type="button" id="homeOpenVaultBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">Library</button>
+          </div>
+          <div id="homeVaultList" class="h-scroll-strip"></div>
+        </div>
       </div>
     </section>
 
@@ -3108,13 +3232,12 @@
             </div>
             <div id="discoverResultsMeta" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">Loading tracks...</div>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-            <button type="button" id="discoverShuffleBtn" class="btn-ghost" style="min-block-size:40px;padding:0 11px;font-size:12px;" aria-label="Shuffle Discover charts" disabled>Shuffle</button>
-            <button type="button" id="discoverPlayAllBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play All</button>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+            <button type="button" id="discoverHideSavedBtn" class="chip-btn" style="min-block-size:38px;padding:0 11px;font-size:11px;" aria-pressed="false">Unarchived</button>
+            <button type="button" id="discoverSavePlaylistBtn" class="btn-ghost" style="min-block-size:38px;padding:0 11px;font-size:11px;" disabled>+ Playlist</button>
+            <button type="button" id="discoverShuffleBtn" class="btn-ghost" style="min-block-size:38px;padding:0 11px;font-size:12px;" aria-label="Shuffle Discover charts" disabled>Shuffle</button>
+            <button type="button" id="discoverPlayAllBtn" class="btn-primary" style="min-block-size:38px;padding:0 14px;font-size:12px;" disabled>Play All</button>
           </div>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <button type="button" id="discoverHideSavedBtn" class="chip-btn" style="min-block-size:40px;padding:0 12px;font-size:11px;" aria-pressed="false">Unarchived Only</button>
         </div>
 
         <div id="discoverSpotlight" class="hidden"></div>
@@ -3456,18 +3579,20 @@
           </div>
         </div>
 
-        <div class="lib-ratio-bar" aria-hidden="true">
-          <div id="libRatioMp3" class="lib-ratio-mp3" style="width:0%"></div>
-          <div id="libRatioFlac" class="lib-ratio-flac" style="width:0%"></div>
-        </div>
-        <div id="libRatioLegend" class="mono" style="display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--text-secondary);margin-top:5px;">
-          <span>MP3 0%</span>
-          <span>FLAC 0%</span>
-        </div>
+        <div id="libVaultAnalytics">
+          <div class="lib-ratio-bar" aria-hidden="true">
+            <div id="libRatioMp3" class="lib-ratio-mp3" style="width:0%"></div>
+            <div id="libRatioFlac" class="lib-ratio-flac" style="width:0%"></div>
+          </div>
+          <div id="libRatioLegend" class="mono" style="display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--text-secondary);margin-top:5px;">
+            <span>MP3 0%</span>
+            <span>FLAC 0%</span>
+          </div>
 
-        <div id="libActionsRow" style="display:flex;gap:8px;margin-top:12px;">
-          <button type="button" id="playAllLibBtn" class="btn-primary" style="flex:1;">Play All (0)</button>
-          <button type="button" id="shuffleAllLibBtn" class="btn-ghost" style="flex:1;min-block-size:46px;">Shuffle All</button>
+          <div id="libActionsRow" style="display:flex;gap:8px;margin-top:12px;">
+            <button type="button" id="playAllLibBtn" class="btn-primary" style="flex:1;">Play All (0)</button>
+            <button type="button" id="shuffleAllLibBtn" class="btn-ghost" style="flex:1;min-block-size:46px;">Shuffle All</button>
+          </div>
         </div>
       </div>
 
@@ -3493,10 +3618,10 @@
 
         <div class="chip-row" role="group" aria-label="Library filters">
           <button type="button" class="chip-btn lib-filter" data-filter="all" aria-pressed="true">All Songs <span class="chip-count" data-lib-count="all">0</span></button>
+          <button type="button" class="chip-btn lib-filter" data-filter="playlists" aria-pressed="false">Playlists <span class="chip-count" data-lib-count="playlists">0</span></button>
           <button type="button" class="chip-btn lib-filter" data-filter="favorites" aria-pressed="false">Favorites <span class="chip-count" data-lib-count="favorites">0</span></button>
           <button type="button" class="chip-btn lib-filter" data-filter="flac" aria-pressed="false">FLAC Only <span class="chip-count" data-lib-count="flac">0</span></button>
           <button type="button" class="chip-btn lib-filter" data-filter="lyrics" aria-pressed="false">Synced Lyrics <span class="chip-count" data-lib-count="lyrics">0</span></button>
-          <button type="button" class="chip-btn lib-filter" data-filter="playlists" aria-pressed="false">Playlists <span class="chip-count" data-lib-count="playlists">0</span></button>
         </div>
         <div id="libStatusRow" class="lib-status-bar hidden">
           <span id="libStatusSummary">Showing 0 tracks</span>
@@ -3731,6 +3856,16 @@
       </div>
 
       <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="min-width:0;flex:1 1 170px;">
+            <h2 style="margin:0 0 4px;">5-Band Studio Equalizer</h2>
+            <p class="subtitle" style="margin:0;font-size:12px;">Tune frequencies from 85 Hz bass to 10 kHz brilliance for streams &amp; local tracks.</p>
+          </div>
+          <button type="button" id="settingsOpenEqBtn" class="btn-primary" style="min-block-size:44px;padding:0 14px;font-size:12px;flex-shrink:0;">Open Studio EQ</button>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>Studio Accent Theme</h2>
         <div class="theme-grid" role="group" aria-label="App theme accent">
           <button type="button" class="theme-card theme-btn" data-accent="green" aria-pressed="true">
@@ -3769,11 +3904,11 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="font-weight:800;">BeatVault Android</div>
-            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.8.2 · Native Audio Core + FFmpegKit JNI</div>
+            <div class="mono" style="font-size:11px;color:var(--text-secondary);" id="aboutVersionLabel">v1.8.3 · Native Audio Core + FFmpegKit JNI</div>
           </div>
           <button type="button" id="checkUpdateBtn" class="btn-ghost">Check Updates</button>
         </div>
-        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.8.2</div>
+        <div id="updateStatusLine" class="subtitle" style="margin:8px 0 0;font-size:12px;">Auto-check active · Current v1.8.3</div>
         <button type="button" id="updatePreviewNotes" class="update-preview-pill hidden">
           <span id="updatePreviewText"></span>
           <span class="mono" style="color:var(--accent);flex-shrink:0;" aria-hidden="true">›</span>
@@ -3991,13 +4126,16 @@
       <div id="npQueueBackdrop" class="np-queue-backdrop hidden" aria-hidden="true"></div>
       <section id="npQueueSheet" class="np-queue-sheet hidden" aria-labelledby="npQueueHeading" inert>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:6px;">
-          <div>
+          <div style="min-width:0;flex:1;">
             <div class="mono" style="font-size:10px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em;">Playback Queue</div>
             <h2 id="npQueueHeading" style="font-size:16px;margin:2px 0 0;">Up Next (0)</h2>
           </div>
-          <button type="button" id="npQueueCloseBtn" class="icon-btn" aria-label="Close queue">
-            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <button type="button" id="npQueueSavePlaylistBtn" class="btn-ghost" style="min-block-size:36px;padding:0 10px;font-size:11px;display:none;">+ Playlist</button>
+            <button type="button" id="npQueueCloseBtn" class="icon-btn" aria-label="Close queue">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
         </div>
         <div id="npQueueList" class="np-queue-list"></div>
       </section>
@@ -4081,7 +4219,7 @@
       <div style="display:flex;gap:8px;margin-bottom:12px;">
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;">
           <div class="stat-lbl">Installed</div>
-          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.8.2</div>
+          <div class="mono" id="updCurrentVer" style="font-size:13px;font-weight:700;">v1.8.3</div>
         </div>
         <div class="stat-box" style="flex:1;text-align:left;padding:8px 10px;border-color:var(--accent-border);background:var(--accent-soft);">
           <div id="updLatestLabel" class="stat-lbl" style="color:var(--accent);">New Version</div>
@@ -4183,37 +4321,47 @@
         <svg id="eqCurveSvg" viewBox="0 0 300 62" style="width:100%;height:56px;display:block;overflow:visible;" aria-hidden="true"></svg>
       </div>
 
-      <div class="eq-grid">
-        <div class="eq-band-col">
-          <span class="eq-band-db" data-eq-val="0">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="0" min="-12" max="12" step="1" value="0" aria-label="85 Hz Bass">
-          <span class="eq-band-freq">85Hz</span>
+      <div class="eq-grid-wrap">
+        <div class="eq-axis-col" aria-hidden="true">
+          <span>+12</span>
+          <span>0 dB</span>
+          <span>-12</span>
         </div>
-        <div class="eq-band-col">
-          <span class="eq-band-db" data-eq-val="1">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="1" min="-12" max="12" step="1" value="0" aria-label="250 Hz Warmth">
-          <span class="eq-band-freq">250Hz</span>
-        </div>
-        <div class="eq-band-col">
-          <span class="eq-band-db" data-eq-val="2">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="2" min="-12" max="12" step="1" value="0" aria-label="950 Hz Mid">
-          <span class="eq-band-freq">950Hz</span>
-        </div>
-        <div class="eq-band-col">
-          <span class="eq-band-db" data-eq-val="3">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="3" min="-12" max="12" step="1" value="0" aria-label="3.5 kHz Presence">
-          <span class="eq-band-freq">3.5kHz</span>
-        </div>
-        <div class="eq-band-col">
-          <span class="eq-band-db" data-eq-val="4">0 dB</span>
-          <input type="range" class="eq-band-slider" data-eq-band="4" min="-12" max="12" step="1" value="0" aria-label="10 kHz Brilliance">
-          <span class="eq-band-freq">10kHz</span>
+        <div class="eq-grid">
+          <div class="eq-band-col">
+            <span class="eq-band-db" data-eq-val="0">0 dB</span>
+            <input type="range" class="eq-band-slider" data-eq-band="0" min="-12" max="12" step="1" value="0" aria-label="85 Hz Bass">
+            <span class="eq-band-freq">85Hz</span>
+          </div>
+          <div class="eq-band-col">
+            <span class="eq-band-db" data-eq-val="1">0 dB</span>
+            <input type="range" class="eq-band-slider" data-eq-band="1" min="-12" max="12" step="1" value="0" aria-label="250 Hz Warmth">
+            <span class="eq-band-freq">250Hz</span>
+          </div>
+          <div class="eq-band-col">
+            <span class="eq-band-db" data-eq-val="2">0 dB</span>
+            <input type="range" class="eq-band-slider" data-eq-band="2" min="-12" max="12" step="1" value="0" aria-label="950 Hz Mid">
+            <span class="eq-band-freq">950Hz</span>
+          </div>
+          <div class="eq-band-col">
+            <span class="eq-band-db" data-eq-val="3">0 dB</span>
+            <input type="range" class="eq-band-slider" data-eq-band="3" min="-12" max="12" step="1" value="0" aria-label="3.5 kHz Presence">
+            <span class="eq-band-freq">3.5kHz</span>
+          </div>
+          <div class="eq-band-col">
+            <span class="eq-band-db" data-eq-val="4">0 dB</span>
+            <input type="range" class="eq-band-slider" data-eq-band="4" min="-12" max="12" step="1" value="0" aria-label="10 kHz Brilliance">
+            <span class="eq-band-freq">10kHz</span>
+          </div>
         </div>
       </div>
 
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button type="button" id="eqResetBtn" class="btn-ghost">Reset Flat</button>
-        <button type="button" id="eqDoneBtn" class="btn-primary">Done</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span class="mono" style="font-size:10px;color:var(--text-muted);">Double-tap slider or freq to zero</span>
+        <div style="display:flex;gap:8px;margin-left:auto;">
+          <button type="button" id="eqResetBtn" class="btn-ghost">Flat (0 dB)</button>
+          <button type="button" id="eqDoneBtn" class="btn-primary">Done</button>
+        </div>
       </div>
     </div>
   </dialog>
@@ -4306,6 +4454,7 @@
         recentPlays: [],
         upNextQueue: [],
         playlists: [],
+        deletedPlaylistIds: {},
         activePlaylistId: '',
         playlistReorderMode: false,
         playlistFormMode: { mode: 'create', playlistId: '', initialTracks: [] },
@@ -4316,6 +4465,8 @@
           query: '',
           tracks: [],
           trendingTracks: [],
+          trendingError: '',
+          trendingLoading: false,
           hideSaved: false,
           title: 'Top Charts',
           loading: false,
@@ -4339,6 +4490,8 @@
           source: null,
           filters: [],
           compressor: null,
+          analyser: null,
+          freqData: null,
           wired: false
         },
         player: {
@@ -4579,14 +4732,29 @@
       })();
       window.BeatVaultLoader = BeatVaultLoader;
 
-      function showToast(msg, urgent) {
+      function showToast(msg, urgent, opts) {
         var t = el('toast');
         if (!t) return;
-        t.textContent = String(msg || '');
+        t.replaceChildren();
+        var span = document.createElement('span');
+        span.textContent = String(msg || '');
+        t.appendChild(span);
+        if (opts && typeof opts.onUndo === 'function') {
+          var undoBtn = document.createElement('button');
+          undoBtn.type = 'button';
+          undoBtn.textContent = opts.undoLabel || 'Undo';
+          undoBtn.style.cssText = 'margin-left:10px;padding:3px 10px;border-radius:999px;border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:12px;cursor:pointer;min-block-size:30px;';
+          undoBtn.addEventListener('click', function () {
+            window.clearTimeout(toastTimer);
+            t.classList.add('hidden');
+            try { opts.onUndo(); } catch (_) {}
+          });
+          t.appendChild(undoBtn);
+        }
         t.classList.remove('hidden');
         announce(msg, urgent);
         window.clearTimeout(toastTimer);
-        toastTimer = window.setTimeout(function () { t.classList.add('hidden'); }, 3000);
+        toastTimer = window.setTimeout(function () { t.classList.add('hidden'); }, (opts && typeof opts.onUndo === 'function') ? 4500 : 3000);
       }
 
       function formatTime(sec) {
@@ -4716,6 +4884,13 @@
           if (Array.isArray(upl)) App.playlists = upl;
         } catch (_) {}
         try {
+          var dpl = JSON.parse(localStorage.getItem('bv_deleted_playlist_ids_v1') || '{}');
+          if (dpl && typeof dpl === 'object') App.deletedPlaylistIds = dpl;
+        } catch (_) {}
+        try {
+          App.discover.hideSaved = localStorage.getItem('bv_discover_hide_saved_v1') === '1';
+        } catch (_) {}
+        try {
           var eqp = JSON.parse(localStorage.getItem('bv_eq_v1') || '{}');
           if (eqp && typeof eqp === 'object') {
             App.eq.enabled = Boolean(eqp.enabled);
@@ -4801,7 +4976,7 @@
       }
 
       /* ================================================================
-         HOME, DISCOVER, PLAYLISTS, UP NEXT & 5-BAND EQUALIZER (v1.8.2)
+         HOME, DISCOVER, PLAYLISTS, UP NEXT & 5-BAND EQUALIZER (v1.8.3)
          ================================================================ */
       var REGION_LABELS = {
         in: 'India',
@@ -4870,11 +5045,15 @@
       function findActiveDownloadForTrack(track) {
         if (!track) return null;
         var tk = normalizeTrackKeyPart(track.title);
+        var ak = normalizeTrackKeyPart(track.artist);
         return App.queueActive.find(function (q) {
           if (!q) return false;
           if (q.status === 'completed' || q.status === 'failed' || q.status === 'cancelled' || q.status === 'skipped') return false;
           if (track.id && q.id === track.id) return true;
-          return tk && normalizeTrackKeyPart(q.title) === tk;
+          if (!tk || normalizeTrackKeyPart(q.title) !== tk) return false;
+          var qa = normalizeTrackKeyPart(q.artist);
+          if (!ak || !qa) return true;
+          return ak === qa || ak.indexOf(qa) !== -1 || qa.indexOf(ak) !== -1;
         }) || null;
       }
 
@@ -4883,6 +5062,8 @@
         var fp = (vaultMatch && vaultMatch.file_path) || track.file_path || '';
         var durMs = Number(track.duration_ms || 0);
         var durSec = Number(track.duration_sec || (durMs > 0 ? Math.round(durMs / 1000) : 0));
+        var rawDur = track.duration_formatted || track.duration || (vaultMatch && vaultMatch.duration) || '';
+        var durStr = (rawDur && rawDur !== '--:--' && rawDur !== '00:00') ? rawDur : (durSec ? formatTime(durSec) : '0:00');
         return {
           id: track.id || track.track_id || ((track.title || 'tr') + '::' + (track.artist || 'ar')),
           title: track.title || 'Unknown Title',
@@ -4891,7 +5072,7 @@
           quality: fp ? ((vaultMatch && vaultMatch.quality) || track.quality || 'Vault Local') : (track.quality || 'Online Stream'),
           duration_ms: durMs || (vaultMatch && vaultMatch.duration_ms) || 0,
           duration_sec: durSec || (vaultMatch && vaultMatch.duration_sec) || 0,
-          duration: track.duration_formatted || track.duration || (vaultMatch && vaultMatch.duration) || (durSec ? formatTime(durSec) : '0:00'),
+          duration: durStr,
           file_path: fp,
           stream_url: fp ? ('/api/stream?path=' + encodeURIComponent(fp)) : (track.stream_url || ''),
           audio_preview: track.audio_preview || track.preview_url || '',
@@ -4910,7 +5091,6 @@
         App.recentPlays.unshift(Object.assign({}, norm, { playedAt: Date.now() }));
         App.recentPlays = App.recentPlays.slice(0, 20);
         try { localStorage.setItem('bv_recent_plays_v1', JSON.stringify(App.recentPlays)); } catch (_) {}
-        App.recommendations.loaded = false;
         if (App.view === 'home') renderHome();
       }
 
@@ -5117,8 +5297,12 @@
         try {
           var res = await apiGet('/api/get_user_playlists');
           if (res && res.success && Array.isArray(res.playlists)) {
-            if (res.playlists.length || !App.playlists.length) {
-              App.playlists = res.playlists;
+            var deletedMap = App.deletedPlaylistIds || {};
+            var filteredRemote = res.playlists.filter(function (p) {
+              return p && p.id && !deletedMap[p.id];
+            });
+            if (filteredRemote.length || !App.playlists.length) {
+              App.playlists = filteredRemote;
               try { localStorage.setItem('bv_user_playlists_v1', JSON.stringify(App.playlists)); } catch (_) {}
             } else if (App.playlists.length && !res.playlists.length) {
               apiPost('/api/save_user_playlists', { playlists: App.playlists }).catch(function () {});
@@ -5130,6 +5314,45 @@
         if (App.view === 'home') renderHome();
         if (App.view === 'playlist') renderPlaylistDetail();
         if (App.view === 'library' && App.libFilter === 'playlists') renderLibraryPlaylistsPane();
+      }
+
+      function removeTracksFromPlaylist(playlistId, tracksToRemove) {
+        var pl = App.playlists.find(function (p) { return p.id === playlistId; });
+        if (!pl || !Array.isArray(pl.tracks)) return 0;
+        var prevSnapshot = pl.tracks.slice();
+        var keys = {};
+        var paths = {};
+        var ids = {};
+        (tracksToRemove || []).forEach(function (t) {
+          if (!t) return;
+          if (t.file_path) paths[t.file_path] = true;
+          if (t.id) ids[t.id] = true;
+          var k = normalizeTrackKeyPart(t.title) + '|' + normalizeTrackKeyPart(t.artist);
+          if (k !== '|') keys[k] = true;
+        });
+        var beforeLen = pl.tracks.length;
+        pl.tracks = pl.tracks.filter(function (x) {
+          if (!x) return false;
+          if (x.file_path && paths[x.file_path]) return false;
+          if (x.id && ids[x.id]) return false;
+          var xk = normalizeTrackKeyPart(x.title) + '|' + normalizeTrackKeyPart(x.artist);
+          return !keys[xk];
+        });
+        var removed = beforeLen - pl.tracks.length;
+        if (removed > 0) {
+          pl.updated_at = Date.now();
+          pl.updatedAt = pl.updated_at;
+          savePlaylistsLocalAndSync();
+          showToast('Removed ' + removed + ' track' + (removed === 1 ? '' : 's') + ' from "' + pl.name + '"', false, {
+            onUndo: function () {
+              pl.tracks = prevSnapshot;
+              pl.updated_at = Date.now();
+              pl.updatedAt = pl.updated_at;
+              savePlaylistsLocalAndSync();
+            }
+          });
+        }
+        return removed;
       }
 
       function getPlaylistTotalSec(pl) {
@@ -5217,13 +5440,17 @@
           badge.className = 'badge-mini';
           if (allAlreadyAdded) {
             badge.style.cssText = 'background:var(--accent-soft);color:var(--accent);border-color:var(--accent-border);';
-            badge.textContent = 'Added ✓';
+            badge.textContent = 'Added ✓ · Remove';
           } else {
             badge.textContent = '+ Add';
           }
           btn.append(artBox, left, badge);
           btn.addEventListener('click', function () {
-            addTracksIntoPlaylist(pl.id, App.pendingPlaylistAddTracks);
+            if (allAlreadyAdded) {
+              removeTracksFromPlaylist(pl.id, App.pendingPlaylistAddTracks);
+            } else {
+              addTracksIntoPlaylist(pl.id, App.pendingPlaylistAddTracks);
+            }
             el('addToPlaylistDialog').close();
           });
           box.appendChild(btn);
@@ -5287,8 +5514,9 @@
         var uniqueCovers = [];
         var seen = {};
         (tracks || []).forEach(function (tr) {
-          var u = tr && (tr.cover_data_url || tr.cover_url);
-          if (u && !seen[u] && uniqueCovers.length < 4) {
+          var u = String((tr && (tr.cover_data_url || tr.cover_url)) || '').trim();
+          if (!u || u.indexOf('assets/icon-192.png') !== -1 || u.indexOf('assets/icon-512.png') !== -1) return;
+          if (!seen[u] && uniqueCovers.length < 4) {
             seen[u] = true;
             uniqueCovers.push(u);
           }
@@ -5300,7 +5528,10 @@
             grid.style.width = sizePx + 'px';
             grid.style.height = sizePx + 'px';
           }
-          [0, 1, 2 % uniqueCovers.length, 3 % uniqueCovers.length].forEach(function (idx) {
+          var slots = uniqueCovers.length === 2
+            ? [0, 1, 1, 0]
+            : (uniqueCovers.length === 3 ? [0, 1, 2, 0] : [0, 1, 2, 3]);
+          slots.forEach(function (idx) {
             var im = document.createElement('img');
             im.src = uniqueCovers[idx];
             im.alt = '';
@@ -5329,9 +5560,13 @@
         grid.replaceChildren();
         if (empty) empty.classList.toggle('hidden', App.playlists.length > 0);
         App.playlists.forEach(function (pl) {
+          var wrap = document.createElement('article');
+          wrap.className = 'playlist-card';
+          wrap.style.position = 'relative';
+
           var card = document.createElement('button');
           card.type = 'button';
-          card.className = 'playlist-card';
+          card.style.cssText = 'display:flex;flex-direction:column;width:100%;text-align:left;background:transparent;border:none;color:inherit;padding:0;cursor:pointer;';
           var tracks = (pl.tracks || []).map(function (t) { return normalizeTrackPayload(t, pl.name); });
           var artNode = buildPlaylistCoverNode(tracks);
           var title = document.createElement('div');
@@ -5344,7 +5579,21 @@
           sub.textContent = n + ' track' + (n === 1 ? '' : 's') + (offlineCnt > 0 ? (' · ' + offlineCnt + ' offline') : '');
           card.append(artNode, title, sub);
           card.addEventListener('click', function () { openPlaylistDetail(pl.id, 'library'); });
-          grid.appendChild(card);
+
+          var quickPlay = document.createElement('button');
+          quickPlay.type = 'button';
+          quickPlay.className = 'icon-btn';
+          quickPlay.disabled = tracks.length === 0;
+          quickPlay.style.cssText = 'position:absolute;top:14px;right:14px;min-inline-size:36px;min-block-size:36px;background:rgba(11,14,20,0.82);border:1px solid var(--accent-border);color:var(--accent);backdrop-filter:blur(6px);';
+          quickPlay.setAttribute('aria-label', 'Play playlist ' + (pl.name || 'Playlist'));
+          quickPlay.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+          quickPlay.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            if (tracks.length) playTrackList(tracks, 0);
+          });
+
+          wrap.append(card, quickPlay);
+          grid.appendChild(wrap);
         });
       }
 
@@ -5433,8 +5682,9 @@
         var cur = App.player.queue[App.player.index];
         var curKey = cur ? getTrackStableKey(cur) : '';
         tracks.forEach(function (tr, idx) {
+          var isRowPlaying = Boolean(curKey && curKey === getTrackStableKey(tr));
           var row = document.createElement('li');
-          row.className = 'discover-row' + (curKey && curKey === getTrackStableKey(tr) ? ' playing' : '');
+          row.className = 'discover-row' + (isRowPlaying ? ' playing' : '');
 
           var mainBtn = document.createElement('button');
           mainBtn.type = 'button';
@@ -5453,9 +5703,17 @@
           sEl.className = 'track-sub';
           var art = document.createElement('span');
           art.className = 'truncate';
-          art.textContent = tr.artist + (tr.duration && tr.duration !== '0:00' ? (' · ' + tr.duration) : '');
+          var cleanDur = (tr.duration && tr.duration !== '0:00' && tr.duration !== '--:--') ? tr.duration : '';
+          art.textContent = tr.artist + (cleanDur ? (' · ' + cleanDur) : '');
           sEl.appendChild(art);
-          if (tr.file_path) {
+          if (isRowPlaying) {
+            var eqBadge = document.createElement('span');
+            eqBadge.className = 'bv-eq bv-eq--mini';
+            eqBadge.style.color = 'var(--accent)';
+            eqBadge.setAttribute('aria-hidden', 'true');
+            eqBadge.innerHTML = '<span class="bv-eq-bar" style="--bv-delay:0s;--bv-dur:.8s;"></span><span class="bv-eq-bar" style="--bv-delay:.16s;--bv-dur:.7s;"></span><span class="bv-eq-bar" style="--bv-delay:.28s;--bv-dur:.86s;"></span>';
+            sEl.appendChild(eqBadge);
+          } else if (tr.file_path) {
             var vb = document.createElement('span');
             vb.className = 'badge-mini';
             vb.textContent = 'VAULT';
@@ -5472,11 +5730,19 @@
           remBtn.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>';
           remBtn.addEventListener('click', function () {
             if (!Array.isArray(pl.tracks) || idx < 0 || idx >= pl.tracks.length) return;
-            pl.tracks.splice(idx, 1);
+            var removedItem = pl.tracks.splice(idx, 1)[0];
             pl.updated_at = Date.now();
             pl.updatedAt = pl.updated_at;
             savePlaylistsLocalAndSync();
-            showToast('Removed "' + tr.title + '" from "' + pl.name + '"');
+            showToast('Removed "' + tr.title + '" from "' + pl.name + '"', false, {
+              onUndo: function () {
+                if (!Array.isArray(pl.tracks)) pl.tracks = [];
+                pl.tracks.splice(Math.min(idx, pl.tracks.length), 0, removedItem);
+                pl.updated_at = Date.now();
+                pl.updatedAt = pl.updated_at;
+                savePlaylistsLocalAndSync();
+              }
+            });
           });
 
           if (App.playlistReorderMode && canOrder) {
@@ -5500,6 +5766,19 @@
 
             row.append(mainBtn, upBtn, dnBtn, remBtn);
           } else {
+            var favBtn = document.createElement('button');
+            favBtn.type = 'button';
+            favBtn.className = 'icon-btn';
+            var liked = isTrackFavorite(tr);
+            favBtn.setAttribute('aria-label', liked ? ('Remove ' + tr.title + ' from favorites') : ('Favorite ' + tr.title));
+            favBtn.setAttribute('aria-pressed', String(liked));
+            favBtn.style.color = liked ? 'var(--accent)' : '';
+            favBtn.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="' + (liked ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+            favBtn.addEventListener('click', function () {
+              toggleFavoriteTrack(tr);
+              renderPlaylistDetail();
+            });
+
             var dlBtn = document.createElement('button');
             dlBtn.type = 'button';
             dlBtn.className = 'bv-dl-pill';
@@ -5508,7 +5787,7 @@
             applyDownloadButtonState(dlBtn, tr, 'Save');
             dlBtn.addEventListener('click', function () { downloadSingleTrackObj(tr); });
 
-            row.append(mainBtn, dlBtn, remBtn);
+            row.append(mainBtn, favBtn, dlBtn, remBtn);
           }
           list.appendChild(row);
         });
@@ -5596,6 +5875,11 @@
         }
       }
 
+      function cleanDiscoverDurLabel(rawDur) {
+        var s = String(rawDur || '').trim();
+        return (!s || s === '0:00' || s === '--:--' || s === '00:00') ? '' : s;
+      }
+
       async function loadDiscover(opts) {
         var o = opts || {};
         if (o.region) {
@@ -5621,6 +5905,8 @@
         App.discover.error = '';
         if (el('discoverErrorCard')) el('discoverErrorCard').classList.add('hidden');
         if (el('discoverPlayAllBtn')) el('discoverPlayAllBtn').disabled = true;
+        if (el('discoverShuffleBtn')) el('discoverShuffleBtn').disabled = true;
+        if (el('discoverSavePlaylistBtn')) el('discoverSavePlaylistBtn').disabled = true;
 
         var label = App.discover.query
           ? ('Search: "' + App.discover.query + '"')
@@ -5653,11 +5939,18 @@
             query: App.discover.query || '',
             category: catVal,
             limit: 30,
-            region: App.discover.region || 'in'
+            region: App.discover.region || 'in',
+            force_refresh: Boolean(o.forceRefresh)
           });
           if (mySeq !== App.discover.seq) return;
           if (dLoader) await new Promise(function (resolve) { dLoader.finish(resolve); });
           App.discover.loading = false;
+          if (res && res.empty_results) {
+            App.discover.tracks = [];
+            App.discover.error = '';
+            renderDiscoverList();
+            return;
+          }
           if (!res || !res.success || !Array.isArray(res.tracks)) {
             App.discover.tracks = [];
             App.discover.error = (res && res.error) || 'Failed to load online tracks';
@@ -5667,6 +5960,7 @@
           App.discover.tracks = res.tracks.map(function (t) { return normalizeTrackPayload(t, res.title || label); });
           if (!App.discover.query && App.discover.genre === 'charts') {
             App.discover.trendingTracks = App.discover.tracks.slice();
+            App.discover.trendingError = '';
           }
           App.discover.title = res.title || label;
           if (el('discoverResultsTitle')) el('discoverResultsTitle').textContent = App.discover.title;
@@ -5759,6 +6053,7 @@
           if (el('discoverResultsMeta')) el('discoverResultsMeta').textContent = 'Connection error';
           if (el('discoverPlayAllBtn')) el('discoverPlayAllBtn').disabled = true;
           if (el('discoverShuffleBtn')) el('discoverShuffleBtn').disabled = true;
+          if (el('discoverSavePlaylistBtn')) el('discoverSavePlaylistBtn').disabled = true;
           return;
         }
         if (errCard) errCard.classList.add('hidden');
@@ -5769,6 +6064,7 @@
         }
         if (el('discoverPlayAllBtn')) el('discoverPlayAllBtn').disabled = tracks.length === 0;
         if (el('discoverShuffleBtn')) el('discoverShuffleBtn').disabled = tracks.length === 0;
+        if (el('discoverSavePlaylistBtn')) el('discoverSavePlaylistBtn').disabled = tracks.length === 0;
 
         if (!tracks.length) {
           var emptyWrap = document.createElement('div');
@@ -5778,7 +6074,9 @@
           empty.style.margin = '0 0 10px';
           empty.textContent = (App.discover.hideSaved && allTracks.length > 0)
             ? 'All chart tracks in this view are already saved in your Offline Vault.'
-            : 'No songs found. Try another keyword, genre, or region.';
+            : (App.discover.query
+              ? ('No songs matched "' + App.discover.query + '". Try another title or artist.')
+              : 'No songs found. Try another keyword, genre, or region.');
           emptyWrap.appendChild(empty);
           if (App.discover.hideSaved && allTracks.length > 0) {
             var showAllBtn = document.createElement('button');
@@ -5788,6 +6086,7 @@
             showAllBtn.textContent = 'Show All Chart Tracks';
             showAllBtn.addEventListener('click', function () {
               App.discover.hideSaved = false;
+              try { localStorage.setItem('bv_discover_hide_saved_v1', '0'); } catch (_) {}
               renderDiscoverList();
             });
             emptyWrap.appendChild(showAllBtn);
@@ -5798,8 +6097,9 @@
 
         var cur = App.player.queue[App.player.index];
         var curKey = cur ? getTrackStableKey(cur) : '';
+        var hasSpotlight = Boolean(spot && tracks.length >= 3);
 
-        if (spot && tracks.length >= 3) {
+        if (hasSpotlight) {
           var top = tracks[0];
           var topOrigRank = visibleEntries[0].origIdx + 1;
           var hero = document.createElement('article');
@@ -5853,7 +6153,8 @@
           var hSub = document.createElement('div');
           hSub.className = 'truncate';
           hSub.style.cssText = 'font-size:12px;color:var(--text-secondary);margin-top:2px;';
-          hSub.textContent = (top.artist || 'Artist') + (top.duration && top.duration !== '0:00' ? (' · ' + top.duration) : '');
+          var topDur = cleanDiscoverDurLabel(top.duration);
+          hSub.textContent = (top.artist || 'Artist') + (topDur ? (' · ' + topDur) : '');
 
           hInfo.append(hBadges, hTitle, hSub);
           topRow.append(hImg, hInfo);
@@ -5893,7 +6194,7 @@
           hMore.type = 'button';
           hMore.className = 'btn-ghost';
           hMore.style.cssText = 'min-block-size:40px;padding:0 12px;font-size:12px;';
-          hMore.textContent = '+ Queue';
+          hMore.textContent = 'Options';
           hMore.addEventListener('click', function () { openTrackMenu(top); });
 
           hActions.append(hPlay, hFav, hDl, hMore);
@@ -5902,10 +6203,12 @@
           spot.classList.remove('hidden');
         }
 
+        var listEntries = hasSpotlight ? visibleEntries.slice(1) : visibleEntries;
         var frag = document.createDocumentFragment();
-        visibleEntries.forEach(function (entry, idx) {
+        listEntries.forEach(function (entry, idx) {
           var tr = entry.track;
           var origIdx = entry.origIdx;
+          var playIdx = hasSpotlight ? (idx + 1) : idx;
           var isRowPlaying = Boolean(curKey && curKey === getTrackStableKey(tr));
           var row = document.createElement('li');
           row.className = 'discover-row' + (isRowPlaying ? ' playing' : '');
@@ -5938,12 +6241,13 @@
           art.className = 'truncate';
           var subPieces = [tr.artist];
           if (tr.genre && String(tr.genre).toLowerCase() !== 'music') subPieces.push(tr.genre);
-          if (tr.duration && tr.duration !== '0:00') subPieces.push(tr.duration);
+          var rowDur = cleanDiscoverDurLabel(tr.duration);
+          if (rowDur) subPieces.push(rowDur);
           art.textContent = subPieces.join(' · ');
           sEl.appendChild(art);
           meta.append(tEl, sEl);
           mainBtn.append(img, meta);
-          mainBtn.addEventListener('click', function () { playTrackList(tracks, idx); });
+          mainBtn.addEventListener('click', function () { playTrackList(tracks, playIdx); });
 
           var actions = document.createElement('div');
           actions.className = 'discover-row-actions';
@@ -5981,6 +6285,13 @@
         var myRecSeq = (App.recommendations._seq = (App.recommendations._seq || 0) + 1);
         App.recommendations.loading = true;
         App.recommendations.error = '';
+        var refBtn = el('homeRefreshForYouBtn');
+        if (refBtn) {
+          refBtn.disabled = true;
+          refBtn.classList.add('bv-btn-busy');
+          refBtn.textContent = 'Refreshing...';
+        }
+        if (App.view === 'home') renderHome();
         if (forceRefresh) {
           App.recommendations.variation = (Number(App.recommendations.variation || 0) + 1) % 6;
           if (el('homeForYouSub')) el('homeForYouSub').textContent = 'Refreshing your personalized mix...';
@@ -6082,22 +6393,29 @@
             App.recommendations.subtitle = res.reason || res.seed_summary || 'Curated discovery mix';
             App.recommendations.error = '';
             App.recommendations.loaded = true;
-            if (App.view === 'home') renderHome();
           } else {
             App.recommendations.error = (res && res.error) || 'Could not load recommendations right now.';
+          }
+        } catch (err) {
+          if (myRecSeq !== App.recommendations._seq) return;
+          App.recommendations.error = navigator.onLine === false
+            ? 'Offline — connect to internet to refresh mix.'
+            : ((err && err.message) ? ('Mix unavailable: ' + err.message) : 'Could not load recommendations right now.');
+        } finally {
+          if (myRecSeq === App.recommendations._seq) {
+            App.recommendations.loading = false;
+            if (refBtn) {
+              refBtn.disabled = false;
+              refBtn.classList.remove('bv-btn-busy');
+              refBtn.textContent = 'Refresh';
+            }
             if (App.view === 'home') renderHome();
           }
-        } catch (_) {
-          if (myRecSeq !== App.recommendations._seq) return;
-          App.recommendations.error = 'Could not load recommendations right now.';
-          if (App.view === 'home') renderHome();
-        } finally {
-          if (myRecSeq === App.recommendations._seq) App.recommendations.loading = false;
         }
       }
 
       async function ensureHomeContentLoaded() {
-        if (!App.discover.trendingTracks.length && !App.discover.loading) {
+        if (!App.discover.trendingTracks.length && !App.discover.loading && !App.discover.trendingLoading) {
           loadHomeTrendingMobile(App.discover.region);
         }
         if (!App.recommendations.loaded && !App.recommendations.loading) {
@@ -6202,6 +6520,13 @@
           var plCnt = App.playlists.length;
           el('homePlaylistsCountPill').textContent = plCnt + ' Playlist' + (plCnt === 1 ? '' : 's');
         }
+        var isOffline = navigator.onLine === false;
+        if (el('homeOfflineBanner')) {
+          el('homeOfflineBanner').classList.toggle('hidden', !isOffline);
+        }
+        if (el('homeFeedStack')) {
+          el('homeFeedStack').classList.toggle('is-offline', isOffline);
+        }
         renderDiscoverRegionChips();
         syncInspectAvailabilityBanners();
 
@@ -6225,16 +6550,20 @@
         var fyBtn = el('homePlayForYouBtn');
         if (fyList) {
           var fyTracks = App.recommendations.tracks || [];
-          if (fySub) fySub.textContent = App.recommendations.subtitle || 'Curating personalized mix...';
+          if (fySub) {
+            fySub.textContent = (!fyTracks.length && isOffline)
+              ? 'Offline — connect to internet for fresh mix'
+              : (App.recommendations.subtitle || 'Curating personalized mix...');
+          }
           if (fyBtn) fyBtn.disabled = fyTracks.length === 0;
           fyList.replaceChildren();
-          if (!fyTracks.length && App.recommendations.error) {
+          if (!fyTracks.length && (App.recommendations.error || (isOffline && !App.recommendations.loading))) {
             var fyErr = document.createElement('div');
             fyErr.style.cssText = 'display:flex;align-items:center;gap:10px;padding:12px 4px;flex-wrap:wrap;';
             var fyErrTxt = document.createElement('span');
             fyErrTxt.className = 'muted-txt';
             fyErrTxt.style.fontSize = '12px';
-            fyErrTxt.textContent = App.recommendations.error;
+            fyErrTxt.textContent = App.recommendations.error || 'Offline — connect to load recommendations.';
             var fyRetry = document.createElement('button');
             fyRetry.type = 'button';
             fyRetry.className = 'btn-ghost btn-compact';
@@ -6281,13 +6610,13 @@
           var trendSource = Array.isArray(App.discover.trendingTracks) ? App.discover.trendingTracks : [];
           var trend = trendSource.slice(0, 12);
           if (!trend.length) {
-            if (App.discover.trendingError) {
+            if (App.discover.trendingError || (isOffline && !App.discover.trendingLoading)) {
               var trErrWrap = document.createElement('div');
               trErrWrap.style.cssText = 'display:flex;align-items:center;gap:10px;padding:12px 4px;flex-wrap:wrap;';
               var trErrTxt = document.createElement('span');
               trErrTxt.className = 'muted-txt';
               trErrTxt.style.fontSize = '12px';
-              trErrTxt.textContent = App.discover.trendingError;
+              trErrTxt.textContent = App.discover.trendingError || 'Offline — connect to load regional charts.';
               var trRetry = document.createElement('button');
               trRetry.type = 'button';
               trRetry.className = 'btn-ghost btn-compact';
@@ -6305,7 +6634,7 @@
             }
           } else {
             trend.forEach(function (tr, i) {
-              var durHint = (tr.duration && tr.duration !== '0:00') ? tr.duration : '';
+              var durHint = (tr.duration && tr.duration !== '0:00' && tr.duration !== '--:--') ? tr.duration : '';
               trList.appendChild(createMediaTileCard(tr, durHint, function () {
                 playTrackList(trendSource.slice(), i);
               }, { menuTrack: tr, topBadge: '#' + (i + 1), topBadgeTone: i < 3 ? 'gold' : '' }));
@@ -6330,7 +6659,18 @@
         }
       }
 
-      /* 5-Band Web Audio Equalizer (Bypass by default for safe hardware playback) */
+      /* 5-Band Web Audio Equalizer + Live Spectrum Analyser */
+      function isSameOriginCorsAudio(url) {
+        var u = String(url || '').trim();
+        if (!u) return false;
+        if (u.startsWith('/') || u.startsWith('./') || u.startsWith('blob:') || u.startsWith('data:') || u.startsWith('assets/')) return true;
+        try {
+          return new URL(u, window.location.href).origin === window.location.origin;
+        } catch (_) {
+          return false;
+        }
+      }
+
       function ensureEqGraph() {
         if (App.eq.wired) return true;
         var Ctor = window.AudioContext || window.webkitAudioContext;
@@ -6353,16 +6693,29 @@
           });
           if (!App.eq.compressor && typeof App.eq.ctx.createDynamicsCompressor === 'function') {
             var comp = App.eq.ctx.createDynamicsCompressor();
-            comp.threshold.value = -2;
+            comp.threshold.value = App.eq.enabled ? -2 : 0;
             comp.knee.value = 6;
-            comp.ratio.value = 4;
+            comp.ratio.value = App.eq.enabled ? 4 : 1;
             comp.attack.value = 0.003;
             comp.release.value = 0.15;
             App.eq.compressor = comp;
           }
+          if (!App.eq.analyser && typeof App.eq.ctx.createAnalyser === 'function') {
+            var an = App.eq.ctx.createAnalyser();
+            an.fftSize = 512;
+            an.smoothingTimeConstant = 0.72;
+            an.minDecibels = -88;
+            an.maxDecibels = -10;
+            App.eq.analyser = an;
+            App.eq.freqData = new Uint8Array(an.frequencyBinCount);
+          }
           if (App.eq.compressor) {
             node.connect(App.eq.compressor);
-            App.eq.compressor.connect(App.eq.ctx.destination);
+            node = App.eq.compressor;
+          }
+          if (App.eq.analyser) {
+            node.connect(App.eq.analyser);
+            App.eq.analyser.connect(App.eq.ctx.destination);
           } else {
             node.connect(App.eq.ctx.destination);
           }
@@ -6377,8 +6730,8 @@
       }
 
       function applyEqGains() {
+        var now = App.eq.ctx ? App.eq.ctx.currentTime : 0;
         if (App.eq.wired && App.eq.filters.length === 5) {
-          var now = App.eq.ctx ? App.eq.ctx.currentTime : 0;
           App.eq.filters.forEach(function (f, i) {
             var target = App.eq.enabled ? Math.max(-12, Math.min(12, Number(App.eq.gains[i] || 0))) : 0;
             try {
@@ -6391,6 +6744,19 @@
               f.gain.value = target;
             }
           });
+        }
+        if (App.eq.wired && App.eq.compressor) {
+          var targetRatio = App.eq.enabled ? 4 : 1;
+          var targetThreshold = App.eq.enabled ? -2 : 0;
+          try {
+            if (typeof App.eq.compressor.ratio.setTargetAtTime === 'function') {
+              App.eq.compressor.ratio.setTargetAtTime(targetRatio, now, 0.02);
+              App.eq.compressor.threshold.setTargetAtTime(targetThreshold, now, 0.02);
+            } else {
+              App.eq.compressor.ratio.value = targetRatio;
+              App.eq.compressor.threshold.value = targetThreshold;
+            }
+          } catch (_) {}
         }
         try {
           localStorage.setItem('bv_eq_v1', JSON.stringify({
@@ -6440,15 +6806,16 @@
         var tog = el('eqToggleBtn');
         var note = el('eqStatusNote');
         var pill = el('npEqBtn');
+        var isAllFlat = App.eq.gains.every(function (v) { return Math.round(Number(v) || 0) === 0; });
         if (tog) {
-          tog.textContent = App.eq.enabled ? 'ON' : 'OFF';
+          tog.textContent = App.eq.enabled ? 'ON' : 'BYPASS';
           tog.setAttribute('aria-pressed', String(App.eq.enabled));
         }
         if (note) {
           note.textContent = (App.eq.enabled && App.eq.connectFailed)
             ? 'Direct Web Audio EQ unavailable on current stream — hardware audio active'
             : (App.eq.enabled
-              ? '5-Band DSP Active — Tuning live audio frequencies'
+              ? (isAllFlat ? '5-Band DSP Active — Flat (0 dB unity)' : '5-Band DSP Active — Tuning live audio frequencies')
               : 'Bypassed (Studio Direct) — Android hardware audio active');
         }
         if (pill) {
@@ -6470,9 +6837,13 @@
         renderEqCurveSvg();
       }
 
-      function activateEqIfAudioReady() {
-        if (!App.eq.enabled && !App.eq.wired) return;
-        if (App.eq.enabled && !ensureEqGraph()) return;
+      function activateEqIfAudioReady(targetUrl) {
+        var npOpen = Boolean(el('nowPlayingDialog') && el('nowPlayingDialog').open);
+        var artVisible = Boolean(el('npArtworkPane') && !el('npArtworkPane').classList.contains('hidden'));
+        var urlNow = targetUrl || (audioEl && (audioEl.currentSrc || audioEl.src)) || '';
+        var canSpectrumWire = isSameOriginCorsAudio(urlNow);
+        if (!App.eq.enabled && !App.eq.wired && !(canSpectrumWire && npOpen && artVisible)) return;
+        if (!ensureEqGraph()) return;
         if (App.eq.ctx && App.eq.ctx.state === 'suspended') {
           App.eq.ctx.resume().catch(function () {});
         }
@@ -8032,6 +8403,40 @@
           }
           App.libraryTracks = res.tracks || [];
           App.libraryStats = res.stats || null;
+          var vaultPathSet = {};
+          App.libraryTracks.forEach(function (lt) {
+            if (lt && lt.file_path) vaultPathSet[lt.file_path] = true;
+          });
+          if (Array.isArray(App.recentPlays) && App.recentPlays.length) {
+            var rpChanged = false;
+            App.recentPlays.forEach(function (rp) {
+              if (rp && rp.file_path && !vaultPathSet[rp.file_path]) {
+                rp.file_path = '';
+                if (rp.stream_url && rp.stream_url.indexOf('/api/stream') === 0) rp.stream_url = '';
+                rp.quality = 'Online Stream';
+                rpChanged = true;
+              }
+            });
+            if (rpChanged) {
+              try { localStorage.setItem('bv_recent_plays_v1', JSON.stringify(App.recentPlays)); } catch (_) {}
+            }
+          }
+          if (Array.isArray(App.playlists) && App.playlists.length) {
+            var plScrubbed = false;
+            App.playlists.forEach(function (pl) {
+              (pl.tracks || []).forEach(function (pt) {
+                if (pt && pt.file_path && !vaultPathSet[pt.file_path]) {
+                  pt.file_path = '';
+                  if (pt.stream_url && pt.stream_url.indexOf('/api/stream') === 0) pt.stream_url = '';
+                  pt.quality = 'Online Stream';
+                  plScrubbed = true;
+                }
+              });
+            });
+            if (plScrubbed) {
+              try { localStorage.setItem('bv_user_playlists_v1', JSON.stringify(App.playlists)); } catch (_) {}
+            }
+          }
           syncLegacyFavoritesWithLibrary(App.libraryTracks);
           if (res.destination_display || res.storage_mode) {
             if (res.destination_display) App.settings.destinationDisplay = res.destination_display;
@@ -8261,6 +8666,9 @@
           el('libViewToggleBtn').textContent = isGridMode ? 'Rows' : 'Grid';
         }
 
+        if (el('libVaultAnalytics')) {
+          el('libVaultAnalytics').classList.toggle('hidden', isPlaylistTab);
+        }
         if (el('libActionsRow')) {
           el('libActionsRow').classList.toggle('hidden', isPlaylistTab);
         }
@@ -8742,6 +9150,49 @@
         }
       }
 
+      function getMobileLiveSpectrumBands(barCount) {
+        var count = Math.max(4, barCount || 24);
+        if (!App.eq.wired || !App.eq.analyser || !App.player.playing) return null;
+        if (App.eq.ctx && App.eq.ctx.state !== 'running') return null;
+        var len = App.eq.analyser.frequencyBinCount;
+        if (!len) return null;
+        if (!App.eq.freqData || App.eq.freqData.length !== len) {
+          App.eq.freqData = new Uint8Array(len);
+        }
+        App.eq.analyser.getByteFrequencyData(App.eq.freqData);
+        var sumCheck = 0;
+        var maxIdx = Math.max(8, Math.floor(len * 0.72));
+        for (var k = 0; k < maxIdx; k++) sumCheck += App.eq.freqData[k];
+        if (sumCheck < 6) return null;
+
+        var sr = (App.eq.ctx && App.eq.ctx.sampleRate) || 44100;
+        var nyquist = sr / 2;
+        var minHz = 45;
+        var maxHz = Math.min(13000, nyquist * 0.85);
+        var out = new Array(count);
+        for (var b = 0; b < count; b++) {
+          var t0 = b / count;
+          var t1 = (b + 1) / count;
+          var f0 = minHz * Math.pow(maxHz / minHz, t0);
+          var f1 = minHz * Math.pow(maxHz / minHz, t1);
+          var bin0 = Math.max(1, Math.floor((f0 / nyquist) * len));
+          var bin1 = Math.min(len - 1, Math.max(bin0, Math.ceil((f1 / nyquist) * len)));
+          var acc = 0;
+          var hits = 0;
+          var peak = 0;
+          for (var j = bin0; j <= bin1; j++) {
+            var v = App.eq.freqData[j] / 255;
+            acc += v;
+            if (v > peak) peak = v;
+            hits++;
+          }
+          var blended = hits > 0 ? ((acc / hits) * 0.55 + peak * 0.45) : 0;
+          var presenceBoost = 0.88 + (b / Math.max(1, count - 1)) * 0.24;
+          out[b] = Math.min(1, Math.max(0.06, Math.pow(blended * presenceBoost, 0.86)));
+        }
+        return out;
+      }
+
       function drawSpectrumFrame(ts) {
         var canvas = el('spectrumCanvas');
         if (!canvas || !el('nowPlayingDialog').open) {
@@ -8774,19 +9225,22 @@
         grad.addColorStop(1, accentColor);
         ctx.fillStyle = grad;
 
+        var liveBands = App.player.playing ? getMobileLiveSpectrumBands(bars) : null;
         var track = App.player.queue[App.player.index];
-        var env = track && track.stream_url ? SPECTRUM_CACHE[track.stream_url] : null;
+        var env = (!liveBands && track && track.stream_url) ? SPECTRUM_CACHE[track.stream_url] : null;
         var fIdx = -1;
         if (env && App.player.playing) {
           fIdx = Math.min(env.numFrames - 1, Math.max(0, Math.floor((audioEl.currentTime || 0) * env.fps)));
         }
 
         var dlgEl = el('nowPlayingDialog');
-        var energySum = 0;
+        var bassEnergy = 0;
 
         for (var i = 0; i < bars; i++) {
           var target;
-          if (fIdx >= 0 && env) {
+          if (liveBands) {
+            target = Math.max(0.08, liveBands[i]);
+          } else if (fIdx >= 0 && env) {
             target = Math.max(0.1, env.frames[fIdx * env.bars + i] / 255);
           } else if (App.player.playing) {
             var edgeFade = 1 - Math.abs((i / (bars - 1)) - 0.5) * 0.45;
@@ -8794,13 +9248,15 @@
           } else {
             target = 0.08;
           }
-          SPECTRUM_PREV_BARS[i] = SPECTRUM_PREV_BARS[i] * 0.6 + target * 0.4;
+          SPECTRUM_PREV_BARS[i] = liveBands
+            ? (SPECTRUM_PREV_BARS[i] * 0.45 + target * 0.55)
+            : (SPECTRUM_PREV_BARS[i] * 0.6 + target * 0.4);
           if (App.player.playing) {
             SPECTRUM_CAPS[i] = Math.max(SPECTRUM_PREV_BARS[i], SPECTRUM_CAPS[i] - 0.015);
           } else {
             SPECTRUM_CAPS[i] = Math.max(0.08, SPECTRUM_CAPS[i] * 0.85);
           }
-          if (i < 12) energySum += SPECTRUM_PREV_BARS[i];
+          if (i < 6) bassEnergy += SPECTRUM_PREV_BARS[i];
 
           var barX = i * (bw + gap);
           var barH = Math.max(4, Math.round(SPECTRUM_PREV_BARS[i] * (cssH - 8)));
@@ -8818,7 +9274,7 @@
         }
         ctx.globalAlpha = 1;
         if (dlgEl) {
-          var haloEnergy = App.player.playing ? Math.min(1, Math.max(0.08, (energySum / 12) * 1.45)) : 0;
+          var haloEnergy = App.player.playing ? Math.min(1, Math.max(0.08, (bassEnergy / 6) * 1.48)) : 0;
           dlgEl.style.setProperty('--np-halo-energy', haloEnergy.toFixed(3));
         }
 
@@ -8989,9 +9445,23 @@
             App.player.index = 0;
           }
         } else if (App.player.originalQueue.length) {
-          App.player.queue = App.player.originalQueue.slice();
+          var qKeys = {};
+          App.player.originalQueue.forEach(function (t) { qKeys[getTrackStableKey(t)] = true; });
+          var extraInserted = App.player.queue.filter(function (t) { return !qKeys[getTrackStableKey(t)]; });
+          var restored = App.player.originalQueue.filter(function (origT) {
+            return App.player.queue.some(function (liveT) { return sameTrackRef(liveT, origT); });
+          });
+          if (!restored.length) restored = App.player.originalQueue.slice();
+          var curIdx = current ? restored.findIndex(function (t) { return sameTrackRef(t, current); }) : -1;
+          if (extraInserted.length) {
+            var putAt = curIdx >= 0 ? curIdx + 1 : 0;
+            Array.prototype.splice.apply(restored, [putAt, 0].concat(extraInserted));
+          }
+          App.player.queue = restored;
           var foundIdx = current ? App.player.queue.findIndex(function (t) { return sameTrackRef(t, current); }) : 0;
-          App.player.index = foundIdx >= 0 ? foundIdx : 0;
+          App.player.index = App.player.queue.length
+            ? Math.max(0, Math.min(App.player.queue.length - 1, foundIdx >= 0 ? foundIdx : 0))
+            : -1;
         }
         syncPlayerUI();
         showToast(App.player.shuffle ? 'Shuffle on' : 'Shuffle off');
@@ -9303,6 +9773,17 @@
         return grip;
       }
 
+      function playMobileUpNextAt(uIdx) {
+        if (uIdx < 0 || uIdx >= App.upNextQueue.length) return;
+        var chosen = App.upNextQueue.splice(uIdx, 1)[0];
+        if (!chosen) return;
+        var insertAt = Math.min(App.player.queue.length, Math.max(0, App.player.index + 1));
+        App.player.queue.splice(insertAt, 0, chosen);
+        App.player.index = insertAt;
+        closeNpQueueSheet();
+        loadAndPlayCurrent();
+      }
+
       function renderNpQueueSheet() {
         var list = el('npQueueList');
         var heading = el('npQueueHeading');
@@ -9311,6 +9792,9 @@
         var q = App.player.queue;
         var customCount = App.upNextQueue.length;
         heading.textContent = 'Playing Queue (' + (q.length + customCount) + ')';
+        if (el('npQueueSavePlaylistBtn')) {
+          el('npQueueSavePlaylistBtn').style.display = (q.length + customCount) > 0 ? 'inline-flex' : 'none';
+        }
         list.replaceChildren();
 
         if (customCount > 0) {
@@ -9334,8 +9818,13 @@
             uRow.dataset.qIdx = String(uIdx);
             uRow.style.borderColor = 'var(--accent-border)';
             var uGrip = createNpDragHandle(ut.title, App.upNextQueue.length > 1);
-            var uMain = document.createElement('div');
-            uMain.className = 'track-row-main';
+            var uMain = document.createElement('button');
+            uMain.type = 'button';
+            uMain.className = 'track-row-main npq-play-btn';
+            uMain.setAttribute('aria-label', 'Play queued song ' + (ut.title || 'Track'));
+            uMain.addEventListener('click', function () {
+              playMobileUpNextAt(uIdx);
+            });
             var uImg = document.createElement('img');
             uImg.className = 'track-cover';
             uImg.style.width = '36px';
@@ -9487,8 +9976,15 @@
         if (closeBtn && typeof closeBtn.focus === 'function') {
           closeBtn.focus({ preventScroll: true });
         }
-        var activeRow = el('npQueueList').querySelector('.track-row.playing');
-        if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+        var listNode = el('npQueueList');
+        if (listNode) {
+          if (App.upNextQueue && App.upNextQueue.length > 0) {
+            listNode.scrollTop = 0;
+          } else {
+            var activeRow = listNode.querySelector('.track-row.playing');
+            if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+          }
+        }
       }
 
       function closeNpQueueSheet() {
@@ -9611,18 +10107,16 @@
             track.quality = matchedVault.quality || 'Vault Local';
           }
         }
-        recordRecentPlay(track);
         audioEl.pause();
         audioEl.removeAttribute('src');
         audioEl.load();
-        activateEqIfAudioReady();
         App.player.loadingTrackKey = getTrackStableKey(track);
         syncInspectorRowPlayStates();
         el('npSeekSlider').value = '0';
         updateSeekSliderVisual(0);
         BeatVaultLoader.setProgressFill(el('miniProgressLine'), 0);
         el('npCurrentTime').textContent = options.resumeTime > 0 ? formatTime(options.resumeTime) : '0:00';
-        el('npDuration').textContent = track.duration || '0:00';
+        el('npDuration').textContent = (track.duration && track.duration !== '0:00' && track.duration !== '--:--') ? track.duration : '0:00';
         App.player.playing = false;
         syncPlayerUI();
         updateMediaSession(track);
@@ -9631,6 +10125,7 @@
         var isLocal = Boolean(track.file_path || (track.stream_url && (track.stream_url.startsWith('/api/stream') || track.stream_url.startsWith('blob:') || track.stream_url.startsWith('data:'))));
         var hasFreshOnline = Boolean(track._fullStreamResolved && track.stream_url && track._resolvedAt && (Date.now() - track._resolvedAt) < 25 * 60 * 1000);
         if (isLocal || hasFreshOnline) {
+          recordRecentPlay(track);
           fetchLyricsForTrack(track, false);
         }
 
@@ -9691,11 +10186,16 @@
             } else {
               App.player.loadingTrackKey = '';
               App.player.playing = false;
+              if (App.player.queue.length <= 1) {
+                App.player.queue = [];
+                App.player.index = -1;
+              }
               syncPlayerUI();
               showToast('Online stream unavailable for this track', true);
               return;
             }
           }
+          recordRecentPlay(track);
           fetchLyricsForTrack(track, false);
         }
 
@@ -9708,17 +10208,17 @@
         }
 
         initSpectrumAudioContext();
-        activateEqIfAudioReady();
         App.player.mediaEventsSeq = mySeq;
         var finalSrc = track.stream_url.startsWith('/api/stream')
           ? withStreamQueryParam(track.stream_url, '_pb', mySeq + '_' + Number(track.size_bytes || 0))
           : track.stream_url;
-        var isSameOriginUrl = finalSrc.startsWith('/') || finalSrc.startsWith('data:') || finalSrc.startsWith('blob:') || finalSrc.indexOf(window.location.origin) === 0;
+        var isSameOriginUrl = isSameOriginCorsAudio(finalSrc);
         if (isSameOriginUrl || App.eq.wired) {
           audioEl.crossOrigin = 'anonymous';
         } else {
           audioEl.removeAttribute('crossorigin');
         }
+        activateEqIfAudioReady(finalSrc);
         audioEl.src = finalSrc;
 
         if (options.resumeTime > 0) {
@@ -10175,6 +10675,32 @@
         if (el('homeQuickDiscoverBtn')) el('homeQuickDiscoverBtn').addEventListener('click', function () { switchView('discover'); });
         if (el('homeQuickIngestBtn')) el('homeQuickIngestBtn').addEventListener('click', function () { switchView('ingest'); });
         if (el('homeQuickVaultBtn')) el('homeQuickVaultBtn').addEventListener('click', function () { switchView('library'); });
+        if (el('homePlaylistsCountPill')) {
+          el('homePlaylistsCountPill').addEventListener('click', function () {
+            App.libFilter = 'playlists';
+            document.querySelectorAll('.lib-filter').forEach(function (b) {
+              b.setAttribute('aria-pressed', String(b.getAttribute('data-filter') === 'playlists'));
+            });
+            switchView('library');
+          });
+        }
+        if (el('homeVaultPill')) {
+          el('homeVaultPill').addEventListener('click', function () {
+            App.libFilter = 'all';
+            document.querySelectorAll('.lib-filter').forEach(function (b) {
+              b.setAttribute('aria-pressed', String(b.getAttribute('data-filter') === 'all'));
+            });
+            switchView('library');
+          });
+        }
+        if (el('homeOfflineRetryBtn')) {
+          el('homeOfflineRetryBtn').addEventListener('click', function () {
+            renderHome();
+            loadHomeTrendingMobile(App.discover.region);
+            loadRecommendations(true);
+            showToast('Refreshing charts and recommendations...');
+          });
+        }
         if (el('homeInspectResumeBtn')) el('homeInspectResumeBtn').addEventListener('click', function () { switchView('inspector'); });
         if (el('homeRefreshForYouBtn')) {
           el('homeRefreshForYouBtn').addEventListener('click', function () {
@@ -10183,7 +10709,10 @@
         }
         if (el('homePlayForYouBtn')) {
           el('homePlayForYouBtn').addEventListener('click', function () {
-            if (App.recommendations.tracks.length) playTrackList(App.recommendations.tracks.slice(), 0);
+            if (App.recommendations.tracks.length) {
+              App.player.shuffle = false;
+              playTrackList(App.recommendations.tracks.slice(), 0);
+            }
           });
         }
         if (el('homeNewPlaylistBtn')) el('homeNewPlaylistBtn').addEventListener('click', function () { openPlaylistFormModal({ mode: 'create' }); });
@@ -10256,12 +10785,29 @@
             loadDiscover({ genre: btn.getAttribute('data-genre') });
           });
         });
+        if (el('discoverSavePlaylistBtn')) {
+          el('discoverSavePlaylistBtn').addEventListener('click', function () {
+            var pool = (App.discover.tracks || []).filter(function (tr) {
+              return !(App.discover.hideSaved && isTrackInMobileVault(tr));
+            });
+            if (!pool.length) return;
+            openPlaylistFormModal({
+              mode: 'create',
+              defaultName: App.discover.title || ((REGION_LABELS[App.discover.region] || 'Discover') + ' Charts'),
+              defaultDesc: 'Saved from BeatVault Discover',
+              initialTracks: pool.map(function (t) { return sanitizeMobilePlaylistTrack(normalizeTrackPayload(t)); }).filter(Boolean)
+            });
+          });
+        }
         if (el('discoverPlayAllBtn')) {
           el('discoverPlayAllBtn').addEventListener('click', function () {
             var pool = (App.discover.tracks || []).filter(function (tr) {
               return !(App.discover.hideSaved && isTrackInMobileVault(tr));
             });
-            if (pool.length) playTrackList(pool, 0);
+            if (pool.length) {
+              App.player.shuffle = false;
+              playTrackList(pool, 0);
+            }
           });
         }
         if (el('discoverShuffleBtn')) {
@@ -10278,6 +10824,7 @@
         if (el('discoverHideSavedBtn')) {
           el('discoverHideSavedBtn').addEventListener('click', function () {
             App.discover.hideSaved = !App.discover.hideSaved;
+            try { localStorage.setItem('bv_discover_hide_saved_v1', App.discover.hideSaved ? '1' : '0'); } catch (_) {}
             renderDiscoverList();
           });
         }
@@ -10290,7 +10837,7 @@
         }
         if (el('discoverRetryBtn')) {
           el('discoverRetryBtn').addEventListener('click', function () {
-            loadDiscover({ keepQuery: true });
+            loadDiscover({ keepQuery: true, forceRefresh: true });
           });
         }
 
@@ -10433,7 +10980,28 @@
           });
         }
 
-        /* 5-Band Audio Equalizer Dialog */
+        /* 5-Band Audio Equalizer Dialog + Queue Save + Settings Shortcut */
+        if (el('npQueueSavePlaylistBtn')) {
+          el('npQueueSavePlaylistBtn').addEventListener('click', function () {
+            var pool = (App.upNextQueue || []).concat(App.player.queue || []);
+            if (!pool.length) {
+              showToast('Queue is empty');
+              return;
+            }
+            openPlaylistFormModal({
+              mode: 'create',
+              defaultName: 'Queue Mix · ' + new Date().toLocaleDateString(),
+              defaultDesc: 'Saved from Up Next Playback Queue',
+              initialTracks: pool.map(function (t) { return sanitizeMobilePlaylistTrack(normalizeTrackPayload(t)); }).filter(Boolean)
+            });
+          });
+        }
+        if (el('settingsOpenEqBtn')) {
+          el('settingsOpenEqBtn').addEventListener('click', function () {
+            syncEqDialogUI();
+            el('equalizerDialog').showModal();
+          });
+        }
         if (el('npEqBtn')) {
           el('npEqBtn').addEventListener('click', function () {
             syncEqDialogUI();
@@ -10455,7 +11023,7 @@
             var gains = EQ_PRESETS[preset] || [0, 0, 0, 0, 0];
             App.eq.preset = preset;
             App.eq.gains = gains.slice();
-            App.eq.enabled = preset !== 'flat';
+            if (preset !== 'flat') App.eq.enabled = true;
             if (App.eq.enabled) activateEqIfAudioReady();
             applyEqGains();
           });
@@ -10469,15 +11037,49 @@
             activateEqIfAudioReady();
             applyEqGains();
           });
+          slider.addEventListener('dblclick', function () {
+            var idx = Number(slider.getAttribute('data-eq-band'));
+            App.eq.gains[idx] = 0;
+            App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+            applyEqGains();
+          });
+        });
+        document.querySelectorAll('.eq-band-col').forEach(function (col) {
+          var lastTap = 0;
+          col.addEventListener('touchend', function (ev) {
+            var now = Date.now();
+            if (now - lastTap < 320 && ev.target && !ev.target.classList.contains('eq-band-slider')) {
+              var slider = col.querySelector('[data-eq-band]');
+              if (slider) {
+                var idx = Number(slider.getAttribute('data-eq-band'));
+                App.eq.gains[idx] = 0;
+                App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+                applyEqGains();
+              }
+              lastTap = 0;
+            } else {
+              lastTap = now;
+            }
+          }, { passive: true });
+          var freqLbl = col.querySelector('.eq-band-freq');
+          if (freqLbl) {
+            freqLbl.addEventListener('dblclick', function () {
+              var slider = col.querySelector('[data-eq-band]');
+              if (!slider) return;
+              var idx = Number(slider.getAttribute('data-eq-band'));
+              App.eq.gains[idx] = 0;
+              App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+              applyEqGains();
+            });
+          }
         });
         if (el('eqResetBtn')) {
           el('eqResetBtn').addEventListener('click', function () {
-            App.eq.enabled = false;
             App.eq.connectFailed = false;
             App.eq.preset = 'flat';
             App.eq.gains = [0, 0, 0, 0, 0];
             applyEqGains();
-            showToast('Equalizer reset to Studio Direct');
+            showToast('Equalizer bands flattened to 0 dB');
           });
         }
         var unlockAudioCtxOnGesture = function () {
@@ -10848,6 +11450,9 @@
             if (plIdx < 0) return;
             var deletedName = App.playlists[plIdx].name || 'Playlist';
             App.playlists.splice(plIdx, 1);
+            App.deletedPlaylistIds = App.deletedPlaylistIds || {};
+            App.deletedPlaylistIds[plId] = true;
+            try { localStorage.setItem('bv_deleted_playlist_ids_v1', JSON.stringify(App.deletedPlaylistIds)); } catch (_) {}
             if (App.activePlaylistId === plId) App.activePlaylistId = '';
             savePlaylistsLocalAndSync();
             showToast('Deleted "' + deletedName + '"');
@@ -11217,7 +11822,7 @@
 
         function renderUpdateDialog(res) {
           if (!res) return;
-          var curVer = res.current_version || '1.8.2';
+          var curVer = res.current_version || '1.8.3';
           var latVer = res.latest_version || curVer;
           var curBuild = Number(res.current_build_number || App.buildNumber || 0);
           var latBuild = Number(res.latest_build_number || 0);
@@ -11354,7 +11959,7 @@
                 if (previewBox) previewBox.classList.add('hidden');
                 if (isManual) {
                   var curB = Number(res.current_build_number || App.buildNumber || 0);
-                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.8.2') + (curB > 0 ? ' · Build #' + curB : '') + ').');
+                  el('updateStatusLine').textContent = res.status_message || ('Running latest version (' + (res.current_version || '1.8.3') + (curB > 0 ? ' · Build #' + curB : '') + ').');
                   if (res.apk_download_url) {
                     dlBtn.textContent = 'Re-download APK from GitHub Release';
                     dlBtn.classList.remove('hidden');
@@ -11964,7 +12569,9 @@
           App.player.lastActiveLyricIdx = -1;
           updateActiveLyric(audioEl.currentTime || 0);
         } else {
+          activateEqIfAudioReady();
           maybeAnalyzeActiveTrackSpectrum(App.player.queue[App.player.index]);
+          if (!App.rafId) drawSpectrumFrame(0);
         }
         if (typeof App.player._syncLyricRafState === 'function') App.player._syncLyricRafState();
         syncPlayerUI();
@@ -12014,6 +12621,10 @@
             });
           }
           switchView(backTarget);
+          return true;
+        }
+        if (App.view === 'inspector') {
+          switchView('ingest');
           return true;
         }
         if (App.view !== 'home') {
@@ -12119,6 +12730,22 @@
         renderQualitySummary();
         renderHome();
 
+        window.addEventListener('online', function () {
+          if (App.view === 'home') renderHome();
+          if (!App.discover.trendingTracks.length || App.discover.trendingError) {
+            loadHomeTrendingMobile(App.discover.region);
+          }
+          if (!App.recommendations.loaded || App.recommendations.error) {
+            loadRecommendations(false);
+          }
+          if (App.view === 'discover' && App.discover.error) {
+            loadDiscover({ keepQuery: true });
+          }
+        });
+        window.addEventListener('offline', function () {
+          if (App.view === 'home') renderHome();
+        });
+
         try {
           var health = await apiGet('/api/health');
           el('engineStatusText').textContent = (health && health.ok) ? 'Engine Ready' : 'Ready';
@@ -12126,10 +12753,13 @@
           el('engineStatusText').textContent = 'Ready';
         }
 
-        await hydrateSettings();
-        await Promise.all([loadLibrary(), hydrateUserPlaylists()]);
+        await Promise.all([
+          hydrateSettings().catch(function () {}),
+          loadLibrary().catch(function () {}),
+          hydrateUserPlaylists().catch(function () {}),
+          ensureHomeContentLoaded().catch(function () {})
+        ]);
         renderHome();
-        ensureHomeContentLoaded();
 
         try {
           var st = await apiGet('/api/get_status');

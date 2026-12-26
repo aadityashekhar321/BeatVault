@@ -874,6 +874,70 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
                 self.assertEqual(pay2, minimal_png)
                 self.assertEqual(mock_get.call_count, 2)
 
+    def test_v183_discover_force_refresh_empty_results_and_kr_fallback(self):
+        """Verify DiscoverService force_refresh cache bypass, empty_results distinction, kr->us search fallback & allowed metadata keys."""
+        from discover_service import DiscoverService, UserPlaylistStore
+
+        svc = DiscoverService(cache_ttl_sec=60.0)
+        calls = []
+
+        def fake_get(url, **kwargs):
+            params = kwargs.get("params") or {}
+            calls.append((url, params.get("country"), params.get("term")))
+            r = MagicMock(status_code=200)
+            term = str(params.get("term") or "")
+            country = str(params.get("country") or "")
+            if "zeromatch" in term:
+                r.json.return_value = {"results": []}
+                return r
+            if country == "kr":
+                r.json.return_value = {"results": []}
+                return r
+            r.json.return_value = {
+                "results": [
+                    {
+                        "trackId": len(calls),
+                        "trackName": f"Track {len(calls)}",
+                        "artistName": "Artist",
+                        "trackTimeMillis": 210000,
+                        "primaryGenreName": "Pop",
+                    }
+                ]
+            }
+            return r
+
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            empty_res = svc.discover_music(query="zeromatchxyz", region="us", limit=10)
+            self.assertTrue(empty_res["success"])
+            self.assertTrue(empty_res.get("empty_results"))
+            self.assertEqual(empty_res["tracks"], [])
+
+            kr_search = svc.discover_music(query="gangnam", region="kr", limit=5)
+            self.assertTrue(kr_search["success"])
+            self.assertEqual(len(kr_search["tracks"]), 1)
+            self.assertEqual(kr_search["tracks"][0]["title"], "Track 3")
+
+            first = svc.discover_music(query="starboy", region="us", limit=5)
+            cached = svc.discover_music(query="starboy", region="us", limit=5)
+            refreshed = svc.discover_music(query="starboy", region="us", limit=5, force_refresh=True)
+            self.assertEqual(first["tracks"][0]["title"], cached["tracks"][0]["title"])
+            self.assertNotEqual(first["tracks"][0]["title"], refreshed["tracks"][0]["title"])
+
+        clean = UserPlaylistStore._sanitize_track({
+            "id": "x1",
+            "title": "Song",
+            "artist": "Singer",
+            "duration_sec": 180,
+            "audio_preview": "https://cdn.example/p.m4a",
+            "source_url": "https://example.com/t/1",
+            "source": "online",
+            "quality": "Online Stream",
+        })
+        self.assertEqual(clean["audio_preview"], "https://cdn.example/p.m4a")
+        self.assertEqual(clean["source_url"], "https://example.com/t/1")
+        self.assertEqual(clean["source"], "online")
+        self.assertEqual(clean["quality"], "Online Stream")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1054,7 +1054,8 @@ class MainActivity : AppCompatActivity() {
             val isSlowBg = cleanRoute == "/api/discover_music" ||
                 cleanRoute == "/api/get_recommendations" ||
                 cleanRoute == "/api/load_playlist" ||
-                cleanRoute == "/api/check_for_updates"
+                cleanRoute == "/api/check_for_updates" ||
+                cleanRoute == "/api/get_online_stream_url"
             runApiTask(isSlowBg = isSlowBg) {
                 try {
                     val py = Python.getInstance()
