@@ -687,6 +687,68 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
             self.assertNotIn(removed, self.gui_html, f"Speed control token {removed} must be removed")
         self.assertNotIn(">Dynamic Core<", self.gui_html, "Static Dynamic Core badge must be replaced by live telemetry")
 
+    def test_lyrics_stage_containment_and_active_card_alignment(self):
+        """Verify Desktop Karaoke stage never shifts the modal upward and active lyric pill never clips."""
+        for token in (
+            'id="nowPlayingLyricsLeftPane"',
+            'id="nowPlayingLyricsCard"',
+            'id="nowPlayingLyricsViewport"',
+            'overscroll-behavior: contain;',
+            'scrollLineToCenter(el',
+            'flex-shrink: 0;',
+            'overflow: visible;',
+        ):
+            self.assertIn(token, self.gui_html, f"Lyrics fix token {token} missing")
+
+        lyrics_block = re.search(r'App\.lyrics\s*=\s*\{[\s\S]*?scrollLineToCenter[\s\S]*?updateAutoScrollUI\(\)', self.gui_html)
+        self.assertTrue(lyrics_block, "App.lyrics module block must exist")
+        self.assertNotIn(
+            '.scrollIntoView(',
+            lyrics_block.group(0),
+            "App.lyrics must scroll strictly inside #lyricsContainer via scrollLineToCenter, never ancestor scrollIntoView",
+        )
+        highlight_block = re.search(r'highlightLine\(idx\)\s*\{[\s\S]*?\},', self.gui_html)
+        self.assertTrue(highlight_block, "highlightLine method must exist")
+        self.assertNotIn(
+            'overflow-hidden',
+            highlight_block.group(0),
+            "Active lyric pill must not use overflow-hidden which clips enlarged/CJK glyph lines",
+        )
+        self.assertIn('items-center', highlight_block.group(0))
+
+    def test_settings_equalizer_shortcut_and_status_sync(self):
+        """Verify Desktop Settings EQ shortcut, studio DSP staging, custom presets, A/B compare, and Queue drawer fix."""
+        for token in (
+            'id="btnSettingsOpenEq"',
+            'id="settingsEqStatusBadge"',
+            '5-Band Studio Equalizer',
+            'input[type=range].bv-eq-slider',
+            'id="btnPlayerEq"',
+            'id="btnModalEq"',
+            'onclick="App.equalizer.openModal()"',
+            'id="btnEqAbCompare"',
+            'id="eqPreampSlider"',
+            'id="eqAutoHeadroomToggle"',
+            'id="eqHeadroomReadout"',
+            'id="eqSavePresetBar"',
+            'id="eqCustomPresetsRow"',
+            'preampNode',
+            'computeAutoHeadroomTrimDb()',
+            'toggleAbCompare()',
+            'commitCustomPreset()',
+            'save_equalizer_settings',
+            'id="nowPlayingQueueDrawer"',
+            'z-index: 55;',
+            'z-index: 54;',
+            'top: 70px;',
+            'bottom: 96px;',
+            'void drawer.offsetWidth;',
+        ):
+            self.assertIn(token, self.gui_html, f"Desktop EQ/Queue token {token} missing")
+
+        q_key = re.search(r"else if \(e\.key === 'q' \|\| e\.key === 'Q'\)", self.gui_html)
+        self.assertTrue(q_key, "Keyboard Q shortcut must work globally outside inputs/dialogs")
+
 
 class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
     """Test suite verifying api.py edge-case resilience and downloader.py payload field consistency."""
@@ -1039,7 +1101,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "openByIndex(",
             "homeTrendingError",
             "addNext(",
-            "parsed.preset === 'custom'",
+            "applyBackendState(",
             "bv-tab-fade-s",
             'id="homeVaultStatsBadge"',
             'id="btnDiscoverClearQuery"',

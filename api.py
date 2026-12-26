@@ -2,6 +2,7 @@ import os
 import sys
 import re
 import io
+import math
 import json
 import glob
 import time
@@ -474,7 +475,119 @@ class AppAPI:
             src["destination_folder"] = dest
             src["destinationFolder"] = dest
 
+        raw_eq = data.get("equalizer") if "equalizer" in data else src.get("equalizer")
+        fallback_eq = fallback.get("equalizer") if isinstance(fallback, dict) else None
+        src["equalizer"] = AppAPI._normalize_equalizer_settings(raw_eq, fallback_eq)
+
         return src
+
+    @classmethod
+    def _default_equalizer_settings(cls) -> Dict[str, Any]:
+        """Returns normalized default 5-Band Studio Equalizer state."""
+        return {
+            "enabled": False,
+            "preset": "flat",
+            "gains": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "preamp": 0.0,
+            "autoHeadroom": True,
+            "customPresets": {},
+        }
+
+    @classmethod
+    def _clamp_db(cls, value: Any, low: float, high: float, default: float = 0.0) -> float:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return default
+        if not math.isfinite(num):
+            return default
+        clamped = max(low, min(high, round(num, 1)))
+        return 0.0 if abs(clamped) < 0.05 else clamped
+
+    @classmethod
+    def _normalize_equalizer_settings(
+        cls,
+        raw_eq: Any,
+        fallback: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Sanitizes Equalizer payload (5 band gains, preamp, auto-headroom, custom presets)."""
+        base = cls._default_equalizer_settings()
+        if isinstance(fallback, dict):
+            base.update({k: v for k, v in fallback.items() if k in base})
+        data = raw_eq if isinstance(raw_eq, dict) else {}
+
+        enabled = bool(data["enabled"]) if "enabled" in data else bool(base.get("enabled", False))
+        raw_preset = data.get("preset", base.get("preset", "flat"))
+        preset = str(raw_preset or "flat").strip()[:40] or "flat"
+
+        raw_gains = data.get("gains", base.get("gains", [0.0] * 5))
+        if not isinstance(raw_gains, (list, tuple)):
+            raw_gains = [0.0] * 5
+        gains = [cls._clamp_db(raw_gains[i] if i < len(raw_gains) else 0.0, -12.0, 12.0, 0.0) for i in range(5)]
+
+        preamp = cls._clamp_db(data.get("preamp", base.get("preamp", 0.0)), -12.0, 6.0, 0.0)
+        auto_headroom = (
+            bool(data["autoHeadroom"])
+            if "autoHeadroom" in data
+            else bool(data["auto_headroom"]) if "auto_headroom" in data else bool(base.get("autoHeadroom", True))
+        )
+
+        raw_custom = data.get("customPresets", data.get("custom_presets", base.get("customPresets", {})))
+        custom_presets: Dict[str, Dict[str, Any]] = {}
+        if isinstance(raw_custom, dict):
+            for name, entry in list(raw_custom.items())[:8]:
+                clean_name = str(name or "").strip()[:32]
+                if not clean_name:
+                    continue
+                if isinstance(entry, dict):
+                    e_gains_raw = entry.get("gains")
+                    e_pre = entry.get("preamp", 0.0)
+                elif isinstance(entry, (list, tuple)):
+                    e_gains_raw = entry
+                    e_pre = 0.0
+                else:
+                    continue
+                if not isinstance(e_gains_raw, (list, tuple)):
+                    continue
+                custom_presets[clean_name] = {
+                    "gains": [cls._clamp_db(e_gains_raw[i] if i < len(e_gains_raw) else 0.0, -12.0, 12.0, 0.0) for i in range(5)],
+                    "preamp": cls._clamp_db(e_pre, -12.0, 6.0, 0.0),
+                }
+
+        return {
+            "enabled": enabled,
+            "preset": preset,
+            "gains": gains,
+            "preamp": preamp,
+            "autoHeadroom": auto_headroom,
+            "customPresets": custom_presets,
+        }
+
+    def _write_settings_file_unlocked(self, merged: Dict[str, Any]) -> Dict[str, Any]:
+        """Atomically persists normalized settings dictionary to disk (caller holds _settings_lock)."""
+        config_file = self._get_config_path()
+        raw_folder = merged.get("destination_folder") or merged.get("destinationFolder")
+        folder = self._resolve_safe_folder(raw_folder)
+        merged["destination_folder"] = folder
+        merged["destinationFolder"] = folder
+
+        os.makedirs(folder, exist_ok=True)
+        cfg_dir = os.path.dirname(os.path.abspath(config_file))
+        os.makedirs(cfg_dir, exist_ok=True)
+        fd, tmp_cfg = tempfile.mkstemp(prefix=".settings_", suffix=".tmp", dir=cfg_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(merged, f, indent=2, ensure_ascii=False)
+                f.flush()
+            os.replace(tmp_cfg, config_file)
+        except Exception:
+            if os.path.exists(tmp_cfg):
+                try:
+                    os.remove(tmp_cfg)
+                except OSError:
+                    pass
+            raise
+        return merged
 
     def get_settings(self) -> Dict[str, Any]:
         """Loads persisted user settings, falling back to defaults."""
@@ -490,7 +603,8 @@ class AppAPI:
             "destinationFolder": default_folder,
             "auto_skip_duplicates": True,
             "theme_accent": "green",
-            "target_quality": "mp3"
+            "target_quality": "mp3",
+            "equalizer": self._default_equalizer_settings(),
         }
         with self._settings_lock:
             saved: Dict[str, Any] = {}
@@ -515,37 +629,35 @@ class AppAPI:
         """Saves user settings to persisted settings.json."""
         if not isinstance(settings, dict):
             return {"success": False, "error": "Settings must be a dictionary"}
-        config_file = self._get_config_path()
         try:
             with self._settings_lock:
-                current_res = self.get_settings()
-                current = current_res.get("settings", {})
-
+                current = self.get_settings().get("settings", {})
                 merged = self._sync_setting_keys(settings, current)
-                raw_folder = merged.get("destination_folder") or merged.get("destinationFolder") or current.get("destination_folder")
-                folder = self._resolve_safe_folder(raw_folder)
-                merged["destination_folder"] = folder
-                merged["destinationFolder"] = folder
-
-                os.makedirs(folder, exist_ok=True)
-                cfg_dir = os.path.dirname(os.path.abspath(config_file))
-                os.makedirs(cfg_dir, exist_ok=True)
-                fd, tmp_cfg = tempfile.mkstemp(prefix=".settings_", suffix=".tmp", dir=cfg_dir)
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        json.dump(merged, f, indent=2, ensure_ascii=False)
-                        f.flush()
-                    os.replace(tmp_cfg, config_file)
-                except Exception:
-                    if os.path.exists(tmp_cfg):
-                        try:
-                            os.remove(tmp_cfg)
-                        except OSError:
-                            pass
-                    raise
+                self._write_settings_file_unlocked(merged)
                 return {"success": True, "settings": merged}
         except Exception as e:
             logger.error(f"Error saving settings: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_equalizer_settings(self) -> Dict[str, Any]:
+        """Returns normalized 5-Band Studio Equalizer configuration from persisted settings."""
+        res = self.get_settings()
+        eq = res.get("settings", {}).get("equalizer")
+        return {"success": True, "equalizer": self._normalize_equalizer_settings(eq)}
+
+    def save_equalizer_settings(self, eq_settings: Dict[str, Any]) -> Dict[str, Any]:
+        """Persists 5-Band Studio Equalizer configuration into settings.json."""
+        if not isinstance(eq_settings, dict):
+            return {"success": False, "error": "Equalizer settings must be a dictionary"}
+        try:
+            with self._settings_lock:
+                current = self.get_settings().get("settings", {})
+                normalized_eq = self._normalize_equalizer_settings(eq_settings, current.get("equalizer"))
+                current["equalizer"] = normalized_eq
+                self._write_settings_file_unlocked(current)
+                return {"success": True, "equalizer": normalized_eq}
+        except Exception as e:
+            logger.error(f"Error saving equalizer settings: {e}")
             return {"success": False, "error": str(e)}
 
     def get_default_folder(self) -> str:

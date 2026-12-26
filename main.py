@@ -407,6 +407,18 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
+                      get_equalizer_settings: async () => {
+                        const r = await fetch('/api/get_equalizer_settings');
+                        return await r.json();
+                      },
+                      save_equalizer_settings: async (equalizer) => {
+                        const r = await fetch('/api/save_equalizer_settings', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({equalizer})
+                        });
+                        return await r.json();
+                      },
                       respond_duplicate: async (...args) => {
                         let decision = 'skip';
                         let apply_to_all = false;
@@ -608,6 +620,10 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 res = app_api.get_settings()
                 self._send_json(res)
 
+            elif parsed.path == "/api/get_equalizer_settings":
+                res = app_api.get_equalizer_settings()
+                self._send_json(res)
+
             elif parsed.path == "/api/select_folder":
                 folder = app_api.select_folder()
                 self._send_json({"folder": folder})
@@ -763,6 +779,10 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/save_settings":
                 res = app_api.save_settings(payload.get("settings", {}))
+                self._send_json(res)
+
+            elif parsed.path == "/api/save_equalizer_settings":
+                res = app_api.save_equalizer_settings(payload.get("equalizer", payload))
                 self._send_json(res)
 
             elif parsed.path == "/api/respond_duplicate":

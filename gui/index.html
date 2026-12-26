@@ -287,7 +287,6 @@
         transition: none !important;
       }
       #nowPlayingModal,
-      #nowPlayingQueueDrawer,
       .modal-overlay,
       #appSidebar,
       #appHeader,
@@ -297,33 +296,66 @@
         transition-property: opacity, background-color, border-color, color;
         transform: none !important;
       }
+      #nowPlayingQueueDrawer {
+        transition: opacity 0.12s linear, visibility 0s;
+        transform: none !important;
+      }
+      #nowPlayingQueueDrawer:not(.is-open) {
+        opacity: 0;
+      }
+      #nowPlayingQueueDrawer.is-open {
+        opacity: 1;
+      }
     }
 
     /* Now Playing Micro-Animation, Audio Halo & Queue Drawer */
     #nowPlayingModal {
       visibility: hidden;
+      opacity: 0;
       overscroll-behavior: contain;
       transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.28s;
       will-change: opacity, transform;
     }
     #nowPlayingModal.is-open {
       visibility: visible;
+      opacity: 1;
+      transform: scale(1);
       transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
     }
     .artwork-vinyl-stage-halo {
       box-shadow: 0 24px 70px rgb(var(--primary-rgb) / calc(0.22 + var(--artwork-audio-energy, 0) * 0.32));
       transition: box-shadow 0.12s linear;
     }
+    #nowPlayingQueueBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 54;
+    }
     #nowPlayingQueueDrawer {
+      position: fixed;
+      top: 70px;
+      bottom: 96px;
+      right: 0;
+      width: min(390px, 92vw);
+      z-index: 55;
       visibility: hidden;
+      pointer-events: none;
       overscroll-behavior: contain;
-      transform: translateX(102%);
+      transform: translateX(104%);
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.28s;
     }
     #nowPlayingQueueDrawer.is-open {
       visibility: visible;
+      pointer-events: auto;
       transform: translateX(0);
       transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+    }
+    #duplicateModal,
+    #confirmResetModal {
+      z-index: 60;
+    }
+    #toastContainer {
+      z-index: 70;
     }
     .bv-queue-row {
       user-select: none;
@@ -352,20 +384,96 @@
       pointer-events: none;
     }
 
-    /* Dynamic Karaoke Lyric Typography */
+    /* Dynamic Karaoke Lyric Typography & Scroll-Contained Stage */
+    #nowPlayingModal {
+      overscroll-behavior: contain;
+    }
+    #nowPlayingLyricsStage {
+      min-height: 0;
+      overscroll-behavior: contain;
+      align-content: start;
+    }
+    #nowPlayingLyricsCard,
+    #nowPlayingLyricsViewport {
+      min-height: 0;
+    }
+    @media (min-width: 820px) {
+      #nowPlayingLyricsStage {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        overflow: hidden;
+        align-items: stretch;
+        gap: 1.5rem;
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
+      }
+      #nowPlayingLyricsLeftPane {
+        grid-column: span 5 / span 5;
+        min-height: 0;
+        max-height: 100%;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        overscroll-behavior: contain;
+        gap: 0.75rem;
+      }
+      #nowPlayingLyricsLeftPane > div:first-child {
+        width: 100%;
+        max-width: clamp(160px, calc(100vh - 415px), 330px);
+        margin-left: auto;
+        margin-right: auto;
+      }
+      #nowPlayingLyricsCard {
+        grid-column: span 7 / span 7;
+        height: min(560px, 100%);
+        max-height: 100%;
+        min-height: 220px;
+        align-self: center;
+      }
+    }
     #lyricsContainer {
-      --lyric-size: 0.875rem;
-      --lyric-active-size: 1.0625rem;
+      --lyric-size: 0.9375rem;
+      --lyric-active-size: 1.125rem;
+      padding: 2.25rem 0.75rem 3rem 0.75rem;
+      overscroll-behavior: contain;
     }
     #lyricsContainer.lyrics-size-lg {
       --lyric-size: 1.0625rem;
       --lyric-active-size: 1.3125rem;
     }
+    #lyricsContainer .lyric-line {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+    #lyricsContainer .lyric-line > div {
+      align-items: center;
+    }
     #lyricsContainer .lyric-text {
       font-size: var(--lyric-size);
+      line-height: 1.55;
+    }
+    #lyricsContainer .lyric-line.active-lyric-card {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      overflow: visible;
+      padding: 0.95rem 1.15rem;
+      margin-top: 0.35rem;
+      margin-bottom: 0.35rem;
+      border-radius: 1rem;
+      border: 1px solid rgb(var(--primary-rgb) / 0.48);
+      background: linear-gradient(90deg, rgba(38, 42, 51, 0.96) 0%, rgb(var(--primary-rgb) / 0.14) 50%, rgba(38, 42, 51, 0.96) 100%);
+      box-shadow: 0 0 22px rgb(var(--primary-rgb) / 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    #lyricsContainer .lyric-line.active-lyric-card .lyric-ts {
+      color: rgb(var(--primary-rgb) / 0.85);
+      font-weight: 700;
     }
     #lyricsContainer .lyric-line.active-lyric-card .lyric-text {
       font-size: var(--lyric-active-size);
+      line-height: 1.5;
+      padding-block: 0.06em;
+      filter: drop-shadow(0 0 12px rgb(var(--primary-rgb) / 0.45));
     }
 
     /* Track List Rendering Optimization */
@@ -381,8 +489,8 @@
 
     /* Spotlight Focus Karaoke Lyrics */
     #lyricsContainer.is-spotlight {
-      padding-top: 2.25rem;
-      padding-bottom: 2.25rem;
+      padding-top: 2.5rem;
+      padding-bottom: 3.25rem;
     }
     #lyricsContainer.is-spotlight .lyric-line {
       justify-content: center;
@@ -397,7 +505,8 @@
       transform: scale(0.96);
     }
     #lyricsContainer.is-spotlight .lyric-line.active-lyric-card {
-      transform: scale(1.03);
+      transform: scale(1.02);
+      transform-origin: center center;
       text-align: center;
     }
     #lyricsContainer.hide-timestamps .lyric-ts {
@@ -692,6 +801,9 @@
       max-width: min(92vw, 28rem);
       width: 100%;
     }
+    dialog.bv-dialog--eq {
+      max-width: min(94vw, 33.5rem);
+    }
     dialog.bv-dialog:modal {
       overscroll-behavior: contain;
     }
@@ -701,7 +813,7 @@
       background: rgba(0, 0, 0, 0.72);
       backdrop-filter: blur(8px);
     }
-    .bv-eq-slider {
+    input[type=range].bv-eq-slider {
       writing-mode: vertical-lr;
       direction: rtl;
       -webkit-appearance: none;
@@ -713,7 +825,7 @@
       background: linear-gradient(to top, var(--primary) var(--slider-progress), #2a2f3a var(--slider-progress));
       cursor: pointer;
     }
-    .bv-eq-slider::-webkit-slider-thumb {
+    input[type=range].bv-eq-slider::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
       width: 16px;
@@ -724,17 +836,18 @@
       border: 2px solid #0b0e14;
       cursor: pointer;
     }
-    .bv-eq-slider::-moz-range-track {
+    input[type=range].bv-eq-slider::-moz-range-track {
       width: 6px;
+      height: 112px;
       background: #2a2f3a;
       border-radius: 9999px;
     }
-    .bv-eq-slider::-moz-range-progress {
+    input[type=range].bv-eq-slider::-moz-range-progress {
       width: 6px;
       background: var(--primary);
       border-radius: 9999px;
     }
-    .bv-eq-slider::-moz-range-thumb {
+    input[type=range].bv-eq-slider::-moz-range-thumb {
       width: 16px;
       height: 16px;
       border-radius: 50%;
@@ -2265,6 +2378,26 @@
               </div>
             </div>
 
+            <!-- 5-Band Studio Equalizer Card -->
+            <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
+              <div class="flex items-center gap-3 min-w-0 flex-1">
+                <div class="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
+                  <span class="material-symbols-outlined text-[20px]">equalizer</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-sm font-bold text-on-surface">5-Band Studio Equalizer</h3>
+                    <span id="settingsEqStatusBadge" class="px-2 py-0.5 rounded-full bg-surface-container-lowest text-secondary text-[10px] font-bold uppercase whitespace-nowrap">Bypass (Flat)</span>
+                  </div>
+                  <p class="text-[11px] text-on-surface-variant leading-snug mt-0.5">Tune frequencies from 85 Hz bass to 10 kHz brilliance for streams &amp; local tracks</p>
+                </div>
+              </div>
+              <button id="btnSettingsOpenEq" type="button" onclick="App.equalizer.openModal()" class="px-4 py-2 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px]">tune</span>
+                <span>Open Studio EQ</span>
+              </button>
+            </div>
+
             <!-- Storage & Mount Configuration -->
             <div class="bg-surface-container rounded-2xl p-6 shadow-md border border-white/5 flex flex-col gap-4">
               <div class="flex items-center gap-3">
@@ -2786,7 +2919,7 @@
     <!-- VIEW B: SPLIT-PANE SYNCED KARAOKE LYRICS STAGE -->
     <div id="nowPlayingLyricsStage" class="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 px-6 lg:px-8 py-5 items-start overflow-y-auto">
       <!-- Left Pane: Album Art, Telemetry & Up Next -->
-      <div class="lg:col-span-5 flex flex-col gap-4">
+      <div id="nowPlayingLyricsLeftPane" class="lg:col-span-5 flex flex-col gap-4">
         <!-- Big Artwork Card -->
         <div class="relative group rounded-2xl overflow-hidden bg-surface-container shadow-2xl border border-white/10 max-w-sm mx-auto lg:mx-0 w-full cursor-pointer" onclick="App.lyrics.setMode('cover')" title="Switch to Full Artwork Showcase">
           <img id="nowPlayingCover" src="../assets/icon_transparent.png" alt="Album Art" class="w-full aspect-square object-contain p-12 opacity-30 transition-transform duration-700 group-hover:scale-105" onerror="App.ui.fallbackImage(this)"/>
@@ -2844,7 +2977,7 @@
       </div>
 
       <!-- Right Pane: Synced Karaoke Lyrics Stream -->
-      <div class="lg:col-span-7 flex flex-col rounded-2xl bg-surface-container-low p-5 lg:p-7 shadow-lg border border-white/5 h-[min(540px,calc(100vh-235px))] min-h-[300px]">
+      <div id="nowPlayingLyricsCard" class="lg:col-span-7 flex flex-col rounded-2xl bg-surface-container-low p-5 lg:p-7 shadow-lg border border-white/5 h-[min(540px,calc(100vh-235px))] min-h-[300px]">
         <!-- Lyrics Header Telemetry Toolbar -->
         <div class="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-white/5">
           <div class="flex flex-wrap items-center gap-2">
@@ -2884,12 +3017,12 @@
         </div>
 
         <!-- Relative Viewport for Fade Masks & Lyrics Stream -->
-        <div class="relative flex-1 mt-2 overflow-hidden flex flex-col">
+        <div id="nowPlayingLyricsViewport" class="relative flex-1 mt-2 overflow-hidden flex flex-col">
           <!-- Top edge depth fade -->
           <div class="pointer-events-none absolute top-0 left-0 right-0 h-8 bg-gradient-to-b from-surface-container-low to-transparent z-10"></div>
 
           <!-- Lyrics Scroll Container -->
-          <div id="lyricsContainer" class="flex-1 overflow-y-auto pr-2 py-4 flex flex-col gap-2.5 scroll-smooth">
+          <div id="lyricsContainer" class="flex-1 overflow-y-auto px-3 py-6 flex flex-col gap-2.5">
             <div class="py-16 flex flex-col items-center justify-center text-center text-on-surface-variant gap-3">
               <span class="material-symbols-outlined text-4xl text-on-surface-variant/40">lyrics</span>
               <p class="text-sm font-medium">No synchronized lyrics available. Play a track to view lyrics.</p>
@@ -3199,14 +3332,20 @@
     </form>
   </dialog>
 
-  <dialog id="equalizerModal" class="bv-dialog" closedby="any" aria-labelledby="equalizerModalTitle">
-    <div class="p-6 flex flex-col gap-5">
+  <dialog id="equalizerModal" class="bv-dialog bv-dialog--eq" closedby="any" aria-labelledby="equalizerModalTitle">
+    <div class="p-6 flex flex-col gap-4">
       <div class="flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <span class="material-symbols-outlined text-primary text-[22px]">equalizer</span>
-          <h1 id="equalizerModalTitle" class="text-base font-extrabold text-on-surface">5-Band Audio Equalizer</h1>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-surface-container-highest flex items-center justify-center text-primary shrink-0">
+            <span class="material-symbols-outlined text-[20px]">equalizer</span>
+          </div>
+          <div class="min-w-0">
+            <h1 id="equalizerModalTitle" class="text-base font-extrabold text-on-surface leading-tight">5-Band Audio Equalizer</h1>
+            <span id="eqHeadroomReadout" class="block text-[10px] font-mono text-on-surface-variant/80 truncate">Unity 0.0 dB • Auto Headroom Ready</span>
+          </div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2.5 shrink-0">
+          <button id="btnEqAbCompare" type="button" onclick="App.equalizer.toggleAbCompare()" aria-pressed="false" class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-white/10 text-[11px] font-mono font-bold text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer" title="Temporarily audition original un-EQ audio (A/B Compare)">A/B</button>
           <label class="bv-switch" title="Enable / Bypass Equalizer">
             <input type="checkbox" id="eqEnabledToggle" aria-label="Enable Audio Equalizer"/>
             <span class="bv-switch-track"><span class="bv-switch-thumb"></span></span>
@@ -3218,13 +3357,26 @@
           </form>
         </div>
       </div>
-      <div class="flex flex-wrap gap-2" id="eqPresetButtons" role="group" aria-label="Equalizer presets">
-        <button type="button" data-eq="flat" class="eq-preset-btn px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">Flat</button>
-        <button type="button" data-eq="bass" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Bass Boost</button>
-        <button type="button" data-eq="vocal" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Vocal</button>
-        <button type="button" data-eq="electronic" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Electronic</button>
-        <button type="button" data-eq="rock" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Rock</button>
-        <button type="button" data-eq="latenight" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold">Late Night</button>
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center gap-1.5" id="eqPresetButtons" role="group" aria-label="Equalizer presets">
+          <button type="button" data-eq="flat" class="eq-preset-btn px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container text-xs font-bold cursor-pointer">Flat</button>
+          <button type="button" data-eq="bass" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Bass Boost</button>
+          <button type="button" data-eq="vocal" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Vocal</button>
+          <button type="button" data-eq="electronic" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Electronic</button>
+          <button type="button" data-eq="rock" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Rock</button>
+          <button type="button" data-eq="treble" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Treble Crisp</button>
+          <button type="button" data-eq="latenight" class="eq-preset-btn px-3 py-1.5 rounded-full bg-surface-container-high text-on-surface-variant text-xs font-semibold cursor-pointer">Late Night</button>
+          <button id="btnEqToggleSavePreset" type="button" onclick="App.equalizer.toggleSavePresetRow()" class="ml-auto px-2.5 py-1.5 rounded-full bg-surface-container-lowest hover:bg-surface-container-high border border-white/10 text-[11px] font-bold text-secondary flex items-center gap-1 transition-colors cursor-pointer" title="Save current EQ curve as custom preset">
+            <span class="material-symbols-outlined text-[14px]">bookmark_add</span>
+            <span>Save Preset</span>
+          </button>
+        </div>
+        <div id="eqCustomPresetsRow" class="hidden flex flex-wrap items-center gap-1.5" role="group" aria-label="Custom Equalizer presets"></div>
+        <form id="eqSavePresetBar" onsubmit="event.preventDefault(); App.equalizer.commitCustomPreset();" class="hidden flex items-center gap-2 p-2 rounded-xl bg-surface-container-lowest border border-primary/30">
+          <input id="eqCustomPresetNameInput" type="text" maxlength="24" placeholder="Preset name (e.g. Night Bass)..." aria-label="Custom preset name" class="flex-1 min-w-0 bg-transparent px-2 py-1 text-xs text-on-surface focus:outline-none"/>
+          <button type="submit" class="px-3 py-1 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container text-[11px] font-bold cursor-pointer">Save</button>
+          <button type="button" onclick="App.equalizer.toggleSavePresetRow(false)" class="px-2 py-1 rounded-lg text-[11px] text-on-surface-variant hover:text-on-surface cursor-pointer">Cancel</button>
+        </form>
       </div>
       <div class="bv-eq-wrap p-3">
         <div class="flex items-center justify-between text-[10px] font-mono text-on-surface-variant mb-1.5">
@@ -3242,11 +3394,23 @@
         </div>
         <div id="eqSlidersContainer" class="bv-eq-grid flex-1"></div>
       </div>
+      <!-- Preamp Staging & Smart Auto-Headroom -->
+      <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-lowest border border-white/5">
+        <div class="flex items-center gap-2.5 flex-1 min-w-[180px]">
+          <label for="eqPreampSlider" class="text-[11px] font-bold text-on-surface whitespace-nowrap">Preamp</label>
+          <input id="eqPreampSlider" type="range" min="-12" max="6" step="0.5" value="0" oninput="App.equalizer.setPreamp(this.value)" ondblclick="App.equalizer.setPreamp(0)" aria-label="Preamp trim in decibels" class="flex-1 cursor-pointer"/>
+          <span id="eqPreampVal" class="text-[11px] font-mono font-bold text-primary w-12 text-right tabular-nums">0.0dB</span>
+        </div>
+        <label for="eqAutoHeadroomToggle" class="inline-flex items-center gap-2 cursor-pointer shrink-0 select-none" title="Automatically scales preamp headroom when boosting bass/treble to prevent clipping">
+          <input id="eqAutoHeadroomToggle" type="checkbox" checked onchange="App.equalizer.setAutoHeadroom(this.checked)" class="rounded cursor-pointer"/>
+          <span class="text-[11px] font-semibold text-on-surface-variant">Auto Headroom</span>
+        </label>
+      </div>
       <div class="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant pt-1 border-t border-white/5">
         <span id="eqStatusNote">Studio Direct (Bypass) — live spectrum active</span>
-        <button type="button" onclick="App.equalizer.reset()" class="font-bold text-primary hover:underline shrink-0">Reset Flat</button>
+        <button type="button" onclick="App.equalizer.reset()" class="font-bold text-primary hover:underline shrink-0 cursor-pointer">Reset Flat</button>
       </div>
-      <div class="text-[10px] text-on-surface-variant/65 text-center -mt-3">Tip: Double-click any band slider to zero it cleanly.</div>
+      <div class="text-[10px] text-on-surface-variant/65 text-center -mt-2">Tip: Double-click any band or Preamp slider to zero it cleanly.</div>
     </div>
   </dialog>
 
@@ -6097,6 +6261,7 @@
         vocal: [-3, 1, 5, 6, 2],
         electronic: [7, 4, -1, 4, 6],
         rock: [5, 3, -1, 4, 5],
+        treble: [-1, 0, 2, 5, 7],
         latenight: [4, 2, 0, -3, -5]
       },
       presetLabels: {
@@ -6105,19 +6270,102 @@
         vocal: 'Vocal',
         electronic: 'Electronic',
         rock: 'Rock',
+        treble: 'Treble Crisp',
         latenight: 'Late Night',
         custom: 'Custom Curve'
       },
       enabled: false,
       preset: 'flat',
       gains: [0, 0, 0, 0, 0],
+      preamp: 0,
+      autoHeadroom: true,
+      customPresets: {},
+      abBypassed: false,
       filters: [],
+      preampNode: null,
       compressor: null,
       analyser: null,
       _freqData: null,
       ctx: null,
       connected: false,
       _connectFailed: false,
+      _backendSaveTimer: null,
+
+      clampDb(val, min = -12, max = 12) {
+        const num = Number(val);
+        if (!Number.isFinite(num)) return 0;
+        const clamped = Math.max(min, Math.min(max, Math.round(num * 10) / 10));
+        return Math.abs(clamped) < 0.05 ? 0 : clamped;
+      },
+
+      formatDb(val, decimals = 0) {
+        const clean = this.clampDb(val, -24, 24);
+        if (clean === 0) return decimals > 0 ? `${(0).toFixed(decimals)}dB` : '0dB';
+        const txt = decimals > 0 ? clean.toFixed(decimals) : String(Math.round(clean));
+        return `${clean > 0 ? '+' : ''}${txt}dB`;
+      },
+
+      computeAutoHeadroomTrimDb() {
+        if (!this.enabled || this.abBypassed || !this.autoHeadroom) return 0;
+        const maxBoost = this.gains.reduce((mx, g) => Math.max(mx, this.clampDb(g, -12, 12)), 0);
+        if (maxBoost <= 0) return 0;
+        return -Math.min(6.0, Math.round(maxBoost * 0.45 * 10) / 10);
+      },
+
+      computeEffectivePreampDb() {
+        if (!this.enabled || this.abBypassed) return 0;
+        const manual = this.clampDb(this.preamp, -12, 6);
+        const autoTrim = this.computeAutoHeadroomTrimDb();
+        return this.clampDb(manual + autoTrim, -18, 6);
+      },
+
+      exportState() {
+        return {
+          enabled: Boolean(this.enabled),
+          preset: String(this.preset || 'flat'),
+          gains: this.gains.map(g => this.clampDb(g, -12, 12)),
+          preamp: this.clampDb(this.preamp, -12, 6),
+          autoHeadroom: Boolean(this.autoHeadroom),
+          customPresets: this.customPresets && typeof this.customPresets === 'object' ? { ...this.customPresets } : {}
+        };
+      },
+
+      applyBackendState(eqState, persistLocal = false) {
+        if (!eqState || typeof eqState !== 'object') return;
+        if ('enabled' in eqState) this.enabled = Boolean(eqState.enabled);
+        if (Array.isArray(eqState.gains) && eqState.gains.length === 5) {
+          this.gains = eqState.gains.map(v => this.clampDb(v, -12, 12));
+        }
+        if ('preamp' in eqState) this.preamp = this.clampDb(eqState.preamp, -12, 6);
+        if ('autoHeadroom' in eqState || 'auto_headroom' in eqState) {
+          this.autoHeadroom = Boolean('autoHeadroom' in eqState ? eqState.autoHeadroom : eqState.auto_headroom);
+        }
+        if (eqState.customPresets && typeof eqState.customPresets === 'object') {
+          this.customPresets = { ...eqState.customPresets };
+        }
+        const p = String(eqState.preset || 'flat');
+        if (p === 'custom' || this.presets[p] || (this.customPresets && this.customPresets[p])) {
+          this.preset = p;
+        }
+        if (this.enabled) this.ensureNodes();
+        this.syncFilters(false);
+        this.syncUI();
+        if (persistLocal) {
+          try {
+            localStorage.setItem('beatvault_eq_state_v1', JSON.stringify(this.exportState()));
+          } catch (e) {}
+        }
+      },
+
+      _scheduleBackendSave() {
+        if (this._backendSaveTimer) clearTimeout(this._backendSaveTimer);
+        this._backendSaveTimer = setTimeout(() => {
+          this._backendSaveTimer = null;
+          if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.save_equalizer_settings === 'function' && !window.__beatvaultMockPywebview) {
+            window.pywebview.api.save_equalizer_settings(this.exportState()).catch(() => {});
+          }
+        }, 320);
+      },
 
       isCorsSafeSource(src) {
         if (!src || typeof src !== 'string') return false;
@@ -6137,13 +6385,7 @@
           if (saved) {
             const parsed = JSON.parse(saved);
             if (parsed && typeof parsed === 'object') {
-              this.enabled = Boolean(parsed.enabled);
-              if (parsed.preset && (parsed.preset === 'custom' || this.presets[parsed.preset])) {
-                this.preset = parsed.preset;
-              }
-              if (Array.isArray(parsed.gains) && parsed.gains.length === 5) {
-                this.gains = parsed.gains.map(v => Math.max(-12, Math.min(12, Math.round(Number(v) || 0))));
-              }
+              this.applyBackendState(parsed, false);
             }
           }
         } catch (e) {}
@@ -6155,6 +6397,25 @@
         document.querySelectorAll('.eq-preset-btn').forEach(b => {
           b.addEventListener('click', () => this.applyPreset(b.getAttribute('data-eq') || 'flat'));
         });
+        const eqDlg = document.getElementById('equalizerModal');
+        if (eqDlg && !eqDlg.dataset.bvEqCloseBound) {
+          eqDlg.dataset.bvEqCloseBound = '1';
+          eqDlg.addEventListener('close', () => {
+            if (this.abBypassed) {
+              this.abBypassed = false;
+              this.syncFilters(false);
+              this.syncButtonsAndNote();
+              this.renderCurve();
+            }
+            this.toggleSavePresetRow(false);
+          });
+          eqDlg.addEventListener('keydown', (e) => {
+            if ((e.key === 'r' || e.key === 'R') && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '')) {
+              e.preventDefault();
+              this.reset();
+            }
+          });
+        }
         if (App.player && App.player.audio) {
           App.player.audio.addEventListener('play', () => this.onAudioPlay());
           App.player.audio.addEventListener('playing', () => this.onAudioPlay());
@@ -6167,7 +6428,7 @@
           } else if (this.enabled || (audio && !audio.paused && this.isCorsSafeSource(curSrc))) {
             this.ensureNodes();
             if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-            this.syncFilters();
+            this.syncFilters(false);
           }
         };
         document.addEventListener('pointerdown', unlock, { passive: true });
@@ -6187,23 +6448,31 @@
           if (!this.ctx) this.ctx = new AudioCtx();
           const src = this.ctx.createMediaElementSource(App.player.audio);
           let prev = src;
+          if (typeof this.ctx.createGain === 'function') {
+            const pre = this.ctx.createGain();
+            pre.gain.value = Math.pow(10, this.computeEffectivePreampDb() / 20);
+            prev.connect(pre);
+            prev = pre;
+            this.preampNode = pre;
+          }
           this.filters = this.freqs.map((f, i) => {
             const bq = this.ctx.createBiquadFilter();
             bq.type = i === 0 ? 'lowshelf' : (i === this.freqs.length - 1 ? 'highshelf' : 'peaking');
             bq.frequency.value = f;
             bq.Q.value = (i === 0 || i === this.freqs.length - 1) ? 0.75 : 1.1;
-            bq.gain.value = this.enabled ? (this.gains[i] || 0) : 0;
+            bq.gain.value = (this.enabled && !this.abBypassed) ? this.clampDb(this.gains[i], -12, 12) : 0;
             prev.connect(bq);
             prev = bq;
             return bq;
           });
           if (typeof this.ctx.createDynamicsCompressor === 'function') {
             const comp = this.ctx.createDynamicsCompressor();
-            comp.threshold.value = this.enabled ? -2.0 : 0.0;
+            const isDspActive = this.enabled && !this.abBypassed;
+            comp.threshold.value = isDspActive ? -1.5 : 0.0;
             comp.knee.value = 6.0;
-            comp.ratio.value = this.enabled ? 4.0 : 1.0;
-            comp.attack.value = 0.003;
-            comp.release.value = 0.15;
+            comp.ratio.value = isDspActive ? 6.0 : 1.0;
+            comp.attack.value = 0.002;
+            comp.release.value = 0.14;
             prev.connect(comp);
             prev = comp;
             this.compressor = comp;
@@ -6275,65 +6544,172 @@
           this.ctx.resume().catch(() => {});
         }
         if (this.connected) {
-          this.syncFilters();
+          this.syncFilters(false);
         }
       },
 
       setEnabled(flag) {
         this.enabled = Boolean(flag);
+        this.abBypassed = false;
         if (this.enabled) {
           this.ensureNodes();
           if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         }
-        this.syncFilters();
+        this.syncFilters(true);
         this.syncUI();
       },
 
+      toggleAbCompare() {
+        if (!this.enabled) {
+          App.ui.showToast('Enable the 5-Band Equalizer first to A/B compare', 'info');
+          return;
+        }
+        this.abBypassed = !this.abBypassed;
+        this.syncFilters(false);
+        this.syncButtonsAndNote();
+        this.renderCurve();
+      },
+
       applyPreset(key) {
-        const vals = this.presets[key] || this.presets.flat;
+        const customEntry = this.customPresets && this.customPresets[key];
+        const vals = customEntry ? customEntry.gains : (this.presets[key] || this.presets.flat);
         this.preset = key;
-        this.gains = [...vals];
+        this.gains = vals.map(v => this.clampDb(v, -12, 12));
+        if (customEntry && typeof customEntry.preamp === 'number') {
+          this.preamp = this.clampDb(customEntry.preamp, -12, 6);
+        }
+        this.abBypassed = false;
         if (!this.enabled) {
           this.enabled = true;
           this.ensureNodes();
           if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         }
-        this.syncFilters();
+        this.syncFilters(true);
         this.syncUI();
       },
 
       setBand(idx, val) {
-        this.gains[idx] = Math.max(-12, Math.min(12, parseFloat(val) || 0));
+        if (idx < 0 || idx >= 5) return;
+        this.gains[idx] = this.clampDb(val, -12, 12);
         this.preset = 'custom';
+        this.abBypassed = false;
         if (!this.enabled) {
           this.enabled = true;
           this.ensureNodes();
           if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         }
-        this.syncFilters();
+        this.syncFilters(true);
+        this._updateBandVisual(idx);
         this.syncButtonsAndNote();
         this.renderCurve();
+      },
+
+      setPreamp(val) {
+        this.preamp = this.clampDb(val, -12, 6);
+        this.abBypassed = false;
+        if (!this.enabled) {
+          this.enabled = true;
+          this.ensureNodes();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        }
+        this.syncFilters(true);
+        this.syncButtonsAndNote();
+        this.renderCurve();
+      },
+
+      setAutoHeadroom(flag) {
+        this.autoHeadroom = Boolean(flag);
+        this.syncFilters(true);
+        this.syncButtonsAndNote();
+        this.renderCurve();
+      },
+
+      toggleSavePresetRow(forceState) {
+        const bar = document.getElementById('eqSavePresetBar');
+        const inp = document.getElementById('eqCustomPresetNameInput');
+        if (!bar) return;
+        const show = typeof forceState === 'boolean' ? forceState : bar.classList.contains('hidden');
+        bar.classList.toggle('hidden', !show);
+        if (show && inp) {
+          inp.value = '';
+          inp.focus();
+        }
+      },
+
+      commitCustomPreset() {
+        const inp = document.getElementById('eqCustomPresetNameInput');
+        const rawName = (inp ? inp.value : '').trim().slice(0, 24);
+        if (!rawName) {
+          App.ui.showToast('Enter a name for your custom preset', 'warning');
+          return;
+        }
+        const reserved = ['flat', 'bass', 'vocal', 'electronic', 'rock', 'treble', 'latenight', 'custom'];
+        if (reserved.includes(rawName.toLowerCase())) {
+          App.ui.showToast('Choose a unique custom preset name', 'warning');
+          return;
+        }
+        if (!this.customPresets || typeof this.customPresets !== 'object') this.customPresets = {};
+        if (!this.customPresets[rawName] && Object.keys(this.customPresets).length >= 8) {
+          App.ui.showToast('Up to 8 custom presets saved — delete one first', 'warning');
+          return;
+        }
+        this.customPresets[rawName] = {
+          gains: this.gains.map(g => this.clampDb(g, -12, 12)),
+          preamp: this.clampDb(this.preamp, -12, 6),
+        };
+        this.preset = rawName;
+        this.toggleSavePresetRow(false);
+        this.syncFilters(true);
+        this.syncUI();
+        App.ui.showToast(`Saved EQ preset "${rawName}"`, 'success');
+      },
+
+      deleteCustomPreset(name) {
+        if (!this.customPresets || !this.customPresets[name]) return;
+        delete this.customPresets[name];
+        if (this.preset === name) this.preset = 'custom';
+        this.syncFilters(true);
+        this.syncUI();
+        const eqDlg = document.getElementById('equalizerModal');
+        if (eqDlg && eqDlg.open && !eqDlg.contains(document.activeElement)) {
+          document.getElementById('btnEqToggleSavePreset')?.focus({ preventScroll: true });
+        }
+        App.ui.showToast(`Removed custom preset "${name}"`, 'info');
       },
 
       resetBand(idx) {
         if (idx < 0 || idx >= this.gains.length) return;
         this.setBand(idx, 0);
-        this.syncUI();
       },
 
       reset() {
         this.preset = 'flat';
         this.gains = [0, 0, 0, 0, 0];
+        this.preamp = 0;
         this.enabled = false;
-        this.syncFilters();
+        this.abBypassed = false;
+        this.syncFilters(true);
         this.syncUI();
       },
 
-      syncFilters() {
+      syncFilters(persist = true) {
         const now = (this.ctx && typeof this.ctx.currentTime === 'number') ? this.ctx.currentTime : 0;
+        const isDspActive = this.enabled && !this.abBypassed;
+        if (this.preampNode && this.preampNode.gain) {
+          const linearPreamp = Math.pow(10, this.computeEffectivePreampDb() / 20);
+          try {
+            if (typeof this.preampNode.gain.setTargetAtTime === 'function' && now > 0) {
+              this.preampNode.gain.setTargetAtTime(linearPreamp, now, 0.015);
+            } else {
+              this.preampNode.gain.value = linearPreamp;
+            }
+          } catch (_) {
+            this.preampNode.gain.value = linearPreamp;
+          }
+        }
         this.filters.forEach((f, i) => {
           if (!f || !f.gain) return;
-          const target = this.enabled ? Math.max(-12, Math.min(12, Number(this.gains[i]) || 0)) : 0;
+          const target = isDspActive ? this.clampDb(this.gains[i], -12, 12) : 0;
           try {
             if (typeof f.gain.setTargetAtTime === 'function' && now > 0) {
               f.gain.setTargetAtTime(target, now, 0.015);
@@ -6346,17 +6722,16 @@
         });
         if (this.compressor) {
           try {
-            this.compressor.ratio.value = this.enabled ? 4.0 : 1.0;
-            this.compressor.threshold.value = this.enabled ? -2.0 : 0.0;
+            this.compressor.ratio.value = isDspActive ? 6.0 : 1.0;
+            this.compressor.threshold.value = isDspActive ? -1.5 : 0.0;
           } catch (_) {}
         }
-        try {
-          localStorage.setItem('beatvault_eq_state_v1', JSON.stringify({
-            enabled: this.enabled,
-            preset: this.preset,
-            gains: this.gains
-          }));
-        } catch (e) {}
+        if (persist) {
+          try {
+            localStorage.setItem('beatvault_eq_state_v1', JSON.stringify(this.exportState()));
+          } catch (e) {}
+          this._scheduleBackendSave();
+        }
       },
 
       renderCurve() {
@@ -6367,21 +6742,28 @@
         const padX = 16;
         const midY = h / 2;
         const stepX = (w - padX * 2) / 4;
-        const pts = this.gains.map((g, idx) => {
-          const val = Math.max(-12, Math.min(12, Number(g) || 0));
-          return {
+        const effectivePre = this.computeEffectivePreampDb();
+        const isDspActive = this.enabled && !this.abBypassed;
+        const buildSpline = (vals) => {
+          const pts = vals.map((val, idx) => ({
             x: padX + idx * stepX,
-            y: midY - (val / 12) * (midY - 8),
-          };
-        });
-        let d = `M ${pts[0].x} ${pts[0].y}`;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const cx = (pts[i].x + pts[i + 1].x) / 2;
-          d += ` C ${cx} ${pts[i].y}, ${cx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`;
-        }
-        const areaD = `${d} L ${pts[pts.length - 1].x} ${h} L ${pts[0].x} ${h} Z`;
-        const dots = pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3.6" fill="var(--primary)" stroke="#0b0e14" stroke-width="1.5"/>`).join('');
-        const op = this.enabled ? '1' : '0.42';
+            y: midY - (Math.max(-12, Math.min(12, val)) / 12) * (midY - 8),
+          }));
+          let d = `M ${pts[0].x} ${pts[0].y}`;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const cx = (pts[i].x + pts[i + 1].x) / 2;
+            d += ` C ${cx} ${pts[i].y}, ${cx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`;
+          }
+          return { pts, d };
+        };
+        const rawVals = this.gains.map(g => this.clampDb(g, -12, 12));
+        const rawCurve = buildSpline(rawVals);
+        const effVals = isDspActive ? rawVals.map(g => g + effectivePre) : rawVals;
+        const effCurve = buildSpline(effVals);
+        const showGhost = isDspActive && Math.abs(effectivePre) >= 0.05;
+        const areaD = `${effCurve.d} L ${effCurve.pts[effCurve.pts.length - 1].x} ${h} L ${effCurve.pts[0].x} ${h} Z`;
+        const dots = effCurve.pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3.6" fill="var(--primary)" stroke="#0b0e14" stroke-width="1.5"/>`).join('');
+        const op = isDspActive ? '1' : '0.42';
         svg.innerHTML = `
           <defs>
             <linearGradient id="eqFillGrad" x1="0" y1="0" x2="0" y2="1">
@@ -6391,16 +6773,87 @@
           </defs>
           <line x1="0" y1="${midY}" x2="${w}" y2="${midY}" stroke="rgba(255,255,255,0.14)" stroke-dasharray="4 4" stroke-width="1"/>
           <g style="opacity:${op};transition:opacity 0.2s ease;">
+            ${showGhost ? `<path d="${rawCurve.d}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" stroke-width="1.4"/>` : ''}
             <path d="${areaD}" fill="url(#eqFillGrad)"/>
-            <path d="${d}" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="${effCurve.d}" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
             ${dots}
           </g>
         `;
       },
 
+      _updateBandVisual(idx) {
+        const g = this.clampDb(this.gains[idx], -12, 12);
+        const pct = Math.max(0, Math.min(100, ((g + 12) / 24) * 100));
+        const slider = document.getElementById(`eqBandSlider-${idx}`);
+        const lbl = document.getElementById(`eqBandVal-${idx}`);
+        if (slider) {
+          slider.value = String(g);
+          slider.style.setProperty('--slider-progress', `${pct}%`);
+        }
+        if (lbl) lbl.textContent = this.formatDb(g, 0);
+      },
+
+      renderCustomPresetsRow() {
+        const row = document.getElementById('eqCustomPresetsRow');
+        if (!row) return;
+        const names = Object.keys(this.customPresets || {});
+        row.classList.toggle('hidden', names.length === 0);
+        if (!names.length) {
+          row.innerHTML = '';
+          return;
+        }
+        const esc = (s) => (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(s) : s;
+        row.innerHTML = names.map(name => {
+          const active = this.preset === name;
+          const safeJs = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          return `
+            <span class="inline-flex items-center rounded-full border ${active ? 'bg-primary-container text-on-primary-container border-primary/50 font-bold' : 'bg-surface-container-high text-on-surface-variant border-white/10 font-semibold'} text-[11px] pl-2.5 pr-1 py-1 gap-1">
+              <button type="button" onclick="App.equalizer.applyPreset('${safeJs}')" class="hover:text-on-surface transition-colors cursor-pointer">${esc(name)}</button>
+              <button type="button" onclick="App.equalizer.deleteCustomPreset('${safeJs}')" class="w-4 h-4 rounded-full hover:bg-black/20 flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer" title="Delete preset" aria-label="Delete ${esc(name)}">
+                <span class="material-symbols-outlined text-[12px]">close</span>
+              </button>
+            </span>`;
+        }).join('');
+      },
+
       syncButtonsAndNote() {
         const toggle = document.getElementById('eqEnabledToggle');
         if (toggle) toggle.checked = this.enabled;
+        const abBtn = document.getElementById('btnEqAbCompare');
+        if (abBtn) {
+          abBtn.setAttribute('aria-pressed', String(this.abBypassed));
+          abBtn.classList.toggle('bg-secondary/20', this.abBypassed);
+          abBtn.classList.toggle('border-secondary/60', this.abBypassed);
+          abBtn.classList.toggle('text-secondary', this.abBypassed);
+          abBtn.textContent = this.abBypassed ? 'A/B: ORIG' : 'A/B';
+        }
+        const preSlider = document.getElementById('eqPreampSlider');
+        const preVal = document.getElementById('eqPreampVal');
+        const preClean = this.clampDb(this.preamp, -12, 6);
+        if (preSlider) {
+          preSlider.value = String(preClean);
+          const prePct = Math.max(0, Math.min(100, ((preClean + 12) / 18) * 100));
+          preSlider.style.setProperty('--slider-progress', `${prePct}%`);
+        }
+        if (preVal) preVal.textContent = this.formatDb(preClean, 1);
+        const autoChk = document.getElementById('eqAutoHeadroomToggle');
+        if (autoChk) autoChk.checked = Boolean(this.autoHeadroom);
+
+        const readout = document.getElementById('eqHeadroomReadout');
+        if (readout) {
+          if (!this.enabled) {
+            readout.textContent = 'Bypassed • True Studio Passthrough';
+          } else if (this.abBypassed) {
+            readout.textContent = 'A/B Auditioning Original Un-EQ Audio';
+          } else {
+            const autoTrim = this.computeAutoHeadroomTrimDb();
+            const eff = this.computeEffectivePreampDb();
+            readout.textContent = autoTrim < 0
+              ? `Net Preamp ${this.formatDb(eff, 1)} (Auto Trim ${this.formatDb(autoTrim, 1)})`
+              : `Net Preamp ${this.formatDb(eff, 1)} • Safety Limiter Armed`;
+          }
+        }
+
         document.querySelectorAll('.eq-preset-btn').forEach(b => {
           const active = b.getAttribute('data-eq') === this.preset;
           b.setAttribute('aria-pressed', String(active));
@@ -6410,21 +6863,33 @@
           b.classList.toggle('bg-surface-container-high', !active);
           b.classList.toggle('text-on-surface-variant', !active);
         });
+        this.renderCustomPresetsRow();
+
         ['btnPlayerEq', 'btnModalEq'].forEach(id => {
           const btn = document.getElementById(id);
           if (!btn) return;
           btn.setAttribute('aria-pressed', String(this.enabled));
-          btn.classList.toggle('text-primary', this.enabled);
-          btn.classList.toggle('border-primary/40', this.enabled);
+          btn.classList.toggle('text-primary', this.enabled && !this.abBypassed);
+          btn.classList.toggle('border-primary/40', this.enabled && !this.abBypassed);
         });
+        const label = this.presetLabels[this.preset] || this.preset;
         const note = document.getElementById('eqStatusNote');
         if (note) {
-          const label = this.presetLabels[this.preset] || this.preset;
           note.textContent = (this.enabled && this._connectFailed)
             ? 'Direct Web Audio EQ unavailable for this stream (hardware passthrough active)'
-            : (this.enabled
-              ? `Active (${label}) — shaping offline & streamed audio`
-              : 'Studio Direct (Bypass) — live spectrum active');
+            : (this.abBypassed
+              ? 'A/B Original Audition — click A/B again to return to EQ'
+              : (this.enabled
+                ? `Active (${label}) — shaping offline & streamed audio`
+                : 'Studio Direct (Bypass) — live spectrum active'));
+        }
+        const settingsBadge = document.getElementById('settingsEqStatusBadge');
+        if (settingsBadge) {
+          settingsBadge.textContent = this.enabled ? `ACTIVE • ${label}` : 'Bypass (Flat)';
+          settingsBadge.classList.toggle('bg-primary/15', this.enabled);
+          settingsBadge.classList.toggle('text-primary', this.enabled);
+          settingsBadge.classList.toggle('bg-surface-container-lowest', !this.enabled);
+          settingsBadge.classList.toggle('text-secondary', !this.enabled);
         }
       },
 
@@ -6434,12 +6899,12 @@
         const c = document.getElementById('eqSlidersContainer');
         if (!c) return;
         c.innerHTML = this.labels.map((lbl, i) => {
-          const g = Math.max(-12, Math.min(12, Number(this.gains[i]) || 0));
+          const g = this.clampDb(this.gains[i], -12, 12);
           const pct = Math.max(0, Math.min(100, ((g + 12) / 24) * 100));
           return `
             <div class="flex flex-col items-center gap-2 bg-surface-container rounded-xl p-2.5 border border-white/5">
-              <span class="text-[10px] font-mono text-primary tabular-nums">${g > 0 ? '+' : ''}${g}dB</span>
-              <input type="range" min="-12" max="12" step="1" value="${g}" aria-label="${lbl} gain" ondblclick="App.equalizer.resetBand(${i})" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value); this.style.setProperty('--slider-progress',(((parseFloat(this.value)+12)/24)*100)+'%'); this.previousElementSibling.textContent=(this.value>0?'+':'')+this.value+'dB'" class="bv-eq-slider"/>
+              <span id="eqBandVal-${i}" class="text-[10px] font-mono text-primary tabular-nums">${this.formatDb(g, 0)}</span>
+              <input id="eqBandSlider-${i}" type="range" min="-12" max="12" step="1" value="${g}" aria-label="${lbl} gain" ondblclick="App.equalizer.resetBand(${i})" style="--slider-progress:${pct}%" oninput="App.equalizer.setBand(${i}, this.value)" class="bv-eq-slider"/>
               <span class="text-[10px] font-semibold text-on-surface-variant">${lbl}</span>
             </div>
           `;
@@ -10224,6 +10689,9 @@
         const resolvedTheme = s.themeAccent || s.theme_accent || themeAccent || 'green';
         this.setThemeAccent(resolvedTheme, false);
         this.applySettingsToUI(s);
+        if (s.equalizer && App.equalizer && typeof App.equalizer.applyBackendState === 'function') {
+          App.equalizer.applyBackendState(s.equalizer, true);
+        }
 
         if (App.inspector && App.state.loadedTracks && App.state.loadedTracks.length > 0) {
           App.inspector.renderTrackRows();
@@ -10282,7 +10750,8 @@
           themeAccent: resolvedTheme,
           theme_accent: resolvedTheme,
           audioQuality: currentQ,
-          audio_quality: currentQ
+          audio_quality: currentQ,
+          ...(App.equalizer && typeof App.equalizer.exportState === 'function' ? { equalizer: App.equalizer.exportState() } : {})
         };
 
         if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings && !window.__beatvaultMockPywebview) {
@@ -10444,6 +10913,14 @@
         };
         this.setThemeAccent('green', false);
         this.applySettingsToUI(App.state.settings);
+        if (App.equalizer && typeof App.equalizer.reset === 'function') {
+          App.equalizer.customPresets = {};
+          App.equalizer.autoHeadroom = true;
+          App.equalizer.reset();
+          if (typeof App.equalizer.exportState === 'function') {
+            App.state.settings.equalizer = App.equalizer.exportState();
+          }
+        }
         const savedOk = await this.save({ silent: true, rescanFolder: true });
         if (savedOk === false) {
           await this.load();
@@ -11310,23 +11787,52 @@
         const drawer = document.getElementById('nowPlayingQueueDrawer');
         const backdrop = document.getElementById('nowPlayingQueueBackdrop');
         const toggleBtn = document.getElementById('btnToggleQueueDrawer');
+        const playerBtn = document.getElementById('btnPlayerQueue');
         if (open) {
           this._drawerLastFocus = document.activeElement;
         }
-        if (drawer) {
-          drawer.classList.toggle('is-open', open);
-          drawer.inert = !open;
-        }
         if (backdrop) backdrop.classList.toggle('hidden', !open);
-        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(open));
+        if (drawer) {
+          if (open) {
+            this.renderQueueDrawer();
+            drawer.inert = false;
+            drawer.style.visibility = 'visible';
+            void drawer.offsetWidth;
+            drawer.classList.add('is-open');
+            drawer.style.visibility = '';
+          } else {
+            drawer.style.visibility = '';
+            drawer.classList.remove('is-open');
+            drawer.inert = true;
+          }
+        }
+        if (toggleBtn) {
+          toggleBtn.setAttribute('aria-expanded', String(open));
+          toggleBtn.classList.toggle('border-primary/40', open);
+        }
+        if (playerBtn) {
+          playerBtn.setAttribute('aria-expanded', String(open));
+          playerBtn.classList.toggle('text-primary', open);
+          playerBtn.classList.toggle('border-primary/40', open);
+        }
+        const saveBtn = document.getElementById('btnSaveQueueAsPlaylist');
+        if (saveBtn) {
+          const hasAny = Boolean(
+            App.state.currentPlayback ||
+            (App.state.upNextQueue && App.state.upNextQueue.length > 0) ||
+            this.getUpcomingQueueEntries().length > 0
+          );
+          saveBtn.disabled = !hasAny;
+          saveBtn.classList.toggle('opacity-40', !hasAny);
+          saveBtn.classList.toggle('pointer-events-none', !hasAny);
+        }
         if (open) {
-          this.renderQueueDrawer();
           const closeBtn = document.getElementById('btnCloseQueueDrawer');
           if (closeBtn && typeof closeBtn.focus === 'function') {
             closeBtn.focus({ preventScroll: true });
           }
         } else if (drawer && drawer.contains(document.activeElement)) {
-          const fallbackTarget = toggleBtn || this._drawerLastFocus;
+          const fallbackTarget = (App.state.lyrics && App.state.lyrics.isOpen ? toggleBtn : playerBtn) || toggleBtn || this._drawerLastFocus;
           if (fallbackTarget && typeof fallbackTarget.focus === 'function') {
             fallbackTarget.focus({ preventScroll: true });
           }
@@ -12524,7 +13030,7 @@
               const active = document.querySelector('.lyric-line.active-lyric-card');
               if (active) {
                 const behavior = (App.ui && typeof App.ui.getScrollBehavior === 'function') ? App.ui.getScrollBehavior() : 'smooth';
-                active.scrollIntoView({ behavior, block: 'center' });
+                this.scrollLineToCenter(active, behavior);
               }
             }
           });
@@ -12562,6 +13068,14 @@
           container.addEventListener('touchmove', onManualScroll, { passive: true });
         }
 
+        const modal = document.getElementById('nowPlayingModal');
+        if (modal) {
+          modal.addEventListener('scroll', () => {
+            if (modal.scrollTop !== 0) modal.scrollTop = 0;
+            if (modal.scrollLeft !== 0) modal.scrollLeft = 0;
+          }, { passive: true });
+        }
+
         this.setMode(App.state.lyrics.mode || 'lyrics');
       },
 
@@ -12569,8 +13083,14 @@
         const resolvedMode = mode === 'cover' ? 'cover' : 'lyrics';
         App.state.lyrics.mode = resolvedMode;
 
+        const modal = document.getElementById('nowPlayingModal');
         const artStage = document.getElementById('nowPlayingArtworkStage');
         const lyricsStage = document.getElementById('nowPlayingLyricsStage');
+        if (modal) {
+          modal.scrollTop = 0;
+          modal.scrollLeft = 0;
+        }
+        if (lyricsStage) lyricsStage.scrollTop = 0;
         const btnCover = document.getElementById('btnModeCover');
         const btnLyrics = document.getElementById('btnModeLyrics');
 
@@ -12591,6 +13111,12 @@
         } else {
           if (artStage) artStage.classList.add('hidden');
           if (lyricsStage) lyricsStage.classList.remove('hidden');
+          if (this.isAutoScroll) {
+            const active = document.querySelector('.lyric-line.active-lyric-card');
+            if (active && typeof requestAnimationFrame === 'function') {
+              requestAnimationFrame(() => this.scrollLineToCenter(active, 'auto'));
+            }
+          }
           if (btnLyrics) {
             btnLyrics.setAttribute('aria-pressed', 'true');
             btnLyrics.className = 'inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold bg-primary-container text-on-primary-container shadow-glow-primary transition-all';
@@ -12925,7 +13451,7 @@
         const active = document.querySelector('.lyric-line.active-lyric-card');
         if (active && this.isAutoScroll) {
           const behavior = (App.ui && typeof App.ui.getScrollBehavior === 'function') ? App.ui.getScrollBehavior() : 'smooth';
-          active.scrollIntoView({ behavior, block: 'center' });
+          this.scrollLineToCenter(active, behavior);
         }
       },
 
@@ -12960,16 +13486,17 @@
           return;
         }
 
+        container.scrollTop = 0;
         container.innerHTML = linesToRender.map((l, idx) => {
           const timeStr = l.time >= 0 ? this.formatLrcTime(l.time) : '--:--';
           const safeText = (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(l.text) : l.text;
           return `
-            <div id="lyric-line-${idx}" class="lyric-line shrink-0 flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
-              <div class="flex items-baseline gap-4 min-w-0 flex-1">
+            <div id="lyric-line-${idx}" class="lyric-line shrink-0 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
+              <div class="flex items-center gap-4 min-w-0 flex-1">
                 <span class="lyric-ts text-[11px] font-mono text-on-surface-variant/40 w-12 shrink-0 tabular-nums">${timeStr}</span>
                 <span class="lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal">${safeText}</span>
               </div>
-              <span class="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-0.5">play_arrow</span>
+              <span class="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity shrink-0">play_arrow</span>
             </div>
           `;
         }).join('');
@@ -13043,10 +13570,38 @@
         }
       },
 
+      scrollLineToCenter(el, behavior = 'auto') {
+        const container = document.getElementById('lyricsContainer');
+        if (!container || !el) return;
+        const modal = document.getElementById('nowPlayingModal');
+        const stage = document.getElementById('nowPlayingLyricsStage');
+        const cRect = container.getBoundingClientRect();
+        const eRect = el.getBoundingClientRect();
+        if (!cRect.height) return;
+        const currentTop = container.scrollTop;
+        const elCenterOffset = (eRect.top - cRect.top) + (eRect.height / 2);
+        const targetTop = currentTop + elCenterOffset - (cRect.height / 2);
+        const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        const clampedTop = Math.max(0, Math.min(maxTop, targetTop));
+        const resolvedBehavior = (behavior === 'smooth' && Math.abs(clampedTop - currentTop) <= 450) ? 'smooth' : 'auto';
+        if (typeof container.scrollTo === 'function') {
+          container.scrollTo({ top: clampedTop, behavior: resolvedBehavior });
+        } else {
+          container.scrollTop = clampedTop;
+        }
+        if (modal) {
+          if (modal.scrollTop !== 0) modal.scrollTop = 0;
+          if (modal.scrollLeft !== 0) modal.scrollLeft = 0;
+        }
+        if (stage && window.innerWidth >= 820 && stage.scrollTop !== 0) {
+          stage.scrollTop = 0;
+        }
+      },
+
       highlightLine(idx) {
         const prev = document.querySelector('.lyric-line.active-lyric-card');
         if (prev) {
-          prev.className = 'lyric-line shrink-0 flex items-start justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group';
+          prev.className = 'lyric-line shrink-0 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group';
           const txt = prev.querySelector('.lyric-text');
           if (txt) txt.className = 'lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal';
         }
@@ -13055,16 +13610,16 @@
         const current = document.getElementById(`lyric-line-${idx}`);
         if (!current) return;
 
-        current.className = 'lyric-line active-lyric-card shrink-0 relative flex items-start justify-between gap-4 overflow-hidden rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
+        current.className = 'lyric-line active-lyric-card shrink-0 relative flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
         const txt = current.querySelector('.lyric-text');
         if (txt) {
           txt.className = 'lyric-text font-extrabold text-on-surface tracking-tight leading-relaxed break-words whitespace-normal drop-shadow-[0_0_12px_rgb(var(--primary-rgb)/0.5)]';
         }
 
-        // Smooth scroll to active line
+        // Smooth scroll strictly inside #lyricsContainer (never shifting parent modal/canvas)
         if (this.isAutoScroll) {
           const behavior = (App.ui && typeof App.ui.getScrollBehavior === 'function') ? App.ui.getScrollBehavior() : 'smooth';
-          current.scrollIntoView({ behavior, block: 'center' });
+          this.scrollLineToCenter(current, behavior);
         }
       },
 
@@ -14104,7 +14659,8 @@
             } else {
               App.lyrics.toggle('cover');
             }
-          } else if ((e.key === 'q' || e.key === 'Q') && App.state.lyrics && App.state.lyrics.isOpen) {
+          } else if (e.key === 'q' || e.key === 'Q') {
+            if (document.querySelector('dialog[open]')) return;
             e.preventDefault();
             App.player.toggleQueueDrawer();
           } else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
@@ -14588,6 +15144,12 @@
           },
           async save_settings(s) {
             return { success: true };
+          },
+          async get_equalizer_settings() {
+            return { success: true, equalizer: { enabled: false, preset: 'flat', gains: [0, 0, 0, 0, 0], preamp: 0, autoHeadroom: true, customPresets: {} } };
+          },
+          async save_equalizer_settings(eq) {
+            return { success: true, equalizer: eq };
           },
           async load_playlist(url) {
             return { success: true, data: SAMPLE_PLAYLIST };

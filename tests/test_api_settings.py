@@ -938,6 +938,71 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         self.assertEqual(clean["source"], "online")
         self.assertEqual(clean["quality"], "Online Stream")
 
+    def test_equalizer_settings_persistence_clamping_and_http_routes(self):
+        """Verify backend 5-Band Equalizer settings normalization, persistence, clamping & HTTP routes."""
+        fake_cfg = os.path.join(self.test_dir, "eq_cfg", "settings.json")
+        with patch.object(self.api, "_get_config_path", return_value=fake_cfg):
+            initial = self.api.get_equalizer_settings()
+            self.assertTrue(initial["success"])
+            self.assertFalse(initial["equalizer"]["enabled"])
+            self.assertEqual(initial["equalizer"]["gains"], [0.0, 0.0, 0.0, 0.0, 0.0])
+
+            saved = self.api.save_equalizer_settings({
+                "enabled": True,
+                "preset": "Night Bass",
+                "gains": [99, -25, "bad", 4.26, float("nan")],
+                "preamp": 18,
+                "autoHeadroom": False,
+                "customPresets": {
+                    f"Custom {i}": {"gains": [i, -i, 0, 1, 2], "preamp": 1.5}
+                    for i in range(12)
+                },
+            })
+            self.assertTrue(saved["success"])
+            eq = saved["equalizer"]
+            self.assertTrue(eq["enabled"])
+            self.assertEqual(eq["preset"], "Night Bass")
+            self.assertEqual(eq["gains"], [12.0, -12.0, 0.0, 4.3, 0.0])
+            self.assertEqual(eq["preamp"], 6.0)
+            self.assertFalse(eq["autoHeadroom"])
+            self.assertEqual(len(eq["customPresets"]), 8)
+
+            # General settings update without explicit equalizer preserves existing EQ config
+            self.api.save_settings({"concurrency": 3, "audio_quality": "320"})
+            reloaded = self.api.get_settings()
+            self.assertEqual(reloaded["settings"]["equalizer"]["preset"], "Night Bass")
+            self.assertEqual(reloaded["settings"]["equalizer"]["gains"], [12.0, -12.0, 0.0, 4.3, 0.0])
+
+        import main as bv_main
+        import urllib.request
+        q = __import__("queue").Queue()
+        with patch.object(self.api, "_get_config_path", return_value=fake_cfg):
+            handler_cls = bv_main._create_browser_request_handler(self.api, q)
+            srv = bv_main._ReuseThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+            t = __import__("threading").Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{srv.server_address[1]}"
+                req = urllib.request.Request(
+                    f"{base}/api/save_equalizer_settings",
+                    data=json.dumps({"equalizer": {"enabled": True, "preset": "bass", "gains": [8, 5, 0, -1, 1], "preamp": -2}}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    post_res = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(post_res["success"])
+                self.assertEqual(post_res["equalizer"]["preset"], "bass")
+                self.assertEqual(post_res["equalizer"]["preamp"], -2.0)
+
+                with urllib.request.urlopen(f"{base}/api/get_equalizer_settings", timeout=3) as r:
+                    get_res = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(get_res["success"])
+                self.assertEqual(get_res["equalizer"]["gains"], [8.0, 5.0, 0.0, -1.0, 1.0])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
