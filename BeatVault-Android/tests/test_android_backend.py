@@ -3389,6 +3389,32 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn("setMobileTuneDrawerOpen", mob_html)
         self.assertIn("drawer.inert = !nextOpen;", mob_html)
 
+    def test_v184_mobile_spotify_home_shortcuts_filters_and_vault_queue(self):
+        """Verify Mobile v1.8.4 Spotify-inspired Home filters, 2x3 shortcuts, airy shelves, direct playlist/chart play, and full Vault queue."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            'id="homeFilterChips"',
+            'id="homeShortcutsGrid"',
+            'id="homePlayTrendingBtn"',
+            'id="homeShuffleVaultBtn"',
+            ".home-filter-bar",
+            ".home-shortcut-grid",
+            ".home-shelf",
+            ".home-tile-play-fab",
+            "overscroll-behavior-x: contain;",
+            "setMobileHomeFilter(",
+            "renderHomeShortcuts()",
+            "getMobileFavoritesPool()",
+            "playHomeFavorites()",
+            "shuffleHomeVault()",
+            "_applyMobileHomeAccent()",
+            "playTrackList(App.libraryTracks.slice(), i, { context: 'library' })",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Mobile Home Spotify-upgrade token missing: {tok}")
+        self.assertNotIn("playTrackList(vaultSlice, i);", mob_html)
+
 
 if __name__ == "__main__":
     unittest.main()

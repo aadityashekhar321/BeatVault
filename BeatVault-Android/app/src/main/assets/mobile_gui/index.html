@@ -2343,19 +2343,44 @@
     /* Home, Discover, Playlists, Equalizer & Up Next (v1.8.4) */
     .home-hero-card {
       background:
-        radial-gradient(circle at top right, var(--accent-soft), transparent 58%),
+        radial-gradient(circle at 12% 0%, rgba(var(--home-accent-rgb, 16, 185, 129), 0.22), transparent 62%),
+        radial-gradient(circle at 92% 18%, rgba(56, 189, 248, 0.12), transparent 56%),
         var(--bg-elevated);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-xl);
-      padding: 16px;
-      margin-bottom: 14px;
+      padding: 13px 14px;
+      margin-bottom: 12px;
+      transition: background 0.4s ease;
     }
 
     .home-quick-actions {
       display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 12px;
+      gap: 7px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      margin-top: 10px;
+      padding-bottom: 2px;
+    }
+    .home-quick-actions::-webkit-scrollbar { display: none; }
+    .home-quick-actions > button {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      min-block-size: 36px;
+      padding: 0 13px;
+      font-size: 12px;
+    }
+
+    @property --mob-fade-start {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @property --mob-fade-end {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
     }
 
     .h-scroll-strip {
@@ -2363,10 +2388,27 @@
       align-items: stretch;
       gap: 10px;
       overflow-x: auto;
+      overscroll-behavior-x: contain;
+      touch-action: manipulation;
       padding: 2px 2px 8px;
       scroll-snap-type: x proximity;
-      scroll-padding-inline: 2px;
+      scroll-padding-inline: 18px;
       scrollbar-width: none;
+    }
+
+    @supports (animation-timeline: scroll(self inline)) {
+      .h-scroll-strip {
+        --mob-fade-size: 1.5rem;
+        mask:
+          linear-gradient(black, black) no-clip subtract,
+          linear-gradient(to right, black, transparent) 0 0 / var(--mob-fade-start) 100% no-repeat no-clip,
+          linear-gradient(to right, transparent, black) 100% 0 / var(--mob-fade-end) 100% no-repeat no-clip;
+        animation: mob-fade-start linear both, mob-fade-end linear both;
+        animation-timeline: scroll(self inline);
+        animation-range: 0 var(--mob-fade-size), calc(100% - var(--mob-fade-size)) 100%;
+      }
+      @keyframes mob-fade-start { to { --mob-fade-start: var(--mob-fade-size); } }
+      @keyframes mob-fade-end { from { --mob-fade-end: var(--mob-fade-size); } }
     }
 
     .h-scroll-strip::-webkit-scrollbar {
@@ -3428,6 +3470,124 @@
     @media (prefers-reduced-motion: reduce) {
       .bv-cover-blur { filter: none; transform: none; transition: none; opacity: 1; }
     }
+
+    /* Spotify-style Mobile Home Filter Chips, 2x3 Shortcut Grid & Airy Shelves */
+    .home-filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 0 0 12px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .home-filter-bar::-webkit-scrollbar { display: none; }
+    .home-chip {
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .home-chip[aria-pressed="true"] {
+      background: var(--accent);
+      color: #06130d;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .home-shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .home-shortcut-tile {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 4px 8px 4px 4px;
+      min-block-size: 54px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      min-width: 0;
+      overflow: hidden;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .home-shortcut-tile.is-active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .home-shortcut-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .home-shortcut-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 7px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-elevated);
+    }
+    .home-shortcut-play-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(16, 185, 129, 0.18);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .home-shelf {
+      margin-bottom: 18px;
+      padding: 2px 0;
+    }
+    .home-shelf.is-time-mix {
+      background: linear-gradient(155deg, rgba(16, 185, 129, 0.07), rgba(56, 189, 248, 0.04));
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 18px;
+      padding: 13px 12px 10px;
+    }
+    .home-tile-play-fab {
+      position: absolute;
+      right: 6px;
+      bottom: 6px;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #06130d;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      z-index: 2;
+    }
   </style>
 </head>
 <body>
@@ -3469,23 +3629,32 @@
     <div id="pullRefreshPill" class="pull-refresh-pill hidden" aria-hidden="true">Pull to refresh</div>
     <!-- SCREEN 0: HOME DASHBOARD -->
     <section id="view-home" class="view-panel active" aria-labelledby="home-heading">
-      <div class="home-hero-card">
+      <div id="homeHeroCard" class="home-hero-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <div class="section-kicker" style="margin:0;">Mobile Command Center</div>
+          <div class="section-kicker" style="margin:0;">BeatVault Studio</div>
           <div style="display:flex;align-items:center;gap:6px;">
             <button type="button" id="homePlaylistsCountPill" class="badge-mini home-pill-btn">0 Playlists</button>
             <button type="button" id="homeVaultPill" class="badge-mini home-pill-btn">0 Offline Songs</button>
           </div>
         </div>
-        <h1 id="home-heading" style="margin:6px 0 4px;">Good Evening</h1>
-        <p id="homeSubtitle" class="subtitle" style="margin-bottom:0;">Stream global charts, curate playlists, or extract lossless MP3/FLAC straight to your phone.</p>
+        <h1 id="home-heading" style="margin:4px 0 2px;font-size:24px;">Good Evening</h1>
+        <p id="homeSubtitle" class="visually-hidden">Stream global charts, curate playlists, or extract lossless MP3/FLAC straight to your phone.</p>
         <div class="home-quick-actions">
-          <button type="button" id="homeQuickDiscoverBtn" class="btn-primary" style="flex:1;min-inline-size:110px;">Discover Music</button>
-          <button type="button" id="homeQuickIngestBtn" class="btn-ghost" style="flex:1;min-inline-size:100px;">Ingest Link</button>
-          <button type="button" id="homeQuickVaultBtn" class="btn-ghost" style="min-inline-size:78px;">Vault</button>
-          <button type="button" id="homeWrappedBtn" class="btn-ghost" style="min-inline-size:90px;">Wrapped</button>
+          <button type="button" id="homeQuickDiscoverBtn" class="btn-primary">Discover Music</button>
+          <button type="button" id="homeQuickIngestBtn" class="btn-ghost">Ingest Link</button>
+          <button type="button" id="homeQuickVaultBtn" class="btn-ghost">Vault</button>
+          <button type="button" id="homeWrappedBtn" class="btn-ghost">Wrapped</button>
         </div>
       </div>
+
+      <div id="homeFilterChips" class="home-filter-bar" role="group" aria-label="Filter Home feed">
+        <button type="button" data-home-filter="all" aria-pressed="true" class="home-chip">All</button>
+        <button type="button" data-home-filter="mixes" aria-pressed="false" class="home-chip">Music &amp; Mixes</button>
+        <button type="button" data-home-filter="playlists" aria-pressed="false" class="home-chip">Playlists</button>
+        <button type="button" data-home-filter="vault" aria-pressed="false" class="home-chip">Offline Vault</button>
+      </div>
+
+      <div id="homeShortcutsGrid" class="home-shortcut-grid"></div>
 
       <div id="homeOfflineBanner" class="home-offline-banner hidden" role="status">
         <div style="min-width:0;flex:1;">
@@ -3495,10 +3664,10 @@
         <button type="button" id="homeOfflineRetryBtn" class="btn-ghost" style="min-block-size:38px;padding:0 12px;font-size:11px;flex-shrink:0;">Retry</button>
       </div>
 
-      <button type="button" id="homeWrappedTeaser" class="hidden" style="width:100%;margin-bottom:12px;padding:11px 14px;border-radius:14px;background:linear-gradient(120deg,rgba(16,185,129,0.12),rgba(56,189,248,0.08));border:1px solid var(--accent-border);display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
-        <span style="min-width:0;flex:1;">
-          <span class="mono" style="display:block;font-size:10px;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.06em;">Your Vault Wrapped</span>
-          <span id="homeWrappedTeaserText" class="truncate" style="display:block;font-size:12.5px;font-weight:700;color:var(--text-primary);margin-top:2px;">0m listened · Tap to view private stats</span>
+      <button type="button" id="homeWrappedTeaser" class="hidden" style="width:100%;margin-bottom:12px;padding:9px 13px;border-radius:12px;background:linear-gradient(120deg,rgba(16,185,129,0.11),rgba(56,189,248,0.07));border:1px solid var(--accent-border);display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
+        <span style="min-width:0;flex:1;display:flex;align-items:center;gap:8px;">
+          <span class="mono" style="font-size:10px;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.06em;flex-shrink:0;">Wrapped</span>
+          <span id="homeWrappedTeaserText" class="truncate" style="font-size:12px;font-weight:600;color:var(--text-primary);">0m listened</span>
         </span>
         <span class="badge-mini" style="flex-shrink:0;">Insights ›</span>
       </button>
@@ -3512,60 +3681,63 @@
       </div>
 
       <div id="homeFeedStack" class="home-feed-stack">
-        <div id="homeRecentsSection" class="card hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Recently Played</h2>
+        <div id="homeRecentsSection" data-home-cat="mixes" class="home-shelf hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <h2 style="margin:0;font-size:17px;">Recently Played</h2>
             <span class="mono" style="font-size:10px;color:var(--text-muted);" id="homeRecentsCount">0</span>
           </div>
           <div id="homeRecentsList" class="h-scroll-strip"></div>
         </div>
 
-        <div id="homeForYouSection" class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1 1 160px;">
+        <div id="homeForYouSection" data-home-cat="mixes" class="home-shelf">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1 1 155px;">
               <div class="section-kicker" style="margin-bottom:2px;">Personalized For You</div>
-              <h2 style="margin:0;">Made For You</h2>
+              <h2 style="margin:0;font-size:17px;">Made For You</h2>
               <div id="homeForYouSub" class="truncate" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Curating based on your listening taste...</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              <button type="button" id="homeRefreshForYouBtn" class="btn-ghost" style="min-block-size:40px;padding:0 12px;font-size:12px;">Refresh</button>
-              <button type="button" id="homePlayForYouBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play Mix</button>
+              <button type="button" id="homeRefreshForYouBtn" class="btn-ghost" style="min-block-size:36px;padding:0 11px;font-size:12px;">Refresh</button>
+              <button type="button" id="homePlayForYouBtn" class="btn-primary" style="min-block-size:36px;padding:0 13px;font-size:12px;" disabled>Play Mix</button>
             </div>
           </div>
           <div id="homeForYouList" class="h-scroll-strip"></div>
         </div>
 
-        <div id="homeTimeMixCard" class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-            <div style="min-width:0;flex:1 1 160px;">
+        <div id="homeTimeMixCard" data-home-cat="mixes" class="home-shelf is-time-mix">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1 1 155px;">
               <div id="homeTimeMixKicker" class="section-kicker" style="margin-bottom:2px;color:var(--accent);">Time-of-Day Vibe</div>
-              <h2 id="homeTimeMixTitle" style="margin:0;">Vibe Mix For Right Now</h2>
+              <h2 id="homeTimeMixTitle" style="margin:0;font-size:17px;">Vibe Mix For Right Now</h2>
               <div id="homeTimeMixSub" class="truncate" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Matched to the hour &amp; your listening mood...</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              <button type="button" id="homeRefreshTimeMixBtn" class="btn-ghost" style="min-block-size:40px;padding:0 12px;font-size:12px;">Refresh</button>
-              <button type="button" id="homePlayTimeMixBtn" class="btn-primary" style="min-block-size:40px;padding:0 14px;font-size:12px;" disabled>Play Mix</button>
+              <button type="button" id="homeRefreshTimeMixBtn" class="btn-ghost" style="min-block-size:36px;padding:0 11px;font-size:12px;">Refresh</button>
+              <button type="button" id="homePlayTimeMixBtn" class="btn-primary" style="min-block-size:36px;padding:0 13px;font-size:12px;" disabled>Play Mix</button>
             </div>
           </div>
           <div id="homeTimeMixList" class="h-scroll-strip"></div>
         </div>
 
-        <div id="homePlaylistsSection" class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Your Playlists</h2>
-            <button type="button" id="homeNewPlaylistBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">+ New Playlist</button>
+        <div id="homePlaylistsSection" data-home-cat="playlists" class="home-shelf">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <h2 style="margin:0;font-size:17px;">Your Playlists</h2>
+            <button type="button" id="homeNewPlaylistBtn" class="btn-ghost" style="min-block-size:36px;font-size:12px;">+ New Playlist</button>
           </div>
           <div id="homePlaylistsList" class="h-scroll-strip"></div>
           <p id="homePlaylistsEmpty" class="subtitle" style="margin:2px 0 0;font-size:12px;">Create custom mobile playlists across offline vault and online cloud tracks.</p>
         </div>
 
-        <div id="homeTrendingSection" class="card">
+        <div id="homeTrendingSection" data-home-cat="mixes" class="home-shelf">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
             <div style="min-width:0;flex:1;">
-              <h2 style="margin:0;">Trending Now</h2>
+              <h2 style="margin:0;font-size:17px;">Trending Now</h2>
               <div id="homeTrendingSub" class="mono" style="font-size:10px;color:var(--text-secondary);margin-top:2px;">REGION: INDIA · APPLE MUSIC CHARTS</div>
             </div>
-            <button type="button" id="homeSeeAllDiscoverBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">See All</button>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" id="homePlayTrendingBtn" class="btn-primary" style="min-block-size:36px;padding:0 12px;font-size:12px;" disabled>Play Charts</button>
+              <button type="button" id="homeSeeAllDiscoverBtn" class="btn-ghost" style="min-block-size:36px;font-size:12px;">See All</button>
+            </div>
           </div>
           <div class="home-region-strip" role="group" aria-label="Home Chart Region">
             <button type="button" class="chip-btn discover-region-btn" data-region="in" aria-pressed="true">India</button>
@@ -3577,10 +3749,13 @@
           <div id="homeTrendingList" class="h-scroll-strip"></div>
         </div>
 
-        <div id="homeVaultSection" class="card hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-            <h2 style="margin:0;">Jump Back In (Vault)</h2>
-            <button type="button" id="homeOpenVaultBtn" class="btn-ghost" style="min-block-size:38px;font-size:12px;">Library</button>
+        <div id="homeVaultSection" data-home-cat="vault" class="home-shelf hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <h2 style="margin:0;font-size:17px;">Your Offline Vault</h2>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button type="button" id="homeShuffleVaultBtn" class="btn-ghost" style="min-block-size:36px;padding:0 11px;font-size:12px;">Shuffle</button>
+              <button type="button" id="homeOpenVaultBtn" class="btn-ghost" style="min-block-size:36px;font-size:12px;">Library</button>
+            </div>
           </div>
           <div id="homeVaultList" class="h-scroll-strip"></div>
         </div>
@@ -5078,6 +5253,7 @@
 
       var App = {
         view: 'home',
+        homeFilter: 'all',
         platform: 'spotify',
         settingsHydrated: false,
         settingsLoadSeq: 0,
@@ -7568,6 +7744,18 @@
           topPill.textContent = o.topBadge;
           thumbWrap.appendChild(topPill);
         }
+        if (typeof o.onQuickPlay === 'function') {
+          var fab = document.createElement('button');
+          fab.type = 'button';
+          fab.className = 'home-tile-play-fab';
+          fab.setAttribute('aria-label', 'Play ' + (track.title || 'item'));
+          fab.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+          fab.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            o.onQuickPlay();
+          });
+          thumbWrap.appendChild(fab);
+        }
 
         var title = document.createElement('div');
         title.className = 'media-tile-title truncate';
@@ -7624,10 +7812,269 @@
         return frag;
       }
 
+      function setMobileHomeFilter(cat) {
+        App.homeFilter = (cat === 'mixes' || cat === 'playlists' || cat === 'vault') ? cat : 'all';
+        renderHome();
+      }
+
+      function getMobileFavoritesPool() {
+        var sources = []
+          .concat(App.libraryTracks || [])
+          .concat(App.recentPlays || [])
+          .concat((App.recommendations && App.recommendations.tracks) || [])
+          .concat((App.timeMix && App.timeMix.tracks) || [])
+          .concat((App.discover && App.discover.trendingTracks) || []);
+        (App.playlists || []).forEach(function (pl) {
+          if (pl && Array.isArray(pl.tracks)) sources = sources.concat(pl.tracks);
+        });
+        var out = [];
+        var seen = {};
+        sources.forEach(function (tr) {
+          if (!tr || !isTrackFavorite(tr)) return;
+          var key = getTrackFavMetaKey(tr) || tr.file_path || '';
+          if (!key || seen[key]) return;
+          seen[key] = true;
+          out.push(tr);
+        });
+        return out;
+      }
+
+      function playHomeFavorites() {
+        var pool = getMobileFavoritesPool();
+        if (!pool.length) {
+          showToast('Tap the heart on any song to build your Liked Songs mix');
+          switchView('discover');
+          return;
+        }
+        playTrackList(pool, 0, { context: 'favorites' });
+      }
+
+      function shuffleHomeVault() {
+        var pool = (App.libraryTracks || []).slice();
+        if (!pool.length) {
+          showToast('Your offline vault is empty');
+          switchView('discover');
+          return;
+        }
+        App.player.shuffle = true;
+        var randIdx = Math.floor(Math.random() * pool.length);
+        playTrackList(pool, randIdx, { context: 'library' });
+        showToast('Shuffling Offline Vault');
+      }
+
+      function playMobileShortcutContinue() {
+        var qTrack = (App.player && App.player.queue && App.player.index >= 0) ? App.player.queue[App.player.index] : null;
+        if (qTrack) {
+          togglePlayPause();
+          return;
+        }
+        if ((App.recentPlays || []).length > 0) {
+          playTrackList(App.recentPlays.slice(), 0, { context: 'recent' });
+          return;
+        }
+        if ((App.libraryTracks || []).length > 0) {
+          playTrackList(App.libraryTracks.slice(), 0, { context: 'library' });
+          return;
+        }
+        switchView('discover');
+      }
+
+      function _applyMobileHomeAccent() {
+        var hero = el('homeHeroCard');
+        if (!hero) return;
+        var cur = (App.player && App.player.queue && App.player.index >= 0) ? App.player.queue[App.player.index] : null;
+        var cands = [
+          cur,
+          (App.recentPlays || [])[0],
+          (App.recommendations && App.recommendations.tracks || [])[0],
+          (App.discover && App.discover.trendingTracks || [])[0],
+          (App.libraryTracks || [])[0]
+        ];
+        var pick = cands.find(function (t) { return t && (t.cover_data_url || t.cover_url); });
+        var src = pick ? (pick.cover_data_url || pick.cover_url || '') : '';
+        if (!src || src === App._lastMobileAccentSrc) return;
+        App._lastMobileAccentSrc = src;
+        if (src.indexOf('data:') === 0 || src.indexOf('/') === 0 || src.indexOf('assets/') === 0 || src.indexOf(window.location.origin) === 0) {
+          try {
+            var im = new Image();
+            im.crossOrigin = 'anonymous';
+            im.onload = function () {
+              try {
+                var c = document.createElement('canvas');
+                c.width = 4; c.height = 4;
+                var ctx = c.getContext('2d');
+                if (!ctx) return;
+                ctx.drawImage(im, 0, 0, 4, 4);
+                var d = ctx.getImageData(0, 0, 4, 4).data;
+                var r = 0, g = 0, b = 0, cnt = 0;
+                for (var i = 0; i < d.length; i += 4) {
+                  if (d[i] + d[i + 1] + d[i + 2] > 45) { r += d[i]; g += d[i + 1]; b += d[i + 2]; cnt++; }
+                }
+                if (cnt > 0) {
+                  hero.style.setProperty('--home-accent-rgb', Math.round(r / cnt) + ', ' + Math.round(g / cnt) + ', ' + Math.round(b / cnt));
+                }
+              } catch (_) {}
+            };
+            im.src = src;
+          } catch (_) {}
+        }
+      }
+
+      function renderHomeShortcuts() {
+        var grid = el('homeShortcutsGrid');
+        if (!grid) return;
+        var activeFilter = App.homeFilter || 'all';
+        grid.classList.toggle('hidden', activeFilter !== 'all');
+        if (activeFilter !== 'all') return;
+
+        grid.replaceChildren();
+        var favPool = getMobileFavoritesPool();
+        var cur = (App.player && App.player.queue && App.player.index >= 0) ? App.player.queue[App.player.index] : null;
+        var latestTrack = cur || (App.recentPlays || [])[0] || null;
+        var recTracks = (App.recommendations && App.recommendations.tracks) || [];
+        var tmTracks = (App.timeMix && App.timeMix.tracks) || [];
+        var pls = App.playlists || [];
+        var topPl = pls.find(function (p) { return p && Array.isArray(p.tracks) && p.tracks.length > 0; }) || pls[0] || null;
+        var libTracks = App.libraryTracks || [];
+
+        function makeShortcutTile(opts) {
+          var card = document.createElement('div');
+          card.className = 'home-shortcut-tile' + (opts.active ? ' is-active' : '');
+          var main = document.createElement('button');
+          main.type = 'button';
+          main.className = 'home-shortcut-main';
+          main.addEventListener('click', opts.onTap);
+
+          var thumb = document.createElement('div');
+          thumb.className = 'home-shortcut-thumb';
+          if (opts.customThumbStyle) thumb.style.cssText = opts.customThumbStyle;
+          if (opts.imgUrl) {
+            var im = document.createElement('img');
+            im.src = opts.imgUrl;
+            im.alt = '';
+            im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block;';
+            im.onerror = function () { im.src = 'assets/icon-192.png'; };
+            thumb.appendChild(im);
+          } else if (opts.svgHtml) {
+            thumb.innerHTML = opts.svgHtml;
+          }
+
+          var meta = document.createElement('div');
+          meta.style.cssText = 'flex:1;min-width:0;';
+          var ttl = document.createElement('div');
+          ttl.className = 'truncate';
+          ttl.style.cssText = 'font-size:12px;font-weight:700;color:' + (opts.active ? 'var(--accent)' : 'var(--text-primary)') + ';';
+          ttl.textContent = opts.title;
+          var sub = document.createElement('div');
+          sub.className = 'truncate';
+          sub.style.cssText = 'font-size:10.5px;color:var(--text-secondary);margin-top:1px;';
+          sub.textContent = opts.sub;
+          meta.append(ttl, sub);
+
+          main.append(thumb, meta);
+          card.appendChild(main);
+
+          if (typeof opts.onPlay === 'function') {
+            var playB = document.createElement('button');
+            playB.type = 'button';
+            playB.className = 'home-shortcut-play-btn';
+            playB.setAttribute('aria-label', 'Play ' + opts.title);
+            playB.innerHTML = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+            playB.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              opts.onPlay();
+            });
+            card.appendChild(playB);
+          }
+          return card;
+        }
+
+        // 1. Liked Songs
+        grid.appendChild(makeShortcutTile({
+          title: 'Liked Songs',
+          sub: favPool.length + ' favorite' + (favPool.length === 1 ? '' : 's'),
+          active: App.player && App.player.playbackContext === 'favorites',
+          customThumbStyle: 'background:linear-gradient(135deg,#4f46e5,#10b981);color:#fff;',
+          svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+          onTap: playHomeFavorites,
+          onPlay: favPool.length ? playHomeFavorites : null
+        }));
+
+        // 2. Continue / Latest Track
+        if (latestTrack) {
+          grid.appendChild(makeShortcutTile({
+            title: latestTrack.title || 'Continue Listening',
+            sub: cur ? (App.player.playing ? 'Now Playing' : 'Paused') : (latestTrack.artist || 'Recently Played'),
+            active: Boolean(cur && App.player.playing),
+            imgUrl: latestTrack.cover_data_url || latestTrack.cover_url || 'assets/icon-192.png',
+            onTap: playMobileShortcutContinue,
+            onPlay: playMobileShortcutContinue
+          }));
+        }
+
+        // 3. Made For You
+        grid.appendChild(makeShortcutTile({
+          title: 'Made For You',
+          sub: recTracks.length ? (App.recommendations.subtitle || (recTracks.length + ' mix tracks')) : 'Curating mix...',
+          active: App.player && App.player.playbackContext === 'recommended',
+          imgUrl: (recTracks[0] && recTracks[0].cover_url) || '',
+          svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="color:var(--accent);"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>',
+          onTap: function () { recTracks.length ? playTrackList(recTracks.slice(), 0, { context: 'recommended' }) : loadRecommendations(true); },
+          onPlay: recTracks.length ? function () { playTrackList(recTracks.slice(), 0, { context: 'recommended' }); } : null
+        }));
+
+        // 4. Time-of-Day Mix
+        grid.appendChild(makeShortcutTile({
+          title: (App.timeMix && App.timeMix.mixTitle) || 'Time Vibe Mix',
+          sub: tmTracks.length ? (tmTracks.length + ' vibe tracks') : 'Loading mix...',
+          active: App.player && App.player.playbackContext === 'time_mix',
+          imgUrl: (tmTracks[0] && tmTracks[0].cover_url) || '',
+          svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+          onTap: function () { tmTracks.length ? playTrackList(tmTracks.slice(), 0, { context: 'time_mix' }) : loadTimeOfDayMix(true); },
+          onPlay: tmTracks.length ? function () { playTrackList(tmTracks.slice(), 0, { context: 'time_mix' }); } : null
+        }));
+
+        // 5. Top Playlist
+        if (topPl) {
+          var pTracks = (topPl.tracks || []).map(function (t) { return normalizeTrackPayload(t, topPl.name); });
+          grid.appendChild(makeShortcutTile({
+            title: topPl.name || 'Playlist',
+            sub: pTracks.length + ' song' + (pTracks.length === 1 ? '' : 's'),
+            imgUrl: topPl.cover_url || (pTracks[0] && (pTracks[0].cover_data_url || pTracks[0].cover_url)) || '',
+            svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="color:var(--accent);"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>',
+            onTap: function () { openPlaylistDetail(topPl.id, 'home'); },
+            onPlay: pTracks.length ? function () { playTrackList(pTracks, 0, { context: 'playlist' }); } : null
+          }));
+        } else {
+          grid.appendChild(makeShortcutTile({
+            title: 'New Playlist',
+            sub: 'Create your first mix',
+            svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="color:var(--accent);"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>',
+            onTap: function () { openPlaylistFormModal({ mode: 'create' }); }
+          }));
+        }
+
+        // 6. Shuffle Offline Vault
+        grid.appendChild(makeShortcutTile({
+          title: 'Shuffle Vault',
+          sub: libTracks.length ? (libTracks.length + ' offline tracks') : 'Save offline songs',
+          active: App.player && App.player.playbackContext === 'library',
+          imgUrl: (libTracks[0] && (libTracks[0].cover_data_url || libTracks[0].cover_url)) || '',
+          svgHtml: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent);"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+          onTap: shuffleHomeVault,
+          onPlay: libTracks.length ? shuffleHomeVault : null
+        }));
+      }
+
       function renderHome() {
         var hr = new Date().getHours();
         var greet = hr < 12 ? 'Good Morning' : (hr < 17 ? 'Good Afternoon' : 'Good Evening');
         if (el('home-heading')) el('home-heading').textContent = greet;
+        var activeFilter = App.homeFilter || 'all';
+        document.querySelectorAll('#homeFilterChips .home-chip').forEach(function (chip) {
+          var on = (chip.getAttribute('data-home-filter') || 'all') === activeFilter;
+          chip.setAttribute('aria-pressed', String(on));
+        });
         if (el('homeVaultPill')) {
           var n = App.libraryTracks.length;
           el('homeVaultPill').textContent = n + ' Offline Song' + (n === 1 ? '' : 's');
@@ -7640,8 +8087,28 @@
         if (el('homeOfflineBanner')) {
           el('homeOfflineBanner').classList.toggle('hidden', !isOffline);
         }
-        if (el('homeFeedStack')) {
-          el('homeFeedStack').classList.toggle('is-offline', isOffline);
+        var feedStack = el('homeFeedStack');
+        if (feedStack) {
+          feedStack.classList.toggle('is-offline', isOffline);
+          var sRec = el('homeRecentsSection');
+          var sFy = el('homeForYouSection');
+          var sTm = el('homeTimeMixCard');
+          var sPl = el('homePlaylistsSection');
+          var sTr = el('homeTrendingSection');
+          var sVault = el('homeVaultSection');
+          var ordered = (isOffline
+            ? [sVault, sPl, sRec, sFy, sTm, sTr]
+            : [sRec, sFy, sTm, sPl, sTr, sVault]
+          ).filter(Boolean);
+          var curNodes = Array.from(feedStack.children);
+          if (ordered.length === curNodes.length && ordered.some(function (n, idx) { return curNodes[idx] !== n; })) {
+            ordered.forEach(function (n) { feedStack.appendChild(n); });
+          }
+          ordered.forEach(function (sec) {
+            if (sec === sRec || sec === sVault) return;
+            var cat = sec.getAttribute('data-home-cat') || 'all';
+            sec.classList.toggle('hidden', activeFilter !== 'all' && cat !== activeFilter);
+          });
         }
         if (el('homeWrappedTeaser')) {
           var wStats = (typeof getMobileInsightsStats === 'function') ? getMobileInsightsStats('all') : null;
@@ -7655,6 +8122,8 @@
             el('homeWrappedTeaser').classList.add('hidden');
           }
         }
+        renderHomeShortcuts();
+        _applyMobileHomeAccent();
         renderDiscoverRegionChips();
         syncInspectAvailabilityBanners();
 
@@ -7662,14 +8131,17 @@
         var recSec = el('homeRecentsSection');
         var recList = el('homeRecentsList');
         if (recSec && recList) {
-          recSec.classList.toggle('hidden', App.recentPlays.length === 0);
+          var showRec = App.recentPlays.length > 0 && (activeFilter === 'all' || activeFilter === 'mixes');
+          recSec.classList.toggle('hidden', !showRec);
           if (el('homeRecentsCount')) el('homeRecentsCount').textContent = String(App.recentPlays.length);
           recList.replaceChildren();
-          App.recentPlays.slice(0, 12).forEach(function (tr, i) {
-            recList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Cloud', function () {
-              playTrackList(App.recentPlays.slice(), i);
-            }, { menuTrack: tr, topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
-          });
+          if (showRec) {
+            App.recentPlays.slice(0, 12).forEach(function (tr, i) {
+              recList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Cloud', function () {
+                playTrackList(App.recentPlays.slice(), i, { context: 'recent' });
+              }, { menuTrack: tr, topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
+            });
+          }
         }
 
         /* Made For You */
@@ -7705,7 +8177,7 @@
           } else {
             fyTracks.slice(0, 12).forEach(function (tr, i) {
               fyList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Mix', function () {
-                playTrackList(fyTracks, i);
+                playTrackList(fyTracks, i, { context: 'recommended' });
               }, { menuTrack: tr, matchReason: tr.match_reason || '', topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
             });
           }
@@ -7746,7 +8218,7 @@
           } else {
             tmTracks.slice(0, 12).forEach(function (tr, i) {
               tmList.appendChild(createMediaTileCard(tr, tr.file_path ? 'Vault' : 'Vibe', function () {
-                playTrackList(tmTracks, i);
+                playTrackList(tmTracks, i, { context: 'time_mix' });
               }, { menuTrack: tr, matchReason: tr.match_reason || '', topBadge: tr.file_path ? 'VAULT' : '', topBadgeTone: 'accent' }));
             });
           }
@@ -7768,15 +8240,21 @@
             };
             plList.appendChild(createMediaTileCard(fakeCardTrack, '', function () {
               openPlaylistDetail(pl.id, 'home');
-            }, { playlistTracks: pTracks, playlistCoverUrl: pl.cover_url || '' }));
+            }, {
+              playlistTracks: pTracks,
+              playlistCoverUrl: pl.cover_url || '',
+              onQuickPlay: pTracks.length ? function () { playTrackList(pTracks, 0, { context: 'playlist' }); } : null
+            }));
           });
         }
 
         /* Trending Preview */
         var trList = el('homeTrendingList');
+        var trPlayBtn = el('homePlayTrendingBtn');
         if (trList) {
           trList.replaceChildren();
           var trendSource = Array.isArray(App.discover.trendingTracks) ? App.discover.trendingTracks : [];
+          if (trPlayBtn) trPlayBtn.disabled = trendSource.length === 0;
           var trend = trendSource.slice(0, 12);
           if (!trend.length) {
             if (App.discover.trendingError || (isOffline && !App.discover.trendingLoading)) {
@@ -7805,26 +8283,29 @@
             trend.forEach(function (tr, i) {
               var durHint = (tr.duration && tr.duration !== '0:00' && tr.duration !== '--:--') ? tr.duration : '';
               trList.appendChild(createMediaTileCard(tr, durHint, function () {
-                playTrackList(trendSource.slice(), i);
+                playTrackList(trendSource.slice(), i, { context: 'home_trending' });
               }, { menuTrack: tr, topBadge: '#' + (i + 1), topBadgeTone: i < 3 ? 'gold' : '' }));
             });
           }
         }
 
-        /* Vault Jump Back In */
+        /* Vault Jump Back In (queues full libraryTracks with 'library' context) */
         var vSec = el('homeVaultSection');
         var vList = el('homeVaultList');
         if (vSec && vList) {
-          vSec.classList.toggle('hidden', App.libraryTracks.length === 0);
+          var showVault = App.libraryTracks.length > 0 && (activeFilter === 'all' || activeFilter === 'vault');
+          vSec.classList.toggle('hidden', !showVault);
           vList.replaceChildren();
-          var vaultSlice = App.libraryTracks.slice(0, 12);
-          vaultSlice.forEach(function (tr, i) {
-            var qFmt = String(tr.quality || 'MP3').toUpperCase();
-            var isFlac = qFmt.indexOf('FLAC') !== -1;
-            vList.appendChild(createMediaTileCard(tr, tr.quality || 'MP3', function () {
-              playTrackList(vaultSlice, i);
-            }, { menuTrack: tr, topBadge: isFlac ? 'FLAC' : 'MP3', topBadgeTone: isFlac ? 'accent' : '' }));
-          });
+          if (showVault) {
+            var vaultSlice = App.libraryTracks.slice(0, 12);
+            vaultSlice.forEach(function (tr, i) {
+              var qFmt = String(tr.quality || 'MP3').toUpperCase();
+              var isFlac = qFmt.indexOf('FLAC') !== -1;
+              vList.appendChild(createMediaTileCard(tr, tr.quality || 'MP3', function () {
+                playTrackList(App.libraryTracks.slice(), i, { context: 'library' });
+              }, { menuTrack: tr, topBadge: isFlac ? 'FLAC' : 'MP3', topBadgeTone: isFlac ? 'accent' : '' }));
+            });
+          }
         }
       }
 
@@ -12907,6 +13388,7 @@
         saveFavoritesLocal();
         syncPlayerUI();
         renderLibrary();
+        if (App.view === 'home') renderHome();
       }
 
       function setSleepMode(mode) {
@@ -14404,7 +14886,7 @@
           el('homePlayForYouBtn').addEventListener('click', function () {
             if (App.recommendations.tracks.length) {
               App.player.shuffle = false;
-              playTrackList(App.recommendations.tracks.slice(), 0);
+              playTrackList(App.recommendations.tracks.slice(), 0, { context: 'recommended' });
             }
           });
         }
@@ -14417,10 +14899,27 @@
           el('homePlayTimeMixBtn').addEventListener('click', function () {
             if (App.timeMix && App.timeMix.tracks && App.timeMix.tracks.length) {
               App.player.shuffle = false;
-              playTrackList(App.timeMix.tracks.slice(), 0);
+              playTrackList(App.timeMix.tracks.slice(), 0, { context: 'time_mix' });
             }
           });
         }
+        if (el('homePlayTrendingBtn')) {
+          el('homePlayTrendingBtn').addEventListener('click', function () {
+            var pool = (App.discover && Array.isArray(App.discover.trendingTracks)) ? App.discover.trendingTracks : [];
+            if (pool.length) {
+              App.player.shuffle = false;
+              playTrackList(pool.slice(), 0, { context: 'home_trending' });
+            }
+          });
+        }
+        if (el('homeShuffleVaultBtn')) {
+          el('homeShuffleVaultBtn').addEventListener('click', shuffleHomeVault);
+        }
+        document.querySelectorAll('#homeFilterChips .home-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            setMobileHomeFilter(chip.getAttribute('data-home-filter') || 'all');
+          });
+        });
         if (el('homeNewPlaylistBtn')) el('homeNewPlaylistBtn').addEventListener('click', function () { openPlaylistFormModal({ mode: 'create' }); });
         if (el('homeSeeAllDiscoverBtn')) el('homeSeeAllDiscoverBtn').addEventListener('click', function () { switchView('discover'); });
         if (el('homeOpenVaultBtn')) el('homeOpenVaultBtn').addEventListener('click', function () { switchView('library'); });

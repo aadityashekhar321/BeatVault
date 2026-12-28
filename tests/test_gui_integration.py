@@ -1678,6 +1678,38 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(tok, gui_html, f"Expected Desktop Lyrics/prefetch fix token missing: {tok}")
 
+    def test_v184_desktop_spotify_home_shortcuts_filters_and_carousels(self):
+        """Verify Desktop v1.8.4 Spotify-inspired Home filter chips, 6-tile shortcuts, horizontal carousels, and DOM offline ordering."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for tok in (
+            'id="homeFilterChips"',
+            'id="homeShortcutsGrid"',
+            'id="homeFeedStack"',
+            'id="homeShelfStatus"',
+            'id="btnHomePlayFavorites"',
+            ".hover\\:bg-primary\\/90:hover",
+            ".bv-home-hero",
+            ".bv-home-chip",
+            ".bv-shortcut-grid",
+            ".bv-shelf-track",
+            "overscroll-behavior-x: contain;",
+            ".bv-pl-play-fab",
+            "setHomeFilter(",
+            "scrollShelf(",
+            "updateShelfNavButtons(",
+            "_renderHomeShortcuts()",
+            "_applyHomeAmbientAccent()",
+            "playByIndex(",
+            "getFavoritesPool()",
+            "playFavorites()",
+            "shuffleAll(ignoreFilters = false)",
+            "App.discover.playRecommended",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop Home Spotify-upgrade token missing: {tok}")
+        self.assertNotIn("plSecEl.style.order = '1'", gui_html)
+
 
 if __name__ == "__main__":
     unittest.main()
