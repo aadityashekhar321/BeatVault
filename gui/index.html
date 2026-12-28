@@ -397,31 +397,149 @@
     #nowPlayingModal {
       overscroll-behavior: contain;
     }
+    @media (min-width: 1024px) {
+      #nowPlayingModal > header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+      }
+      #nowPlayingModal > header > :nth-child(2) {
+        justify-self: center;
+      }
+      #nowPlayingModal > header > :nth-child(3) {
+        justify-self: end;
+      }
+    }
+    .bv-sm-inline {
+      display: none;
+    }
+    @media (min-width: 640px) {
+      .bv-sm-inline {
+        display: inline;
+      }
+    }
+    #nowPlayingModal .bv-np-art-card {
+      background-color: rgba(18, 22, 31, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+    html[data-amoled="true"] #nowPlayingModal .bv-np-art-card {
+      background-color: #0d0d11;
+    }
+    #nowPlayingModal .bv-art-scrim {
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.24) 45%, transparent 100%);
+    }
+    #nowPlayingCoverQualityBadge {
+      background-color: rgba(0, 0, 0, 0.58);
+    }
+    #nowPlayingArtist {
+      color: rgba(255, 255, 255, 0.78);
+    }
+    #btnNowPlayingLike {
+      color: rgba(255, 255, 255, 0.88);
+    }
+    #btnNowPlayingLike:hover {
+      background-color: rgba(255, 255, 255, 0.2);
+    }
+    #nowPlayingModal .bv-np-glass-strip {
+      background-color: rgba(20, 24, 34, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    html[data-amoled="true"] #nowPlayingModal .bv-np-glass-strip {
+      background-color: rgba(12, 12, 18, 0.86);
+    }
+    #nowPlayingNextCard:hover {
+      background-color: rgba(30, 36, 48, 0.88);
+    }
+    html[data-amoled="true"] #nowPlayingNextCard:hover {
+      background-color: #161620;
+    }
+    #btnModalDownload:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
     #nowPlayingLyricsStage {
       min-height: 0;
       overscroll-behavior: contain;
       align-content: start;
+      padding: 1rem 1.25rem 1.5rem;
+      gap: 1.25rem;
     }
     #nowPlayingLyricsCard,
     #nowPlayingLyricsViewport {
       min-height: 0;
     }
+    #nowPlayingLyricsCard {
+      background-color: rgba(12, 15, 22, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+      padding: 1.25rem 1.35rem;
+      height: min(520px, max(320px, calc(100dvh - 245px)));
+      min-height: 300px;
+    }
+    html[data-amoled="true"] #nowPlayingLyricsCard {
+      background-color: rgba(10, 10, 14, 0.82);
+    }
+    #nowPlayingLyricsHeader {
+      padding-bottom: 0.875rem;
+      margin-bottom: 0.25rem;
+    }
+    #btnOpenLyricCard {
+      background-color: rgb(var(--primary-rgb) / 0.15);
+      border-color: rgb(var(--primary-rgb) / 0.35);
+    }
+    #btnOpenLyricCard:hover {
+      background-color: rgb(var(--primary-rgb) / 0.25);
+    }
+    #btnSaveLyricOffset {
+      margin-left: 0.125rem;
+    }
+    #btnSaveLyricOffset:hover {
+      background-color: rgb(var(--primary-rgb) / 0.3);
+    }
+    #btnFloatingResumeScroll {
+      position: absolute;
+      bottom: 0.85rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+    }
+    #btnFloatingResumeScroll:hover {
+      transform: translateX(-50%) scale(1.05);
+    }
+    #nowPlayingTransportBar {
+      padding: 0.75rem 1.5rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      background-color: rgba(12, 15, 22, 0.88);
+    }
+    html[data-amoled="true"] #nowPlayingTransportBar {
+      background-color: rgba(4, 4, 7, 0.94);
+    }
+    @media (min-width: 1024px) {
+      #nowPlayingTransportBar {
+        padding: 0.875rem 2.5rem;
+      }
+    }
     @media (min-width: 820px) {
       #nowPlayingLyricsStage {
+        width: min(100%, 76rem);
+        margin-inline: auto;
         grid-template-columns: clamp(270px, calc(100vh - 385px), 372px) minmax(0, 1fr);
         overflow: hidden;
         align-items: stretch;
-        gap: 1.75rem;
-        padding-top: 0.75rem;
-        padding-bottom: 0.75rem;
+        gap: clamp(1.35rem, 2.5vw, 2.25rem);
+        padding: 0.875rem 2rem;
       }
       #nowPlayingLyricsLeftPane {
         grid-column: 1;
         min-height: 0;
         max-height: 100%;
+        justify-content: safe center;
         overflow-y: auto;
         scrollbar-width: thin;
+        scrollbar-gutter: stable;
         overscroll-behavior: contain;
+        padding-block: 0.25rem;
         gap: 0.75rem;
       }
       #nowPlayingLyricsLeftPane > div {
@@ -432,19 +550,28 @@
       }
       #nowPlayingLyricsCard {
         grid-column: 2;
-        height: min(560px, 100%);
+        height: min(580px, 100%);
         max-height: 100%;
-        min-height: 220px;
+        min-height: 240px;
+        padding: 1.35rem 1.5rem;
         align-self: center;
+      }
+    }
+    @media (min-width: 820px) and (max-height: 790px) {
+      #nowPlayingLyricsStage {
+        grid-template-columns: clamp(216px, calc(100dvh - 395px), 316px) minmax(0, 1fr);
+        gap: 1.35rem;
+        padding-block: 0.625rem;
       }
     }
     #lyricsContainer {
       --lyric-size: 1rem;
       --lyric-active-size: 1.25rem;
-      padding: 2.5rem 0.75rem 3.5rem 0.75rem;
+      padding: 3.75rem 1rem 4.25rem 1rem;
+      scrollbar-gutter: stable;
       overscroll-behavior: contain;
-      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
-      mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 91%, transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 91%, transparent 100%);
     }
     #lyricsContainer.lyrics-size-lg {
       --lyric-size: 1.15rem;
@@ -455,6 +582,8 @@
       display: flex;
       align-items: center;
       min-height: 2.85rem;
+      padding: 0.65rem 1rem;
+      border-radius: 0.85rem;
       border: 1px solid transparent;
       transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease, filter 0.22s ease;
     }
@@ -470,7 +599,9 @@
       display: flex;
       align-items: center;
       overflow: visible;
-      padding: 0.95rem 1.2rem;
+      width: calc(100% - 8px);
+      margin-inline: auto;
+      padding: 0.9rem 1.15rem;
       margin-top: 0.35rem;
       margin-bottom: 0.35rem;
       border-radius: 1.05rem;
@@ -502,8 +633,8 @@
 
     /* Spotlight Focus Karaoke Lyrics */
     #lyricsContainer.is-spotlight {
-      padding-top: 3rem;
-      padding-bottom: 3.75rem;
+      padding-top: 4rem;
+      padding-bottom: 4.5rem;
     }
     #lyricsContainer.is-spotlight .lyric-line {
       justify-content: center;
@@ -518,7 +649,9 @@
       transform: scale(0.97);
     }
     #lyricsContainer.is-spotlight .lyric-line.active-lyric-card {
-      transform: scale(1.02);
+      width: calc(100% - 14px);
+      margin-inline: auto;
+      transform: scale(1.01);
       transform-origin: center center;
       text-align: center;
     }
@@ -3694,9 +3827,9 @@
       <!-- Left Pane: Clean Framed Artwork, Compact Telemetry Pill & Up Next -->
       <div id="nowPlayingLyricsLeftPane" class="lg:col-span-5 flex flex-col gap-3.5">
         <!-- Elevated Artwork Card -->
-        <div class="relative group rounded-3xl overflow-hidden bg-surface-container/80 shadow-[0_24px_60px_rgba(0,0,0,0.5)] border border-white/12 max-w-sm mx-auto lg:mx-0 w-full cursor-pointer" onclick="App.lyrics.setMode('cover')" title="Switch to Full Artwork Showcase">
+        <div class="bv-np-art-card relative group rounded-3xl overflow-hidden bg-surface-container/80 shadow-[0_24px_60px_rgba(0,0,0,0.5)] border border-white/12 max-w-sm mx-auto lg:mx-0 w-full cursor-pointer" onclick="App.lyrics.setMode('cover')" title="Switch to Full Artwork Showcase">
           <img id="nowPlayingCover" src="../assets/icon_transparent.png" alt="Album Art" class="w-full aspect-square object-contain p-12 opacity-30 transition-transform duration-700 group-hover:scale-105" onerror="App.ui.fallbackImage(this)"/>
-          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent"></div>
+          <div class="bv-art-scrim pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent"></div>
           <div class="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
             <span id="nowPlayingCoverQualityBadge" class="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-secondary text-[10px] font-mono font-bold border border-white/10">192KBPS MP3</span>
           </div>
@@ -3712,7 +3845,7 @@
         </div>
 
         <!-- Compact Stream Telemetry Strip (Replaces bulky 2-card grid) -->
-        <div class="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-surface-container-low/70 backdrop-blur-md border border-white/10 max-w-sm mx-auto lg:mx-0 w-full text-xs">
+        <div class="bv-np-glass-strip flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-surface-container-low/70 backdrop-blur-md border border-white/10 max-w-sm mx-auto lg:mx-0 w-full text-xs">
           <div class="flex items-center gap-2 min-w-0">
             <span class="material-symbols-outlined text-[17px] text-primary shrink-0">graphic_eq</span>
             <span id="nowPlayingDynamicTelemetry" class="font-semibold text-on-surface truncate">Standby • Ready</span>
@@ -3722,7 +3855,7 @@
         </div>
 
         <!-- Up Next Card -->
-        <div id="nowPlayingNextCard" class="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low/70 hover:bg-surface-container/85 backdrop-blur-md border border-white/10 transition-colors cursor-pointer max-w-sm mx-auto lg:mx-0 w-full gap-2" onclick="App.player.toggleQueueDrawer(true)" title="Open Up Next Queue Drawer (Q)">
+        <div id="nowPlayingNextCard" class="bv-np-glass-strip flex items-center justify-between p-3 rounded-2xl bg-surface-container-low/70 hover:bg-surface-container/85 backdrop-blur-md border border-white/10 transition-colors cursor-pointer max-w-sm mx-auto lg:mx-0 w-full gap-2" onclick="App.player.toggleQueueDrawer(true)" title="Open Up Next Queue Drawer (Q)">
           <div class="flex items-center gap-3 min-w-0">
             <img id="nowPlayingNextCover" src="../assets/icon_transparent.png" alt="Next Art" class="w-11 h-11 rounded-xl object-contain p-2 opacity-30 shrink-0 bg-surface-container-high" onerror="App.ui.fallbackImage(this)"/>
             <div class="min-w-0">
@@ -3740,7 +3873,7 @@
       <!-- Right Pane: Minimalist Glass Karaoke Lyrics Stage (Decluttered Header + Tune Menu) -->
       <div id="nowPlayingLyricsCard" class="lg:col-span-7 flex flex-col rounded-3xl bg-surface-container-lowest/55 backdrop-blur-2xl p-5 lg:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.45)] border border-white/10 h-[min(560px,calc(100vh-230px))] min-h-[300px]">
         <!-- Clean 3-Control Header (Details live inside Customize Tune Popover) -->
-        <div class="relative flex items-center justify-between gap-3 pb-3.5 border-b border-white/10">
+        <div id="nowPlayingLyricsHeader" class="relative flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-white/10">
           <div class="flex items-center gap-2 min-w-0">
             <button id="btnToggleAutoScroll" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 border border-primary/40 text-primary text-xs font-bold hover:bg-primary/25 transition-all shadow-sm cursor-pointer">
               <span class="material-symbols-outlined text-[15px]" style="font-variation-settings: 'FILL' 1;">lock</span>
@@ -3761,7 +3894,7 @@
 
             <button id="btnToggleLyricsTuneMenu" type="button" onclick="App.lyrics.toggleTuneMenu()" aria-expanded="false" aria-controls="lyricsTunePopover" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-surface-container-high/80 hover:bg-surface-bright text-on-surface-variant hover:text-on-surface text-xs font-semibold transition-colors border border-white/10 cursor-pointer relative" title="Lyrics appearance &amp; timing sync controls">
               <span class="material-symbols-outlined text-[16px]">tune</span>
-              <span class="hidden sm:inline">Tune</span>
+              <span class="bv-sm-inline">Tune</span>
               <span id="lyricsTuneActiveDot" class="hidden w-1.5 h-1.5 rounded-full bg-primary"></span>
             </button>
           </div>
@@ -3806,7 +3939,7 @@
         <!-- Soft-Masked Atmospheric Lyrics Viewport -->
         <div id="nowPlayingLyricsViewport" class="relative flex-1 mt-1 overflow-hidden flex flex-col">
           <!-- Lyrics Scroll Container -->
-          <div id="lyricsContainer" class="flex-1 overflow-y-auto px-2 sm:px-3 py-6 flex flex-col gap-2">
+          <div id="lyricsContainer" class="flex-1 overflow-y-auto flex flex-col gap-2">
             <div class="py-16 flex flex-col items-center justify-center text-center text-on-surface-variant gap-3">
               <span class="material-symbols-outlined text-4xl text-on-surface-variant/40">lyrics</span>
               <p class="text-sm font-medium">No synchronized lyrics available. Play a track to view lyrics.</p>
@@ -14723,6 +14856,43 @@
         return null;
       },
 
+      _prefetchNextOnlineTrack() {
+        if (this.repeatMode === 'one' || this.sleepMode === 'end') return;
+        if (
+          !window.pywebview ||
+          !window.pywebview.api ||
+          typeof window.pywebview.api.get_online_stream_url !== 'function'
+        ) {
+          return;
+        }
+        const upInfo = this._peekAutoAdvanceTrack();
+        const upNext = upInfo && upInfo.track;
+        if (!upNext || upNext.file_path || upNext.filePath || upNext._prefetchInFlight) return;
+        const upHasFresh = upNext._resolvedStreamUrl && upNext._resolvedAt && (Date.now() - upNext._resolvedAt) < 25 * 60 * 1000;
+        if (upHasFresh) return;
+        upNext._prefetchInFlight = true;
+        window.pywebview.api.get_online_stream_url(
+          upNext.title || '',
+          upNext.artist || '',
+          upNext.id || '',
+          upNext.url || upNext.direct_source_url || ''
+        ).then((preRes) => {
+          if (preRes && preRes.success && preRes.stream_url) {
+            upNext._resolvedStreamUrl = preRes.stream_url;
+            upNext._resolvedAt = Date.now();
+            if (preRes.duration && preRes.duration > 0 && !upNext.duration_sec) {
+              upNext.duration_sec = preRes.duration;
+              upNext.duration_ms = preRes.duration * 1000;
+              const fmtDur = preRes.duration_formatted || this.formatTime(preRes.duration);
+              upNext.duration = fmtDur;
+              upNext.duration_formatted = fmtDur;
+            }
+          }
+        }).catch(() => {}).finally(() => {
+          upNext._prefetchInFlight = false;
+        });
+      },
+
       async _prebufferStandbyDeck(nextInfo, activeSeq) {
         if (!nextInfo || !nextInfo.track) return;
         const nextTrack = nextInfo.track;
@@ -14757,7 +14927,16 @@
             if (activeSeq !== this._loadSeq || this._standbyPreload !== stateObj) return;
             if (res && res.success && res.data_url) {
               resolvedUrl = res.data_url;
-              if (res.cover_data_url) nextTrack.cover_data_url = res.cover_data_url;
+              if (res.cover_data_url) {
+                nextTrack.cover_data_url = res.cover_data_url;
+                const curUp = this._peekAutoAdvanceTrack();
+                if (curUp && this.isSameTrack(curUp.track, nextTrack)) {
+                  this.syncNowPlayingMetadata();
+                }
+              }
+            } else if (this.playbackContext !== 'library' && (nextTrack.preview_url || nextTrack.audio_preview || nextTrack.url || nextTrack.direct_source_url || nextTrack.id)) {
+              filePath = '';
+              nextTrack.file_path = null;
             }
           }
           if (!resolvedUrl && !filePath) {
@@ -14777,6 +14956,13 @@
                 resolvedUrl = sRes.stream_url;
                 nextTrack._resolvedStreamUrl = sRes.stream_url;
                 nextTrack._resolvedAt = Date.now();
+                if (sRes.duration && sRes.duration > 0) {
+                  nextTrack.duration_sec = sRes.duration;
+                  nextTrack.duration_ms = sRes.duration * 1000;
+                  const fmtDur = sRes.duration_formatted || this.formatTime(sRes.duration);
+                  nextTrack.duration = fmtDur;
+                  nextTrack.duration_formatted = fmtDur;
+                }
                 stateObj.usedOnlineFullStream = true;
               }
             }
@@ -14905,6 +15091,7 @@
         nextEl.play().then(() => {
           if (this._loadSeq !== nextSeq) return;
           this._applyDeckGain(nextKey, 1, fadeMs);
+          this._prefetchNextOnlineTrack();
           if (typeof this.maybeAutoBuildVibeQueue === 'function') {
             this.maybeAutoBuildVibeQueue(nextTrack, nextSeq);
           }
@@ -14932,6 +15119,17 @@
         }
         if (App.lyrics && typeof App.lyrics.loadForTrack === 'function') {
           App.lyrics.loadForTrack(nextTrack);
+        }
+        if ('mediaSession' in navigator && typeof MediaMetadata === 'function') {
+          try {
+            const artList = songCover ? [{ src: songCover, sizes: '512x512', type: 'image/jpeg' }] : [];
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: nextTrack.title || 'Unknown Title',
+              artist: nextTrack.artist || 'Unknown Artist',
+              album: nextTrack.album || 'BeatVault Audio',
+              artwork: artList
+            });
+          } catch (_) {}
         }
         this.saveSessionState(true);
         return true;
@@ -15701,7 +15899,7 @@
           const tEl = document.getElementById(pair.title);
           const aEl = document.getElementById(pair.artist);
           if (nextTrack) {
-            this.applyCoverImage(img, nextTrack.cover_url || nextTrack.cover || nextTrack.thumbnail || '', 'p-2');
+            this.applyCoverImage(img, nextTrack.cover_data_url || nextTrack.cover_url || nextTrack.cover || nextTrack.thumbnail || '', 'p-2');
             if (tEl) tEl.textContent = nextTrack.title || 'Next Track';
             if (aEl) aEl.textContent = nextTrack.artist || '';
           } else {
@@ -16807,28 +17005,7 @@
           }
           const triggerUpcomingPrefetch = () => {
             if (loadToken !== this._loadSeq) return;
-            if (
-              window.pywebview &&
-              window.pywebview.api &&
-              typeof window.pywebview.api.get_online_stream_url === 'function'
-            ) {
-              const upEntries = this.getUpcomingQueueEntries();
-              const upNext = upEntries && upEntries[0] && upEntries[0].track;
-              const upHasFresh = upNext && upNext._resolvedStreamUrl && upNext._resolvedAt && (Date.now() - upNext._resolvedAt) < 25 * 60 * 1000;
-              if (upNext && !upNext.file_path && !upNext.filePath && !upHasFresh) {
-                window.pywebview.api.get_online_stream_url(
-                  upNext.title || '',
-                  upNext.artist || '',
-                  upNext.id || '',
-                  upNext.url || upNext.direct_source_url || ''
-                ).then((preRes) => {
-                  if (preRes && preRes.success && preRes.stream_url) {
-                    upNext._resolvedStreamUrl = preRes.stream_url;
-                    upNext._resolvedAt = Date.now();
-                  }
-                }).catch(() => {});
-              }
-            }
+            this._prefetchNextOnlineTrack();
           };
           if (options.autoplay === false) {
             try { this.audio.load(); } catch (_) {}
@@ -18208,12 +18385,15 @@
         const btnSize = document.getElementById('btnLyricFontSize');
         if (btnSize) {
           btnSize.addEventListener('click', () => {
-            const c = document.getElementById('lyricsContainer');
-            if (!c) return;
             const nextLarge = App.state.lyrics.fontSize !== 'large';
             App.state.lyrics.fontSize = nextLarge ? 'large' : 'normal';
-            c.classList.toggle('lyrics-size-lg', nextLarge);
-            btnSize.setAttribute('aria-pressed', String(nextLarge));
+            this.syncControlsUI();
+            if (this.isAutoScroll) {
+              const active = document.querySelector('.lyric-line.active-lyric-card');
+              if (active && typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => this.scrollLineToCenter(active, 'auto'));
+              }
+            }
           });
         }
 
@@ -18221,6 +18401,7 @@
         const container = document.getElementById('lyricsContainer');
         if (container) {
           const onManualScroll = () => {
+            if (!App.state.lyrics.hasSynced) return;
             if (this.userScrolledTimeout) clearTimeout(this.userScrolledTimeout);
             this.isAutoScroll = false;
             this.updateAutoScrollUI();
@@ -18229,6 +18410,11 @@
                 if (!this.manualPause) {
                   this.isAutoScroll = true;
                   this.updateAutoScrollUI();
+                  const active = document.querySelector('.lyric-line.active-lyric-card');
+                  if (active) {
+                    const behavior = (App.ui && typeof App.ui.getScrollBehavior === 'function') ? App.ui.getScrollBehavior() : 'smooth';
+                    this.scrollLineToCenter(active, behavior);
+                  }
                 }
               }, 5000);
             }
@@ -18379,8 +18565,16 @@
             const p = App.state.currentPlayback;
             const songCover = p.cover_url || p.cover || p.thumbnail;
             this.loadForTrack(p);
+            if (App.state.lyrics.lines && App.state.lyrics.lines.length > 0 && App.state.lyrics.hasSynced) {
+              const curSec = (App.player && App.player.audio && isFinite(App.player.audio.currentTime))
+                ? (App.player.audio.currentTime || 0)
+                : ((App.player && App.player._pendingResume && App.player._pendingResume.positionSec) || 0);
+              App.state.lyrics.activeIndex = -1;
+              this.sync(curSec);
+            }
           } else {
             this.activeRequestKey = '';
+            this._fetchedKey = '';
             const container = document.getElementById('lyricsContainer');
             if (container) {
               container.innerHTML = this.renderEmptyLyricsHtml('No synchronized lyrics available. Play a track to view lyrics.', false);
@@ -18400,6 +18594,7 @@
           return;
         }
         App.state.lyrics.currentKey = '';
+        this._fetchedKey = '';
         this.loadForTrack(App.state.currentPlayback, undefined, undefined, '', true);
         App.ui.showToast('Refreshing synced lyrics from cloud...', 'info');
       },
@@ -18478,10 +18673,11 @@
 
         if (!title && !filePath) return;
         const key = `${(title || '').toLowerCase()}___${(artist || '').toLowerCase()}___${(filePath || '').toLowerCase()}`;
-        if (!forceOnline && App.state.lyrics.currentKey === key && App.state.lyrics.lines.length > 0) return;
+        if (!forceOnline && App.state.lyrics.currentKey === key && (this._fetchedKey === key || App.state.lyrics.lines.length > 0)) return;
 
         App.state.lyrics.currentKey = key;
         this.activeRequestKey = key;
+        this._fetchedKey = '';
         this.lines = [];
         App.state.lyrics.lines = [];
         App.state.lyrics.activeIndex = -1;
@@ -18543,10 +18739,12 @@
 
         if (!lrcText || !lrcText.trim()) {
           finishLyricsView(() => {
+            if (!hadFetchError) this._fetchedKey = key;
             this.lines = [];
             App.state.lyrics.lines = [];
             App.state.lyrics.activeIndex = -1;
             App.state.lyrics.hasSynced = false;
+            this.syncControlsUI();
             const artLyricsText = document.getElementById('artworkLyricsReadyText');
             if (artLyricsText) artLyricsText.textContent = 'Karaoke (No Synced LRC)';
             if (container) {
@@ -18566,11 +18764,19 @@
         const hasTimestamps = /\[\d{1,3}:\d{2}(?:\.\d{2,3})?\]/.test(lrcText);
         App.state.lyrics.rawText = lrcText;
         finishLyricsView(() => {
+          this._fetchedKey = key;
           App.state.lyrics.hasSynced = hasTimestamps;
           if (artLyricsText) {
             artLyricsText.textContent = hasTimestamps ? 'Synced Lyrics Ready — Open Karaoke' : 'Lyrics Ready — Open Karaoke';
           }
           this.parseAndRender(lrcText);
+          if (hasTimestamps) {
+            const curSec = (App.player && App.player.audio && isFinite(App.player.audio.currentTime))
+              ? (App.player.audio.currentTime || 0)
+              : ((App.player && App.player._pendingResume && App.player._pendingResume.positionSec) || 0);
+            App.state.lyrics.activeIndex = -1;
+            this.sync(curSec);
+          }
           if (App.player && typeof App.player.syncNowPlayingMetadata === 'function') {
             App.player.syncNowPlayingMetadata();
           }
@@ -18581,14 +18787,18 @@
         const container = document.getElementById('lyricsContainer');
         const spotBtn = document.getElementById('btnToggleLyricsSpotlight');
         const tsBtn = document.getElementById('btnToggleLyricsTimestamps');
+        const sizeBtn = document.getElementById('btnLyricFontSize');
         const offDisp = document.getElementById('lyricOffsetDisplay');
 
         const isSpot = Boolean(App.state.lyrics.isSpotlight);
         const showTs = App.state.lyrics.showTimestamps !== false;
+        const isLarge = App.state.lyrics.fontSize === 'large';
+        const hasSynced = Boolean(App.state.lyrics.hasSynced);
 
         if (container) {
           container.classList.toggle('is-spotlight', isSpot);
-          container.classList.toggle('hide-timestamps', !showTs);
+          container.classList.toggle('hide-timestamps', !showTs || !hasSynced);
+          container.classList.toggle('lyrics-size-lg', isLarge);
         }
         if (spotBtn) {
           spotBtn.setAttribute('aria-pressed', String(isSpot));
@@ -18599,8 +18809,17 @@
         }
         if (tsBtn) {
           tsBtn.setAttribute('aria-pressed', String(showTs));
+          tsBtn.classList.toggle('bg-primary/20', showTs);
+          tsBtn.classList.toggle('border-primary/40', showTs);
           tsBtn.classList.toggle('text-primary', showTs);
           tsBtn.classList.toggle('text-on-surface-variant', !showTs);
+        }
+        if (sizeBtn) {
+          sizeBtn.setAttribute('aria-pressed', String(isLarge));
+          sizeBtn.classList.toggle('bg-primary/20', isLarge);
+          sizeBtn.classList.toggle('border-primary/40', isLarge);
+          sizeBtn.classList.toggle('text-primary', isLarge);
+          sizeBtn.classList.toggle('text-on-surface-variant', !isLarge);
         }
         if (offDisp) {
           const val = Math.round((App.state.lyrics.offsetSec || 0) * 10) / 10;
@@ -18613,15 +18832,17 @@
         if (saveBtn) {
           const canSave = Boolean(
             App.state.lyrics.filePath &&
-            App.state.lyrics.hasSynced &&
+            hasSynced &&
             activeOff
           );
           saveBtn.classList.toggle('hidden', !canSave);
         }
         const tuneDot = document.getElementById('lyricsTuneActiveDot');
         if (tuneDot) {
-          tuneDot.classList.toggle('hidden', !activeOff);
+          const hasCustom = activeOff || isSpot || !showTs || isLarge;
+          tuneDot.classList.toggle('hidden', !hasCustom);
         }
+        this.updateAutoScrollUI();
       },
 
       async saveOffset() {
@@ -18699,15 +18920,23 @@
 
         container.scrollTop = 0;
         container.innerHTML = linesToRender.map((l, idx) => {
-          const timeStr = l.time >= 0 ? this.formatLrcTime(l.time) : '--:--';
+          const isTimed = l.time >= 0;
+          const timeStr = isTimed ? this.formatLrcTime(l.time) : '';
           const safeText = (App.ui && typeof App.ui.escapeHtml === 'function') ? App.ui.escapeHtml(l.text) : l.text;
+          const clickAttr = isTimed ? ` onclick="App.lyrics.onLineClick(${idx})"` : '';
+          const rowClass = isTimed
+            ? 'lyric-line shrink-0 flex items-center justify-between gap-4 hover:bg-surface-container/60 transition-all cursor-pointer group'
+            : 'lyric-line shrink-0 flex items-center justify-between gap-4';
+          const playArrowHtml = isTimed
+            ? '<span class="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity shrink-0">play_arrow</span>'
+            : '';
           return `
-            <div id="lyric-line-${idx}" class="lyric-line shrink-0 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group" onclick="App.lyrics.onLineClick(${idx})">
+            <div id="lyric-line-${idx}" class="${rowClass}"${clickAttr}>
               <div class="flex items-center gap-4 min-w-0 flex-1">
                 <span class="lyric-ts text-[11px] font-mono text-on-surface-variant/40 w-12 shrink-0 tabular-nums">${timeStr}</span>
                 <span class="lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal">${safeText}</span>
               </div>
-              <span class="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity shrink-0">play_arrow</span>
+              ${playArrowHtml}
             </div>
           `;
         }).join('');
@@ -18818,7 +19047,7 @@
       highlightLine(idx) {
         const prev = document.querySelector('.lyric-line.active-lyric-card');
         if (prev) {
-          prev.className = 'lyric-line shrink-0 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl hover:bg-surface-container/60 transition-all cursor-pointer group';
+          prev.className = 'lyric-line shrink-0 flex items-center justify-between gap-4 hover:bg-surface-container/60 transition-all cursor-pointer group';
           const txt = prev.querySelector('.lyric-text');
           if (txt) txt.className = 'lyric-text font-semibold text-on-surface-variant/75 group-hover:text-on-surface transition-colors leading-relaxed break-words whitespace-normal';
         }
@@ -18831,7 +19060,7 @@
         const current = document.getElementById(`lyric-line-${idx}`);
         if (!current) return;
 
-        current.className = 'lyric-line active-lyric-card shrink-0 relative flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-surface-container-high via-surface-container-high/90 to-surface-container-high border border-primary/40 shadow-glow-primary p-4 my-1 transition-all cursor-pointer';
+        current.className = 'lyric-line active-lyric-card shrink-0 relative flex items-center justify-between gap-4 shadow-glow-primary transition-all cursor-pointer';
         const txt = current.querySelector('.lyric-text');
         if (txt) {
           txt.className = 'lyric-text font-extrabold text-on-surface tracking-tight leading-relaxed break-words whitespace-normal drop-shadow-[0_0_12px_rgb(var(--primary-rgb)/0.5)]';
@@ -18847,6 +19076,13 @@
       onLineClick(idx) {
         const line = App.state.lyrics.lines[idx];
         if (line && line.time >= 0) {
+          if (this.userScrolledTimeout) {
+            clearTimeout(this.userScrolledTimeout);
+            this.userScrolledTimeout = null;
+          }
+          this.manualPause = false;
+          this.isAutoScroll = true;
+          this.updateAutoScrollUI();
           const seekTarget = Math.max(0, line.time - (App.state.lyrics.offsetSec || 0));
           App.player.seekTo(seekTarget);
           this.highlightLine(idx);
@@ -18860,15 +19096,28 @@
         const text = document.getElementById('autoScrollStatusText');
         const floatBtn = document.getElementById('btnFloatingResumeScroll');
         if (!btn || !text) return;
-        if (this.isAutoScroll) {
-          btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 border border-primary/40 text-primary text-xs font-bold hover:bg-primary/25 transition-all shadow-sm cursor-pointer';
-          text.textContent = 'Auto-Scroll Active';
+        const hasLines = Boolean(this.lines && this.lines.length);
+        const hasSynced = Boolean(App.state.lyrics && App.state.lyrics.hasSynced);
+        const pulseDot = btn.querySelector('.animate-pulse');
+        if (hasLines && !hasSynced) {
+          btn.disabled = true;
+          btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/10 text-on-surface-variant text-xs font-semibold opacity-80 cursor-default';
+          text.textContent = 'Plain Lyrics';
+          if (pulseDot) pulseDot.classList.add('hidden');
         } else {
-          btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/10 text-on-surface-variant text-xs font-semibold hover:bg-surface-bright transition-all shadow-sm cursor-pointer';
-          text.textContent = 'Scroll Paused';
+          btn.disabled = false;
+          if (this.isAutoScroll) {
+            btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 border border-primary/40 text-primary text-xs font-bold hover:bg-primary/25 transition-all shadow-sm cursor-pointer';
+            text.textContent = 'Auto-Scroll Active';
+            if (pulseDot) pulseDot.classList.remove('hidden');
+          } else {
+            btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-white/10 text-on-surface-variant text-xs font-semibold hover:bg-surface-bright transition-all shadow-sm cursor-pointer';
+            text.textContent = 'Scroll Paused';
+            if (pulseDot) pulseDot.classList.add('hidden');
+          }
         }
         if (floatBtn) {
-          floatBtn.classList.toggle('hidden', Boolean(this.isAutoScroll) || !(this.lines && this.lines.length));
+          floatBtn.classList.toggle('hidden', !hasSynced || Boolean(this.isAutoScroll) || !hasLines);
         }
       },
 

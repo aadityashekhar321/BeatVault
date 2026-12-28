@@ -1651,6 +1651,29 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         finally:
             self.api._window = orig_win
 
+    def test_v184_desktop_lyrics_layout_logic_and_prefetch_regressions(self):
+        """Verify Desktop Lyrics explicit CSS/layout fixes, JS state sync fixes, and prefetch transition polish."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for tok in (
+            ".bv-np-art-card",
+            ".bv-art-scrim",
+            ".bv-np-glass-strip",
+            "#nowPlayingLyricsHeader",
+            ".bv-sm-inline",
+            "scrollbar-gutter: stable;",
+            "@media (min-width: 820px) and (max-height: 790px)",
+            "transform: translateX(-50%);",
+            "this._fetchedKey = key;",
+            "if (!App.state.lyrics.hasSynced) return;",
+            "'Plain Lyrics'",
+            "this._prefetchNextOnlineTrack()",
+            "_prefetchInFlight",
+            "nextTrack.cover_data_url",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop Lyrics/prefetch fix token missing: {tok}")
+
 
 if __name__ == "__main__":
     unittest.main()
