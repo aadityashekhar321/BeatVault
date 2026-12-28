@@ -1,5 +1,6 @@
 package com.beatvault.android
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -584,7 +585,7 @@ object StorageHelper {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val expectedRel = "${Environment.DIRECTORY_MUSIC}/$safeSub"
                 val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val projection = arrayOf(
+                val projList = mutableListOf(
                     MediaStore.Audio.Media._ID,
                     MediaStore.Audio.Media.DISPLAY_NAME,
                     MediaStore.Audio.Media.MIME_TYPE,
@@ -597,6 +598,10 @@ object StorageHelper {
                     MediaStore.Audio.Media.RELATIVE_PATH,
                     MediaStore.Audio.Media.IS_PENDING
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    projList.add(MediaStore.Audio.Media.GENRE)
+                }
+                val projection = projList.toTypedArray()
                 val cleanExpectedRel = expectedRel.trimEnd('/')
                 val sel = "(${MediaStore.Audio.Media.IS_PENDING} = 0 OR ${MediaStore.Audio.Media.IS_PENDING} IS NULL) " +
                     "AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?)"
@@ -617,6 +622,11 @@ object StorageHelper {
                     val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
                     val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
                     val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        c.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                    } else {
+                        -1
+                    }
                     val relCol = c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
 
                     while (c.moveToNext()) {
@@ -648,6 +658,7 @@ object StorageHelper {
                                 put("title", if (titleCol >= 0) (c.getString(titleCol) ?: "") else "")
                                 put("artist", if (artistCol >= 0) (c.getString(artistCol) ?: "") else "")
                                 put("album", if (albumCol >= 0) (c.getString(albumCol) ?: "") else "")
+                                put("genre", if (genreCol >= 0) (c.getString(genreCol) ?: "") else "")
                                 put("relative_path", rowRel)
                             }
                         )
@@ -812,15 +823,16 @@ object StorageHelper {
                 val ext = resolveContentAudioExt(context, uri, title)
                 val shareDir = File(context.cacheDir, "share_tmp")
                 shareDir.mkdirs()
+                val staleCutoff = System.currentTimeMillis() - 5 * 60 * 1000L
                 shareDir.listFiles()?.forEach { oldFile ->
-                    if (oldFile.isFile) {
+                    if (oldFile.isFile && oldFile.lastModified() < staleCutoff) {
                         try {
                             oldFile.delete()
                         } catch (_: Exception) {
                         }
                     }
                 }
-                val staged = File(shareDir, "$safeTitle$ext")
+                val staged = File(shareDir, "${safeTitle}_${System.currentTimeMillis()}$ext")
                 if (!copyContentUriToFile(context, filePathOrUri, staged.absolutePath)) return false
                 staged
             } else {
@@ -839,14 +851,137 @@ object StorageHelper {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, title)
+                clipData = ClipData.newRawUri(title, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(intent, "Share $title")
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(chooser)
             true
         } catch (e: Exception) {
             Log.e(TAG, "Share audio error: ${e.message}")
+            false
+        }
+    }
+
+    fun shareImageDataUrl(context: Context, dataUrl: String, title: String): Boolean {
+        val raw = dataUrl.trim()
+        val prefix = "data:image/png;base64,"
+        if (!raw.startsWith(prefix, ignoreCase = true)) return false
+        val b64 = raw.substring(prefix.length)
+        if (b64.isBlank() || b64.length > 11_000_000) return false
+        return try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (bytes.size < 8 ||
+                bytes[0] != 0x89.toByte() ||
+                bytes[1] != 0x50.toByte() ||
+                bytes[2] != 0x4E.toByte() ||
+                bytes[3] != 0x47.toByte()
+            ) {
+                return false
+            }
+            val safeTitle = title
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .trim('_', ' ')
+                .take(64)
+                .ifBlank { "BeatVault-Lyric-Card" }
+            val shareDir = File(context.cacheDir, "share_tmp")
+            shareDir.mkdirs()
+            val staleCutoff = System.currentTimeMillis() - 5 * 60 * 1000L
+            shareDir.listFiles()?.forEach { oldFile ->
+                if (oldFile.isFile && oldFile.lastModified() < staleCutoff) {
+                    try {
+                        oldFile.delete()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            val outFile = File(shareDir, "${safeTitle}_${System.currentTimeMillis()}.png")
+            outFile.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, safeTitle)
+                clipData = ClipData.newRawUri(safeTitle, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, "Share Lyric Card")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(chooser)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Share image error: ${e.message}")
+            false
+        }
+    }
+
+    fun saveImageDataUrlToDownloads(context: Context, dataUrl: String, title: String): Boolean {
+        val raw = dataUrl.trim()
+        val prefix = "data:image/png;base64,"
+        if (!raw.startsWith(prefix, ignoreCase = true)) return false
+        val b64 = raw.substring(prefix.length)
+        if (b64.isBlank() || b64.length > 11_000_000) return false
+        return try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (bytes.size < 8 ||
+                bytes[0] != 0x89.toByte() ||
+                bytes[1] != 0x50.toByte() ||
+                bytes[2] != 0x4E.toByte() ||
+                bytes[3] != 0x47.toByte()
+            ) {
+                return false
+            }
+            val safeTitle = title
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .trim('_', ' ')
+                .take(64)
+                .ifBlank { "BeatVault-Card" }
+            val fileName = "${safeTitle}_${System.currentTimeMillis()}.png"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/BeatVault")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val itemUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                var wrote = false
+                try {
+                    resolver.openOutputStream(itemUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                        wrote = true
+                    }
+                    if (!wrote) {
+                        resolver.delete(itemUri, null, null)
+                        return false
+                    }
+                    val finishVals = ContentValues().apply {
+                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                    }
+                    resolver.update(itemUri, finishVals, null, null)
+                    true
+                } catch (e: Exception) {
+                    try { resolver.delete(itemUri, null, null) } catch (_: Exception) {}
+                    throw e
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val picDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "BeatVault")
+                picDir.mkdirs()
+                val outFile = File(picDir, fileName)
+                outFile.writeBytes(bytes)
+                MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("image/png"), null)
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Save PNG image error: ${e.message}")
             false
         }
     }

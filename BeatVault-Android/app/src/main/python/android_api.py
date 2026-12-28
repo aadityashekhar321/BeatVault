@@ -3,6 +3,7 @@ import re
 import glob
 import json
 import copy
+import math
 import time
 import shutil
 import hashlib
@@ -185,6 +186,30 @@ class AndroidAppAPI:
         src["wifi_only"] = wifi_only
         src["wifiOnly"] = wifi_only
 
+        try:
+            crossfade_sec = int(float(pick("crossfade_sec", "crossfadeSec", 0) or 0))
+        except (TypeError, ValueError):
+            crossfade_sec = 0
+        crossfade_sec = max(0, min(12, crossfade_sec))
+        src["crossfade_sec"] = crossfade_sec
+        src["crossfadeSec"] = crossfade_sec
+
+        gapless_enabled = bool(pick("gapless_enabled", "gaplessEnabled", True))
+        src["gapless_enabled"] = gapless_enabled
+        src["gaplessEnabled"] = gapless_enabled
+
+        autoplay_radio = bool(pick("autoplay_radio", "autoplayRadio", True))
+        src["autoplay_radio"] = autoplay_radio
+        src["autoplayRadio"] = autoplay_radio
+
+        amoled_mode = bool(pick("amoled_mode", "amoledMode", False))
+        src["amoled_mode"] = amoled_mode
+        src["amoledMode"] = amoled_mode
+
+        compact_density = bool(pick("compact_density", "compactDensity", False))
+        src["compact_density"] = compact_density
+        src["compactDensity"] = compact_density
+
         export_pub = bool(pick("export_public_music", "exportPublicMusic", True))
         src["export_public_music"] = export_pub
         src["exportPublicMusic"] = export_pub
@@ -212,7 +237,78 @@ class AndroidAppAPI:
         src.pop("storage_mode", None)
         src.pop("storageMode", None)
 
+        raw_eq = data.get("equalizer") if "equalizer" in data else src.get("equalizer")
+        fallback_eq = fallback.get("equalizer") if isinstance(fallback, dict) else None
+        src["equalizer"] = AndroidAppAPI._normalize_equalizer_settings(raw_eq, fallback_eq)
+
         return src
+
+    @classmethod
+    def _default_equalizer_settings(cls) -> Dict[str, Any]:
+        return {
+            "enabled": False,
+            "preset": "flat",
+            "gains": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "preamp": 0.0,
+            "autoHeadroom": True,
+            "customPresets": {},
+        }
+
+    @classmethod
+    def _clamp_db(cls, value: Any, low: float, high: float, default: float = 0.0) -> float:
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return default
+        if not math.isfinite(num):
+            return default
+        clamped = max(low, min(high, round(num, 1)))
+        return 0.0 if abs(clamped) < 0.05 else clamped
+
+    @classmethod
+    def _normalize_equalizer_settings(cls, raw_eq: Any, fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        base = cls._default_equalizer_settings()
+        if isinstance(fallback, dict):
+            base.update({k: v for k, v in fallback.items() if k in base})
+        data = raw_eq if isinstance(raw_eq, dict) else {}
+        enabled = bool(data["enabled"]) if "enabled" in data else bool(base.get("enabled", False))
+        preset = str(data.get("preset", base.get("preset", "flat")) or "flat").strip()[:40] or "flat"
+        raw_gains = data.get("gains", base.get("gains", [0.0] * 5))
+        if not isinstance(raw_gains, (list, tuple)):
+            raw_gains = [0.0] * 5
+        gains = [cls._clamp_db(raw_gains[i] if i < len(raw_gains) else 0.0, -12.0, 12.0, 0.0) for i in range(5)]
+        preamp = cls._clamp_db(data.get("preamp", base.get("preamp", 0.0)), -12.0, 6.0, 0.0)
+        auto_headroom = (
+            bool(data["autoHeadroom"])
+            if "autoHeadroom" in data
+            else bool(data["auto_headroom"]) if "auto_headroom" in data else bool(base.get("autoHeadroom", True))
+        )
+        raw_custom = data.get("customPresets", data.get("custom_presets", base.get("customPresets", {})))
+        custom_presets: Dict[str, Dict[str, Any]] = {}
+        if isinstance(raw_custom, dict):
+            for name, entry in list(raw_custom.items())[:8]:
+                clean_name = str(name or "").strip()[:32]
+                if not clean_name:
+                    continue
+                if isinstance(entry, dict):
+                    eg, ep = entry.get("gains"), entry.get("preamp", 0.0)
+                elif isinstance(entry, (list, tuple)):
+                    eg, ep = entry, 0.0
+                else:
+                    continue
+                if isinstance(eg, (list, tuple)):
+                    custom_presets[clean_name] = {
+                        "gains": [cls._clamp_db(eg[i] if i < len(eg) else 0.0, -12.0, 12.0, 0.0) for i in range(5)],
+                        "preamp": cls._clamp_db(ep, -12.0, 6.0, 0.0),
+                    }
+        return {
+            "enabled": enabled,
+            "preset": preset,
+            "gains": gains,
+            "preamp": preamp,
+            "autoHeadroom": auto_headroom,
+            "customPresets": custom_presets,
+        }
 
     @staticmethod
     def _sanitize_subfolder(subfolder: str = "BeatVault") -> str:
@@ -261,12 +357,23 @@ class AndroidAppAPI:
             "auto_skip_duplicates": True,
             "theme_accent": "green",
             "wifi_only": False,
+            "crossfade_sec": 0,
+            "crossfadeSec": 0,
+            "gapless_enabled": True,
+            "gaplessEnabled": True,
+            "autoplay_radio": True,
+            "autoplayRadio": True,
+            "amoled_mode": False,
+            "amoledMode": False,
+            "compact_density": False,
+            "compactDensity": False,
             "export_public_music": True,
             "custom_tree_uri": "",
             "public_subfolder": "BeatVault",
             "destination_display": "Music/BeatVault",
             "destination_folder": default_folder,
             "destinationFolder": default_folder,
+            "equalizer": self._default_equalizer_settings(),
         }
 
     def _read_settings_unlocked(self) -> Dict[str, Any]:
@@ -1063,6 +1170,7 @@ class AndroidAppAPI:
         title = f_title or file_name
         artist = f_artist or "Unknown Artist"
         album = "Single"
+        genre = ""
         duration_sec = 0
         bitrate_kbps = 192
         is_flac = ext == ".flac"
@@ -1087,6 +1195,8 @@ class AndroidAppAPI:
                         artist = str(tags["TPE1"].text[0])
                     if tags.get("TALB"):
                         album = str(tags["TALB"].text[0])
+                    if tags.get("TCON"):
+                        genre = str(tags["TCON"].text[0]).strip()
                     if not has_lrc:
                         has_txxx = any(
                             (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
@@ -1103,6 +1213,8 @@ class AndroidAppAPI:
                         artist = str(t["\xa9ART"][0])
                     if t.get("\xa9alb"):
                         album = str(t["\xa9alb"][0])
+                    if t.get("\xa9gen"):
+                        genre = str(t["\xa9gen"][0]).strip()
                     if not has_lrc and t.get("\xa9lyr"):
                         has_lrc = any(str(x).strip() for x in (t.get("\xa9lyr") or []))
                 elif mf is not None and getattr(mf, "tags", None):
@@ -1113,6 +1225,8 @@ class AndroidAppAPI:
                         artist = str(t["artist"][0])
                     if t.get("album"):
                         album = str(t["album"][0])
+                    if t.get("genre"):
+                        genre = str(t["genre"][0]).strip()
                     if not has_lrc and (t.get("SYNCEDLYRICS") or t.get("LYRICS") or t.get("syncedlyrics") or t.get("lyrics")):
                         has_lrc = True
             except Exception:
@@ -1130,6 +1244,7 @@ class AndroidAppAPI:
             "title": title,
             "artist": artist,
             "album": album,
+            "genre": genre,
             "duration": dur_fmt,
             "duration_sec": duration_sec,
             "quality": quality_label,
@@ -1183,6 +1298,7 @@ class AndroidAppAPI:
                 "title": meta["title"],
                 "artist": meta["artist"],
                 "album": meta["album"],
+                "genre": meta.get("genre", ""),
                 "duration": meta["duration"],
                 "duration_sec": meta["duration_sec"],
                 "quality": meta["quality"],
@@ -1267,6 +1383,7 @@ class AndroidAppAPI:
                             "title": meta["title"],
                             "artist": meta["artist"],
                             "album": meta["album"],
+                            "genre": meta.get("genre", ""),
                             "duration": meta["duration"],
                             "duration_sec": meta["duration_sec"],
                             "quality": meta["quality"],
@@ -1321,6 +1438,7 @@ class AndroidAppAPI:
                                 ms_title = str(ms_item.get("title") or "").strip()
                                 ms_artist = str(ms_item.get("artist") or "").strip()
                                 ms_album = str(ms_item.get("album") or "").strip()
+                                ms_genre = str(ms_item.get("genre") or "").strip()
                                 ms_dur_ms = int(ms_item.get("duration_ms") or 0)
                                 if ms_title:
                                     meta["title"] = ms_title
@@ -1328,6 +1446,8 @@ class AndroidAppAPI:
                                     meta["artist"] = ms_artist
                                 if ms_album and ms_album != "<unknown>":
                                     meta["album"] = ms_album
+                                if ms_genre and ms_genre != "<unknown>":
+                                    meta["genre"] = ms_genre
                                 if ms_dur_ms > 0:
                                     dur_sec = int(round(ms_dur_ms / 1000.0))
                                     meta["duration_sec"] = dur_sec
@@ -1346,6 +1466,7 @@ class AndroidAppAPI:
                                 "title": meta["title"],
                                 "artist": meta["artist"],
                                 "album": meta["album"],
+                                "genre": meta.get("genre", ""),
                                 "duration": meta["duration"],
                                 "duration_sec": meta["duration_sec"],
                                 "quality": meta["quality"],
@@ -2025,6 +2146,56 @@ class AndroidAppAPI:
             )
         except Exception as e:
             logger.error(f"Android recommendations failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_time_of_day_mix(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 14,
+        region: str = "us",
+        variation: int = 0,
+        hour: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Builds a time-of-day Morning, Afternoon, Evening, or Late-Night mix."""
+        try:
+            return self._discover_service.get_time_of_day_mix(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+                variation=variation,
+                hour=hour,
+            )
+        except Exception as e:
+            logger.error(f"Android time-of-day mix failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_song_radio(
+        self,
+        seed_title: str = "",
+        seed_artist: str = "",
+        seed_genre: str = "",
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 45,
+        region: str = "us",
+        mode: str = "song",
+    ) -> Dict[str, Any]:
+        """Generates a continuous Song or Artist Radio queue seeded from a track."""
+        try:
+            return self._discover_service.get_song_radio(
+                seed_title=seed_title,
+                seed_artist=seed_artist,
+                seed_genre=seed_genre,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+                mode=mode,
+            )
+        except Exception as e:
+            logger.error(f"Android song radio failed: {e}")
             return {"success": False, "error": str(e)}
 
     def get_user_playlists(self) -> Dict[str, Any]:

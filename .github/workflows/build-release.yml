@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-windows-exe-and-installer:
@@ -45,7 +47,7 @@ jobs:
         run: |
           choco install innosetup --no-progress
 
-      - name: Build Standalone Executable (PyInstaller)
+      - name: Build Standalone Portable & --onedir Installer Payloads (PyInstaller)
         run: |
           $metaScript = @'
           import datetime, json, os
@@ -60,20 +62,62 @@ jobs:
           '@
           $metaScript | python -
           python build_exe.py
+          python build_exe.py --onedir
 
       - name: Verify Executable Exists
         run: |
-          if (Test-Path "dist\BeatVault.exe") {
+          if ((Test-Path "dist\BeatVault.exe") -and (Test-Path "dist\BeatVaultApp\BeatVault.exe")) {
             $size = (Get-Item "dist\BeatVault.exe").Length / 1MB
-            Write-Host "BeatVault.exe successfully created! Size: $($size.ToString('F2')) MB"
+            Write-Host "BeatVault.exe & BeatVaultApp (--onedir) created cleanly! Portable size: $($size.ToString('F2')) MB"
           } else {
-            Write-Error "dist\BeatVault.exe not found!"
+            Write-Error "dist\BeatVault.exe or dist\BeatVaultApp\BeatVault.exe not found!"
             exit 1
           }
+
+      - name: Sign --onedir & Portable Binaries (when certificate secret is configured)
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64) {
+            Write-Host "No WINDOWS_CERT_PFX_BASE64 secret set; skipping Authenticode signing."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "bv-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_CERT_PFX_BASE64 -replace '\s','')))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { Write-Error "signtool.exe not found on runner"; exit 1 }
+          $targets = @("dist\BeatVault.exe", "dist\BeatVaultApp\BeatVault.exe")
+          foreach ($t in $targets) {
+            & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
 
       - name: Build Windows Setup Installer (Inno Setup)
         run: |
           python build_installer.py
+
+      - name: Sign BeatVault-Setup.exe (when certificate secret is configured)
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64) { exit 0 }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "bv-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String(($env:WINDOWS_CERT_PFX_BASE64 -replace '\s','')))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\BeatVault-Setup.exe"
+          $rc = $LASTEXITCODE
+          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          if ($rc -ne 0) { exit $rc }
+
+      - name: Generate GitHub Build Provenance Attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/BeatVault-Setup.exe
+            dist/BeatVault.exe
 
       - name: Verify Setup Installer Exists
         run: |

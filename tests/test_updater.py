@@ -353,8 +353,8 @@ class TestVersionInfo(unittest.TestCase):
 
     def test_version_info_structure(self):
         info = get_version_info()
-        self.assertEqual(__version__, "1.8.3")
-        self.assertEqual(info["version"], "1.8.3")
+        self.assertEqual(__version__, "1.8.4")
+        self.assertEqual(info["version"], "1.8.4")
         self.assertEqual(info["app_name"], "BeatVault")
         self.assertIn("github.com", info["repo_url"])
 
@@ -550,6 +550,93 @@ class TestVersionInfo(unittest.TestCase):
         checker = UpdateChecker(current_version="1.7.8")
         info = checker.check_for_updates(manual=True)
         self.assertEqual(info["download_url"], "")
+
+    @patch("updater.requests.get")
+    def test_in_place_install_mode_detection_and_asset_routing(self, mock_get):
+        """Updater detects installer vs portable mode, picks matching asset, and stages outside Downloads."""
+        import shutil
+        import tempfile
+        from updater import detect_windows_install_mode, get_update_staging_dir
+
+        tmp_inst = tempfile.mkdtemp(prefix="bv_mode_inst_")
+        tmp_port = tempfile.mkdtemp(prefix="bv_mode_port_")
+        try:
+            with open(os.path.join(tmp_inst, "unins000.exe"), "wb") as f:
+                f.write(b"MZ")
+            with open(os.path.join(tmp_inst, "BeatVault.exe"), "wb") as f:
+                f.write(b"MZ")
+            with open(os.path.join(tmp_port, "BeatVault.exe"), "wb") as f:
+                f.write(b"MZ")
+
+            with patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "executable", os.path.join(tmp_inst, "BeatVault.exe")):
+                self.assertEqual(detect_windows_install_mode(), "installer")
+
+            with patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "executable", os.path.join(tmp_port, "BeatVault.exe")):
+                self.assertEqual(detect_windows_install_mode(), "portable")
+
+            staging = get_update_staging_dir()
+            self.assertTrue(os.path.isabs(staging))
+            self.assertNotIn("downloads", os.path.basename(staging).lower())
+
+            r = MagicMock()
+            r.status_code = 200
+            r.json.return_value = [
+                {
+                    "tag_name": "v1.9.0",
+                    "name": "BeatVault v1.9.0",
+                    "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.9.0",
+                    "assets": [
+                        {
+                            "name": "BeatVault-Setup.exe",
+                            "browser_download_url": "https://example.com/BeatVault-Setup.exe",
+                            "size": 1000,
+                        },
+                        {
+                            "name": "BeatVault.exe",
+                            "browser_download_url": "https://example.com/BeatVault.exe",
+                            "size": 900,
+                        },
+                    ],
+                }
+            ]
+            mock_get.return_value = r
+
+            with patch("updater.detect_windows_install_mode", return_value="portable"):
+                info_port = UpdateChecker(current_version="1.8.4").check_for_updates(manual=True)
+            self.assertEqual(info_port["install_mode"], "portable")
+            self.assertEqual(info_port["download_url"], "https://example.com/BeatVault.exe")
+            self.assertEqual(len(info_port["assets"]), 2)
+
+            with patch("updater.detect_windows_install_mode", return_value="installer"):
+                info_inst = UpdateChecker(current_version="1.8.4").check_for_updates(manual=True)
+            self.assertEqual(info_inst["install_mode"], "installer")
+            self.assertEqual(info_inst["download_url"], "https://example.com/BeatVault-Setup.exe")
+        finally:
+            shutil.rmtree(tmp_inst, ignore_errors=True)
+            shutil.rmtree(tmp_port, ignore_errors=True)
+
+    def test_windows_build_hardening_and_provenance_contracts(self):
+        """Verify PyInstaller no-UPX, PE version info, asInvoker manifest, onedir setup & CI provenance."""
+        with open(os.path.join(PROJECT_ROOT, "BeatVault.spec"), encoding="utf-8") as sf:
+            spec_txt = sf.read()
+        self.assertIn("upx=False", spec_txt)
+        self.assertIn("VSVersionInfo", spec_txt)
+        self.assertIn("asInvoker", spec_txt)
+        self.assertIn("BEATVAULT_BUILD_MODE", spec_txt)
+
+        with open(os.path.join(PROJECT_ROOT, "installer", "BeatVault.iss"), encoding="utf-8") as isf:
+            iss_txt = isf.read()
+        self.assertIn("CloseApplications=yes", iss_txt)
+        self.assertIn("RestartApplications=yes", iss_txt)
+        self.assertIn("UsePreviousAppDir=yes", iss_txt)
+        self.assertIn("runasoriginaluser", iss_txt)
+
+        wf_path = os.path.join(PROJECT_ROOT, ".github", "workflows", "build-release.yml")
+        with open(wf_path, encoding="utf-8") as wf:
+            wf_txt = wf.read()
+        self.assertIn("actions/attest-build-provenance@v2", wf_txt)
 
 
 if __name__ == "__main__":

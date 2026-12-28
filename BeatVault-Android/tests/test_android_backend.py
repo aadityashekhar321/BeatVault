@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.8.3")
+        self.assertEqual(initial["app_version"], "1.8.4")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.8.3")
+                self.assertEqual(health["version"], "1.8.4")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1235,7 +1235,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.8.3",
+            "ANDROID v1.8.4",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2072,9 +2072,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.8.3",
+                "1.8.4",
             ):
-                self.assertIn(token, ui_html, f"Expected Android v1.8.3 UI token missing: {token}")
+                self.assertIn(token, ui_html, f"Expected Android v1.8.4 UI token missing: {token}")
 
             kotlin_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
             with open(os.path.join(kotlin_dir, "MainActivity.kt"), encoding="utf-8") as kf:
@@ -2090,7 +2090,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(__version__, "1.8.4")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2130,7 +2130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(__version__, "1.8.4")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2517,11 +2517,11 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertNotIn("effectiveSec + 0.25", mob_html)
 
     def test_v181_discover_recommendations_playlists_eq_and_mobile_ui(self):
-        """Verify Android v1.8.3 Discover, Recommendations, persistent playlists, router endpoints, version bump & mobile UI."""
+        """Verify Android v1.8.4 Discover, Recommendations, persistent playlists, router endpoints, version bump & mobile UI."""
         from unittest.mock import MagicMock, patch
         from version import __version__
 
-        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(__version__, "1.8.4")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v181_")
         try:
@@ -2613,8 +2613,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         gradle_path = os.path.join(ANDROID_DIR, "app", "build.gradle.kts")
         with open(gradle_path, encoding="utf-8") as gf:
             gradle_src = gf.read()
-        self.assertIn("versionCode = 190", gradle_src)
-        self.assertIn('versionName = "1.8.3"', gradle_src)
+        self.assertIn("versionCode = 191", gradle_src)
+        self.assertIn('versionName = "1.8.4"', gradle_src)
 
         # 4. Android mobile UI tokens (Home, Discover spotlight, Playlists mosaic, 5-band EQ curve, variation, zero window.prompt)
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
@@ -2643,9 +2643,9 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             ".media-tile-reason",
             "--slider-progress",
             "upNextQueue",
-            "ANDROID v1.8.3",
+            "ANDROID v1.8.4",
         ):
-            self.assertIn(token, mob_html, f"Expected Android v1.8.3 token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Android v1.8.4 token missing: {token}")
 
     def test_v182_android_mini_player_eq_dsp_and_region_isolation(self):
         """Verify Android mini-player narrow layout, 5-Band EQ DSP/CORS wiring, and strict regional discover sync."""
@@ -2663,10 +2663,10 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "setTargetAtTime",
             'min="-12" max="12"',
             "Math.max(-12, Math.min(12",
-            "isSameOriginUrl || App.eq.wired",
-            "activateEqIfAudioReady();",
+            "isSameOriginUrl || deckAlreadyWired",
+            "activateEqIfAudioReady(",
         ):
-            self.assertIn(token, mob_html, f"Expected Android v1.8.3 follow-up token missing: {token}")
+            self.assertIn(token, mob_html, f"Expected Android v1.8.4 follow-up token missing: {token}")
 
         # Verify mirrored Android discover_service.py has localized genres and zero 'us' fallback
         desktop_ds = os.path.join(os.path.dirname(ANDROID_DIR), "discover_service.py")
@@ -2992,6 +2992,350 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             mock_disc.assert_called_once()
             _, kwargs = mock_disc.call_args
             self.assertTrue(kwargs.get("force_refresh"))
+
+    def test_v184_mobile_priorities_1_to_4_dual_deck_resume_radio_shuffle(self):
+        """Verify Mobile v1.8.4 Dual-Deck Audio, Session Resume, Time Mix, Song Radio, Autoplay & Smart Shuffle/History."""
+        from unittest.mock import patch
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        self.assertNotIn('id="npRadioBtn"', mob_html)
+        for token in (
+            'id="audioElB"',
+            'id="homeTimeMixCard"',
+            'id="homeTimeMixList"',
+            'id="homeRefreshTimeMixBtn"',
+            'id="homePlayTimeMixBtn"',
+            'id="setCrossfade"',
+            'id="setCrossfadeVal"',
+            'id="setGapless"',
+            'id="setAutoplayRadio"',
+            'id="npQueueAutoplayBtn"',
+            'id="tmRadioBtn"',
+            "connectMobileDeck(",
+            "setMobileDeckGain(",
+            "applyMobileDeckGain(",
+            "fadeInAndPlayMobile(",
+            "prebufferMobileStandbyDeck(",
+            "executeMobileDeckTransition(",
+            "saveMobileSessionState(",
+            "restoreMobileSessionState(",
+            "bv_mobile_playback_session_v1",
+            "loadTimeOfDayMix(",
+            "startSongRadio(",
+            "maybeAutoBuildMobileVibeQueue(",
+            "triggerMobileEndlessAutoplay(",
+            "smartShuffleTracks(",
+            "getMobilePrimaryArtist(",
+            "Session History (",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.4 Priority 1-4 token missing: {token}")
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+        save_st, save_body = router.dispatch_api(
+            "POST",
+            "/api/save_settings",
+            json.dumps({"settings": {"crossfade_sec": 20, "gapless_enabled": False, "autoplay_radio": False}}),
+        )
+        self.assertEqual(save_st, 200)
+        self.assertTrue(save_body["success"])
+        s = api.get_settings()["settings"]
+        self.assertEqual(s["crossfade_sec"], 12)
+        self.assertFalse(s["gapless_enabled"])
+        self.assertFalse(s["autoplay_radio"])
+
+        neg_st, _ = router.dispatch_api(
+            "POST",
+            "/api/save_settings",
+            json.dumps({"settings": {"crossfadeSec": -5, "gaplessEnabled": True, "autoplayRadio": True}}),
+        )
+        self.assertEqual(neg_st, 200)
+        s2 = api.get_settings()["settings"]
+        self.assertEqual(s2["crossfade_sec"], 0)
+        self.assertTrue(s2["gapless_enabled"])
+        self.assertTrue(s2["autoplay_radio"])
+
+        sample_tracks = [
+            {"id": "m1", "title": "Midnight Pulse", "artist": "Aurora Synth", "album": "Dawn", "genre": "Electronic", "cover_url": "", "duration_sec": 205},
+            {"id": "m2", "title": "City Lights", "artist": "Velvet Echo", "album": "Nights", "genre": "Pop", "cover_url": "", "duration_sec": 190},
+        ]
+        with patch.object(api._discover_service, "get_recommendations", return_value={"success": True, "tracks": sample_tracks, "reason": "Mock"}):
+            tm_st, tm_body = router.dispatch_api(
+                "POST",
+                "/api/get_time_of_day_mix",
+                json.dumps({"seed_artists": ["Aurora Synth"], "limit": 10, "region": "in", "hour": 22}),
+            )
+            self.assertEqual(tm_st, 200)
+            self.assertTrue(tm_body["success"])
+            self.assertEqual(tm_body["mix_key"], "night")
+
+            sr_st, sr_body = router.dispatch_api(
+                "POST",
+                "/api/get_song_radio",
+                json.dumps({"seed_title": "Midnight Pulse", "seed_artist": "Aurora Synth", "limit": 10, "region": "in"}),
+            )
+            self.assertEqual(sr_st, 200)
+            self.assertTrue(sr_body["success"])
+            self.assertIn("Midnight Pulse", sr_body["radio_title"])
+
+    def test_v184_mobile_priorities_5_to_8_and_audit_fixes(self):
+        """Verify Mobile v1.8.4 Priority 1-4 audit fixes, discover_service mirror sync, and Priority 5-8 UI/store logic."""
+        import hashlib
+
+        desktop_disc = os.path.join(os.path.dirname(ANDROID_DIR), "discover_service.py")
+        android_disc = os.path.join(PYTHON_SRC_DIR, "discover_service.py")
+        with open(desktop_disc, "rb") as f1, open(android_disc, "rb") as f2:
+            self.assertEqual(
+                hashlib.sha256(f1.read()).hexdigest(),
+                hashlib.sha256(f2.read()).hexdigest(),
+                "discover_service.py must remain synced between Desktop and Android",
+            )
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            # Priority 1-4 audit fixes
+            "invalidateMobileStandbyPreload(",
+            "isSameOriginCorsAudio(",
+            "stopMobileDeckQuietly(",
+            # Priority 5: Universal Fuzzy Search Dialog
+            'id="unifiedSearchDialog"',
+            'id="headerSearchBtn"',
+            "openUnifiedSearchDialog(",
+            "mobileFuzzyScore(",
+            # Priority 6: Full Playlist Power-Tools
+            'id="plDuplicateDialog"',
+            'id="plToolbarCard"',
+            'id="plTrackSearchInput"',
+            'id="plTrackSortSelect"',
+            'id="plSelectModeBtn"',
+            'id="plBulkBar"',
+            'id="pfCoverFileInput"',
+            'id="pfDescInput"',
+            # Priority 7: AMOLED Black, Compact Density, Swipe & Pull-to-Refresh
+            'id="setAmoledMode"',
+            'id="setCompactDensity"',
+            'id="libDensityToggleBtn"',
+            'id="pullRefreshPill"',
+            "bindMiniPlayerSwipe",
+            "bindPullToRefresh",
+            # Priority 8: On-Device Vault Wrapped Insights
+            'id="insightsDialog"',
+            'id="homeWrappedBtn"',
+            "openInsightsDialog(",
+            "recordMobilePlayProgress(",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.4 Priority 5-8 / audit token missing: {token}")
+
+        api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
+        router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+        save_st, save_body = router.dispatch_api(
+            "POST",
+            "/api/save_settings",
+            json.dumps({"settings": {"amoled_mode": True, "compact_density": True}}),
+        )
+        self.assertEqual(save_st, 200)
+        self.assertTrue(save_body["success"])
+        s = api.get_settings()["settings"]
+        self.assertTrue(s.get("amoled_mode"))
+        self.assertTrue(s.get("compact_density"))
+
+        rst_st, rst_body = router.dispatch_api("POST", "/api/reset_settings", "{}")
+        self.assertEqual(rst_st, 200)
+        self.assertTrue(rst_body["success"])
+        s_def = api.get_settings()["settings"]
+        self.assertFalse(s_def.get("amoled_mode"))
+        self.assertFalse(s_def.get("compact_density"))
+
+        pl_payload = {
+            "playlists": [
+                {
+                    "id": "m_pl_1",
+                    "name": "Gym Rush",
+                    "description": "High tempo vault tracks",
+                    "cover_url": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                    "tracks": [
+                        {"title": "Pulse", "artist": "Neuro", "duration_sec": 195, "addedAt": 1700000055555}
+                    ],
+                }
+            ]
+        }
+        sp_st, sp_body = router.dispatch_api("POST", "/api/save_user_playlists", json.dumps(pl_payload))
+        self.assertEqual(sp_st, 200)
+        self.assertTrue(sp_body["success"])
+        gp_st, gp_body = router.dispatch_api("GET", "/api/get_user_playlists", "")
+        self.assertEqual(gp_st, 200)
+        pls = gp_body.get("playlists", [])
+        self.assertEqual(len(pls), 1)
+        self.assertEqual(pls[0].get("cover_url"), "data:image/jpeg;base64,/9j/4AAQSkZJRg==")
+        self.assertEqual(pls[0]["tracks"][0].get("addedAt"), 1700000055555)
+
+    def test_v184_mobile_priority_1_to_8_audit_regressions(self):
+        """Regression checks for Mobile Priority 1-8 end-to-end scan fixes."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        # Priority 1: crossfade reset to 0 in loadAndPlayCurrent & togglePlay active-fade guard
+        self.assertNotIn("App.player._crossfadeTriggeredSeq = mySeq;", mob_html)
+        self.assertIn("App.player._crossfadeTriggeredSeq = 0;", mob_html)
+        self.assertIn("if (audioEl.paused || !App.player.playing)", mob_html)
+
+        # Priority 2 & 3: pending resume position preservation & autoplay seq race guard & radio standby invalidation
+        self.assertIn("var effPosSec = hasSrc", mob_html)
+        self.assertIn("if (seqAtStart !== App.player.loadSeq || App.settings.autoplayRadio === false) return false;", mob_html)
+
+        # Priority 5, 6, 7 & 8: styled search rows/badges, playlist cover safety & index remapping, swipe button exclusion
+        self.assertNotIn("btn.className = 'track-card';", mob_html)
+        self.assertNotIn("'badge-pill", mob_html)
+        self.assertIn("btn.className = 'bv-search-res-row';", mob_html)
+        self.assertIn("isSafeMobilePlaylistCoverUrl(", mob_html)
+        self.assertIn("if (e.target && e.target.closest('.mini-controls-row')) { tracking = false; return; }", mob_html)
+        self.assertIn("App._insightsSession = null;", mob_html)
+
+    def test_v184_mobile_priorities_9_and_10_lyric_cards_and_virtualization(self):
+        """Verify Mobile v1.8.4 Priority 9 (Lyric Cards + Native Share) & Priority 10 (Virtualization + Blur-Up)."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            'id="lyrShareCardBtn"',
+            'id="lyricCardDialog"',
+            'id="lcPreviewCanvas"',
+            'id="lcLinesList"',
+            'id="lcShareBtn"',
+            'id="lcSavePngBtn"',
+            "openMobileLyricCardDialog",
+            "shareMobileLyricCard",
+            "saveMobileLyricCardPng",
+            "BeatVaultAndroid.shareImageDataUrl",
+            "MobileVirtualList",
+            ".bv-virt-spacer",
+            ".bv-cover-blur",
+            "maybeAutoBuildMobileVibeQueue",
+            "Auto Vibe Queue",
+            "openNpQueueSheet",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.4 Priority 9-10 token missing: {token}")
+
+        java_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
+        with open(os.path.join(java_dir, "StorageHelper.kt"), encoding="utf-8") as sf:
+            storage_kt = sf.read()
+        self.assertIn("fun shareImageDataUrl(context: Context, dataUrl: String, title: String): Boolean", storage_kt)
+        self.assertIn('"data:image/png;base64,"', storage_kt)
+        self.assertIn("0x89.toByte()", storage_kt)
+        self.assertIn('"image/png"', storage_kt)
+        self.assertIn(".fileprovider", storage_kt)
+
+        with open(os.path.join(java_dir, "MainActivity.kt"), encoding="utf-8") as kf:
+            main_kt = kf.read()
+        self.assertIn("fun shareImageDataUrl(dataUrl: String, title: String): Boolean", main_kt)
+        self.assertIn("if (!trustedAppOriginLoaded) return false", main_kt)
+        self.assertIn("StorageHelper.shareImageDataUrl(this@MainActivity, dataUrl, title)", main_kt)
+
+    def test_v184_mobile_queue_45_prefetch_20s_settings_eq_insights_and_cover_404(self):
+        """Regression checks for Mobile Queue 45+, 20s Pre-fetch, EQ sync, Insights flush & SAF cover extraction."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            "var targetUpcoming = 45;",
+            "var prefetchLeadSec = dur > 24 ? 20.5 : Math.max(6, dur * 0.65);",
+            'id="headerInsightsBtn"',
+            'id="homeWrappedTeaser"',
+            'id="settingsEqBadge"',
+            'id="mobileSettingsSaveBadge"',
+            'data-ins-period="today"',
+            "function flushMobileInsightsSession(reason)",
+            "function getMobileInsightTrackKey(trackOrEv)",
+            "function splitMobileInsightArtists(raw)",
+            "async function shareMobileWrappedCard()",
+            "function syncSettingsControlsFromState()",
+            "function scheduleMobileEqBackendSync()",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile v1.8.4 upgrade token missing: {token}")
+
+        # Ensure old 30s freeze bug expression is gone
+        self.assertNotIn("Math.round((Number(curEvt.sec) || 0) + clampedDt)", mob_html)
+
+        # Equalizer backend persistence & reset check
+        tmp = tempfile.mkdtemp(prefix="bv_mob_v184_eq_")
+        try:
+            app_files_dir = os.path.join(tmp, "files")
+            music_dir = os.path.join(tmp, "music")
+            os.makedirs(app_files_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(
+                app_files_dir=app_files_dir,
+                default_music_dir=music_dir,
+            )
+            save_res = api.save_settings({
+                "equalizer": {
+                    "enabled": True,
+                    "preset": "bass",
+                    "gains": [9, 6, 0, -2, 24],
+                }
+            })
+            self.assertTrue(save_res.get("success"))
+            eq = save_res["settings"]["equalizer"]
+            self.assertTrue(eq["enabled"])
+            self.assertEqual(eq["preset"], "bass")
+            self.assertEqual(eq["gains"], [9.0, 6.0, 0.0, -2.0, 12.0])
+
+            rst_res = api.reset_settings()
+            self.assertTrue(rst_res.get("success"))
+            self.assertFalse(rst_res["settings"]["equalizer"]["enabled"])
+            self.assertEqual(rst_res["settings"]["equalizer"]["preset"], "flat")
+            self.assertEqual(rst_res["settings"]["equalizer"]["gains"], [0, 0, 0, 0, 0])
+
+            # Cover 404 on missing path + SAF cover extraction before resolving readable path
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+            st_404, mime_404, _ = router.get_cover_payload("/nonexistent/song.mp3")
+            self.assertEqual(st_404, 404)
+            self.assertEqual(mime_404, "application/json")
+
+            tiny_jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+            with patch.object(mobile_server_bridge.ffmpeg_bridge, "extract_uri_cover_bytes", return_value=(tiny_jpeg, "image/jpeg")) as mock_ext, \
+                 patch.object(router, "resolve_readable_path") as mock_res:
+                st_saf, mime_saf, body_saf = router.get_cover_payload("content://com.android.externalstorage.documents/tree/test")
+                self.assertEqual(st_saf, 200)
+                self.assertEqual(mime_saf, "image/jpeg")
+                self.assertEqual(body_saf, tiny_jpeg)
+                mock_ext.assert_called_once()
+                mock_res.assert_not_called()
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        # Native Kotlin bridges parity check
+        java_dir = os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android")
+        with open(os.path.join(java_dir, "StorageHelper.kt"), encoding="utf-8") as sf:
+            storage_kt = sf.read()
+        self.assertIn("MediaStore.Audio.Media.GENRE", storage_kt)
+        self.assertIn("ClipData.newRawUri", storage_kt)
+        self.assertIn("fun saveImageDataUrlToDownloads", storage_kt)
+
+        with open(os.path.join(java_dir, "MainActivity.kt"), encoding="utf-8") as kf:
+            main_kt = kf.read()
+        self.assertIn("fun saveImageDataUrl", main_kt)
+        self.assertIn("fun syncSystemBarTheme", main_kt)
+
+        with open(os.path.join(java_dir, "MediaPlaybackService.kt"), encoding="utf-8") as mf:
+            media_kt = mf.read()
+        self.assertIn('PlaybackCommandBus.dispatch("play")', media_kt)
+
+        # Mobile v1.8.4 Decluttered Lyrics Stage & Tune Drawer checks
+        for lyr_tok in (
+            'id="lyrTuneToggleBtn"',
+            'id="lyrTuneDrawer"',
+            'id="lyrResumeSyncBtn"',
+            'aria-controls="lyrTuneDrawer"',
+            'role="toolbar"',
+        ):
+            self.assertIn(lyr_tok, mob_html, f"Expected Mobile Lyrics UI declutter token missing: {lyr_tok}")
 
 
 if __name__ == "__main__":

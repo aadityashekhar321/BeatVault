@@ -9,6 +9,7 @@ import time
 import shutil
 import base64
 import hashlib
+import subprocess
 import weakref
 import ipaddress
 import logging
@@ -24,7 +25,13 @@ from downloader import DownloadWorker
 from stream_resolver import OnlineStreamResolver
 from discover_service import DiscoverService, UserPlaylistStore
 from version import __version__, get_version_info
-from updater import UpdateChecker, open_release_page, download_release_asset
+from updater import (
+    UpdateChecker,
+    open_release_page,
+    download_release_asset,
+    detect_windows_install_mode,
+    get_update_staging_dir,
+)
 
 logger = logging.getLogger("api")
 
@@ -273,7 +280,34 @@ class AppAPI:
         artist: str = "",
         remote_url: str = "",
     ) -> Tuple[int, str, bytes]:
-        """Returns (status_code, mime_type, image_bytes) for an allowed local audio file."""
+        """Returns (status_code, mime_type, image_bytes) for an allowed local audio file or safe remote cover URL."""
+        if not file_path and remote_url and self._is_safe_remote_cover_url(remote_url):
+            remote_digest = hashlib.sha256(f"remote|{remote_url}".encode("utf-8", errors="replace")).hexdigest()[:24]
+            with self._cover_cache_lock:
+                cached_mem = self._cover_mem_cache.get(remote_digest)
+            if cached_mem is not None:
+                return 200, cached_mem[1], cached_mem[0]
+            disk_hit = self._read_cached_cover_bytes(remote_digest)
+            if disk_hit is not None:
+                with self._cover_cache_lock:
+                    self._cover_mem_cache[remote_digest] = disk_hit
+                return 200, disk_hit[1], disk_hit[0]
+            try:
+                resp = requests.get(remote_url, timeout=4.0)
+                if resp.status_code == 200 and resp.content and len(resp.content) <= 10 * 1024 * 1024:
+                    ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                    if ctype.startswith("image/"):
+                        norm_bytes, norm_mime = self._normalize_cover_thumbnail(resp.content, ctype)
+                        self._write_cached_cover_bytes(remote_digest, norm_bytes, norm_mime)
+                        with self._cover_cache_lock:
+                            if len(self._cover_mem_cache) >= 128:
+                                self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                            self._cover_mem_cache[remote_digest] = (norm_bytes, norm_mime)
+                        return 200, norm_mime, norm_bytes
+            except Exception:
+                pass
+            return 404, "application/json", b'{"found":false}'
+
         abs_target = self._is_allowed_audio_path(file_path)
         if not abs_target or not os.path.isfile(abs_target):
             return 404, "application/json", b'{"found":false}'
@@ -442,6 +476,12 @@ class AppAPI:
         src["audio_quality"] = quality
         src["audioQuality"] = quality
 
+        try:
+            conc = int(float(pick("concurrency", "concurrency", 2) or 2))
+        except (TypeError, ValueError):
+            conc = 2
+        src["concurrency"] = max(1, min(8, conc))
+
         template = pick("filename_template", "filenameTemplate", "title_artist")
         src["filename_template"] = template
         src["filenameTemplate"] = template
@@ -469,6 +509,38 @@ class AppAPI:
         target_q = pick("target_quality", "targetQuality", "mp3")
         src["target_quality"] = target_q
         src["targetQuality"] = target_q
+
+        try:
+            crossfade_sec = int(float(pick("crossfade_sec", "crossfadeSec", 0) or 0))
+        except (TypeError, ValueError):
+            crossfade_sec = 0
+        crossfade_sec = max(0, min(12, crossfade_sec))
+        src["crossfade_sec"] = crossfade_sec
+        src["crossfadeSec"] = crossfade_sec
+
+        gapless_enabled = bool(pick("gapless_enabled", "gaplessEnabled", True))
+        src["gapless_enabled"] = gapless_enabled
+        src["gaplessEnabled"] = gapless_enabled
+
+        autoplay_radio = bool(pick("autoplay_radio", "autoplayRadio", True))
+        src["autoplay_radio"] = autoplay_radio
+        src["autoplayRadio"] = autoplay_radio
+
+        amoled_mode = bool(pick("amoled_mode", "amoledMode", False))
+        src["amoled_mode"] = amoled_mode
+        src["amoledMode"] = amoled_mode
+
+        compact_density = bool(pick("compact_density", "compactDensity", False))
+        src["compact_density"] = compact_density
+        src["compactDensity"] = compact_density
+
+        try:
+            sidebar_w = int(float(pick("sidebar_width", "sidebarWidth", 256) or 256))
+        except (TypeError, ValueError):
+            sidebar_w = 256
+        sidebar_w = max(200, min(340, sidebar_w))
+        src["sidebar_width"] = sidebar_w
+        src["sidebarWidth"] = sidebar_w
 
         dest = data.get("destination_folder") or data.get("destinationFolder") or src.get("destination_folder") or src.get("destinationFolder")
         if dest:
@@ -604,6 +676,12 @@ class AppAPI:
             "auto_skip_duplicates": True,
             "theme_accent": "green",
             "target_quality": "mp3",
+            "crossfade_sec": 0,
+            "crossfadeSec": 0,
+            "gapless_enabled": True,
+            "gaplessEnabled": True,
+            "autoplay_radio": True,
+            "autoplayRadio": True,
             "equalizer": self._default_equalizer_settings(),
         }
         with self._settings_lock:
@@ -1089,6 +1167,7 @@ class AppAPI:
                 title = f_title or entry.name
                 artist = f_artist or "Unknown Artist"
                 album = "Single"
+                genre = ""
                 duration_sec = 0
                 bitrate_kbps = 192
                 is_flac = ext == ".flac"
@@ -1116,6 +1195,8 @@ class AppAPI:
                             artist = str(tags["TPE1"].text[0])
                         if tags.get("TALB") and getattr(tags["TALB"], "text", None):
                             album = str(tags["TALB"].text[0])
+                        if tags.get("TCON") and getattr(tags["TCON"], "text", None):
+                            genre = str(tags["TCON"].text[0]).strip()
                         if not has_lrc:
                             has_txxx_lyrics = any(
                                 (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
@@ -1131,6 +1212,8 @@ class AppAPI:
                             artist = str(tags["\xa9ART"][0])
                         if tags.get("\xa9alb"):
                             album = str(tags["\xa9alb"][0])
+                        if tags.get("\xa9gen"):
+                            genre = str(tags["\xa9gen"][0]).strip()
                         if not has_lrc and tags.get("\xa9lyr"):
                             has_lrc = any(str(x).strip() for x in (tags.get("\xa9lyr") or []))
                     elif tags:
@@ -1140,6 +1223,8 @@ class AppAPI:
                             artist = str(tags["artist"][0])
                         if tags.get("album"):
                             album = str(tags["album"][0])
+                        if tags.get("genre"):
+                            genre = str(tags["genre"][0]).strip()
                         if not has_lrc and (
                             tags.get("SYNCEDLYRICS")
                             or tags.get("LYRICS")
@@ -1184,6 +1269,7 @@ class AppAPI:
                     "title": title,
                     "artist": artist,
                     "album": album,
+                    "genre": genre,
                     "duration": dur_fmt,
                     "duration_sec": duration_sec,
                     "quality": quality_label,
@@ -1638,17 +1724,19 @@ class AppAPI:
         try:
             res = download_release_asset(
                 download_url,
+                dest_folder=get_update_staging_dir(),
                 progress_callback=progress_cb,
                 expected_sha256=resolved_sha256,
             )
             if res.get("success"):
+                res["install_mode"] = detect_windows_install_mode()
                 self._send_event_to_frontend("update_download_complete", res)
             return res
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def launch_update_installer(self, file_path: str = "", close_app: bool = True) -> Dict[str, Any]:
-        """Launches a verified downloaded update installer (.exe/.msi) and optionally closes the app."""
+        """Launches a verified downloaded update asset (.exe/.msi) in-place and restarts BeatVault cleanly."""
         if not file_path or not isinstance(file_path, str):
             return {"success": False, "error": "No downloaded installer path provided"}
 
@@ -1661,6 +1749,7 @@ class AppAPI:
             return {"success": False, "error": "Unsupported installer file type"}
 
         allowed_roots = [
+            os.path.realpath(get_update_staging_dir()),
             os.path.realpath(os.path.join(os.path.expanduser("~"), "Downloads")),
             os.path.realpath(tempfile.gettempdir()),
         ]
@@ -1676,30 +1765,104 @@ class AppAPI:
             return {"success": False, "error": "Installer path is outside authorized download directories"}
 
         try:
-            startfile_fn = getattr(os, "startfile", None)
-            if callable(startfile_fn):
-                startfile_fn(abs_path)
-            elif sys.platform == "win32":
-                return {"success": False, "error": "Windows shell launcher unavailable"}
-            else:
+            install_mode = detect_windows_install_mode()
+            base_name_lower = os.path.basename(abs_path).lower()
+            if not close_app:
+                startfile_fn = getattr(os, "startfile", None)
+                if callable(startfile_fn):
+                    startfile_fn(abs_path)
+                elif sys.platform == "win32":
+                    return {"success": False, "error": "Windows shell launcher unavailable"}
+                else:
+                    return {"success": False, "error": "Auto-launch is supported on Windows only"}
+                return {"success": True, "file_path": abs_path, "install_mode": install_mode}
+
+            if sys.platform != "win32":
                 return {"success": False, "error": "Auto-launch is supported on Windows only"}
 
-            if close_app and self._window:
-                def _shutdown():
-                    try:
-                        if self._tray_service:
-                            self._tray_service.stop()
-                    except Exception:
-                        pass
-                    try:
-                        if self._window:
-                            self._window.destroy()
-                    except Exception:
-                        pass
+            creation_flags = (
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            )
+            current_exe = os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else ""
 
-                threading.Timer(0.6, _shutdown).start()
+            if (
+                install_mode == "portable"
+                and current_exe
+                and os.path.isfile(current_exe)
+                and ext == ".exe"
+                and "setup" not in base_name_lower
+            ):
+                ps_path = os.path.join(get_update_staging_dir(), "apply_portable_update.ps1")
+                ps_script = (
+                    "param([int]$OldPid, [string]$SourceExe, [string]$TargetExe)\n"
+                    "$ErrorActionPreference = 'Stop'\n"
+                    "for ($i = 0; $i -lt 45; $i++) {\n"
+                    "  if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }\n"
+                    "  Start-Sleep -Milliseconds 300\n"
+                    "}\n"
+                    "Start-Sleep -Milliseconds 350\n"
+                    "$bak = \"$TargetExe.bak\"\n"
+                    "try {\n"
+                    "  if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }\n"
+                    "  Move-Item -LiteralPath $TargetExe -Destination $bak -Force\n"
+                    "  Move-Item -LiteralPath $SourceExe -Destination $TargetExe -Force\n"
+                    "  Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue\n"
+                    "} catch {\n"
+                    "  if ((Test-Path -LiteralPath $bak) -and (-not (Test-Path -LiteralPath $TargetExe))) {\n"
+                    "    Move-Item -LiteralPath $bak -Destination $TargetExe -Force -ErrorAction SilentlyContinue\n"
+                    "  }\n"
+                    "  exit 1\n"
+                    "}\n"
+                    "Start-Process -FilePath $TargetExe\n"
+                    "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n"
+                )
+                with open(ps_path, "w", encoding="utf-8") as pf:
+                    pf.write(ps_script)
+                ps_bin = shutil.which("powershell") or "powershell"
+                subprocess.Popen(
+                    [ps_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps_path, str(os.getpid()), abs_path, current_exe],
+                    creationflags=creation_flags,
+                    close_fds=True,
+                )
+            elif "setup" in base_name_lower and ext == ".exe":
+                setup_args = [
+                    abs_path,
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NORESTART",
+                    "/CLOSEAPPLICATIONS",
+                    "/RESTARTAPPLICATIONS",
+                    "/SP-",
+                ]
+                if current_exe:
+                    exe_dir = os.path.dirname(current_exe)
+                    if os.path.isfile(os.path.join(exe_dir, "unins000.exe")) or os.path.isfile(os.path.join(exe_dir, "unins001.exe")):
+                        setup_args.append(f"/DIR={exe_dir}")
+                subprocess.Popen(setup_args, creationflags=creation_flags, close_fds=True)
+            else:
+                startfile_fn = getattr(os, "startfile", None)
+                if callable(startfile_fn):
+                    startfile_fn(abs_path)
+                else:
+                    return {"success": False, "error": "Windows shell launcher unavailable"}
 
-            return {"success": True, "file_path": abs_path}
+            def _shutdown():
+                try:
+                    if self._tray_service:
+                        self._tray_service.stop()
+                except Exception:
+                    pass
+                try:
+                    if self._window:
+                        self._window.destroy()
+                except Exception:
+                    pass
+                os._exit(0)
+
+            threading.Timer(0.45, _shutdown).start()
+            return {"success": True, "file_path": abs_path, "install_mode": install_mode}
         except Exception as e:
             logger.error(f"Error launching update installer '{abs_path}': {e}")
             return {"success": False, "error": str(e)}
@@ -1898,6 +2061,56 @@ class AppAPI:
             logger.error(f"Recommendations failed: {e}")
             return {"success": False, "error": str(e)}
 
+    def get_time_of_day_mix(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 14,
+        region: str = "us",
+        variation: int = 0,
+        hour: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Builds a context-aware Morning, Afternoon, Evening, or Late-Night mix."""
+        try:
+            return self._discover_service.get_time_of_day_mix(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+                variation=variation,
+                hour=hour,
+            )
+        except Exception as e:
+            logger.error(f"Time-of-day mix failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_song_radio(
+        self,
+        seed_title: str = "",
+        seed_artist: str = "",
+        seed_genre: str = "",
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 45,
+        region: str = "us",
+        mode: str = "song",
+    ) -> Dict[str, Any]:
+        """Builds a continuous Song or Artist Radio queue seeded from a track."""
+        try:
+            return self._discover_service.get_song_radio(
+                seed_title=seed_title,
+                seed_artist=seed_artist,
+                seed_genre=seed_genre,
+                exclude_titles=exclude_titles,
+                limit=limit,
+                region=region,
+                mode=mode,
+            )
+        except Exception as e:
+            logger.error(f"Song radio failed: {e}")
+            return {"success": False, "error": str(e)}
+
     def get_user_playlists(self) -> Dict[str, Any]:
         """Loads user-created custom playlists from persistent storage."""
         try:
@@ -1914,6 +2127,376 @@ class AppAPI:
         except Exception as e:
             logger.error(f"Failed to save user playlists: {e}")
             return {"success": False, "error": str(e)}
+
+    def save_lyric_card_png(self, data_url: str, default_name: str = "BeatVault-Lyric-Card.png") -> Dict[str, Any]:
+        """Validates a PNG lyric-card data URL and saves it via native Desktop Save dialog."""
+        import base64
+        raw = str(data_url or "").strip()
+        prefix = "data:image/png;base64,"
+        if not raw.lower().startswith(prefix):
+            return {"success": False, "error": "Invalid PNG image payload"}
+        b64_part = raw[len(prefix):]
+        if not b64_part or len(b64_part) > 11_000_000:
+            return {"success": False, "error": "PNG payload exceeds size limit"}
+        try:
+            png_bytes = base64.b64decode(b64_part, validate=True)
+        except Exception:
+            return {"success": False, "error": "Malformed PNG base64 data"}
+        if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n") or len(png_bytes) > 8 * 1024 * 1024:
+            return {"success": False, "error": "Corrupt or oversized PNG image"}
+
+        safe_base = re.sub(r'[\\/:*?"<>|]+', "_", os.path.basename(str(default_name or "BeatVault-Lyric-Card.png"))).strip(" .")
+        if not safe_base:
+            safe_base = "BeatVault-Lyric-Card"
+        if not safe_base.lower().endswith(".png"):
+            safe_base += ".png"
+
+        if not self._window:
+            return {"success": True, "fallback_browser_download": True, "filename": safe_base, "bytes": len(png_bytes)}
+
+        try:
+            import webview
+            save_type = getattr(webview, "SAVE_DIALOG", None)
+            if save_type is None and hasattr(webview, "FileDialog"):
+                save_type = getattr(webview.FileDialog, "SAVE", None)
+            if save_type is None:
+                return {"success": True, "fallback_browser_download": True, "filename": safe_base, "bytes": len(png_bytes)}
+            result = self._window.create_file_dialog(
+                save_type,
+                directory=self.get_default_folder(),
+                save_filename=safe_base,
+                file_types=("PNG Images (*.png)",),
+            )
+            chosen = ""
+            if isinstance(result, (list, tuple)) and result:
+                chosen = str(result[0] or "")
+            elif isinstance(result, str):
+                chosen = result
+            if not chosen.strip():
+                return {"success": False, "cancelled": True}
+            target_path = os.path.abspath(chosen.strip())
+            if not target_path.lower().endswith(".png"):
+                target_path += ".png"
+            parent_dir = os.path.dirname(target_path)
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".lyric_card_", suffix=".tmp", dir=parent_dir or None)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(png_bytes)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, target_path)
+            except Exception:
+                if os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                raise
+            return {"success": True, "saved_path": target_path, "bytes": len(png_bytes)}
+        except Exception as e:
+            logger.error(f"save_lyric_card_png failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    @staticmethod
+    def _get_winforms_view(win: Any) -> Any:
+        try:
+            import webview.platforms.winforms as wf
+            return wf.BrowserView.instances.get(getattr(win, "uid", ""))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _winforms_invoke(view: Any, fn) -> None:
+        if not view:
+            return
+        try:
+            from System import Action
+            if getattr(view, "InvokeRequired", False):
+                view.Invoke(Action(fn))
+            else:
+                fn()
+        except Exception:
+            pass
+
+    @classmethod
+    def _set_winforms_min_size(cls, win: Any, min_w: int, min_h: int) -> None:
+        """Adjusts WinForms minimum window constraints cleanly when entering/exiting Desktop PiP."""
+        try:
+            view = cls._get_winforms_view(win)
+            if not view:
+                return
+            from System.Drawing import Size
+            scale = float(getattr(view, "_scale", 1.0) or 1.0)
+            target_size = Size(int(max(240, min_w) * scale), int(max(110, min_h) * scale))
+            cls._winforms_invoke(view, lambda: setattr(view, "MinimumSize", target_size))
+        except Exception:
+            pass
+
+    def _get_winforms_work_area(self, win: Any) -> Tuple[int, int, int, int]:
+        """Returns logical (x, y, width, height) of the active monitor working area."""
+        view = self._get_winforms_view(win)
+        if not view:
+            return (0, 0, 1280, 800)
+        box = [0, 0, 1280, 800]
+
+        def _read():
+            try:
+                import System.Windows.Forms as WinForms
+                scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                wa = WinForms.Screen.FromControl(view).WorkingArea
+                box[0] = int(wa.X / scale)
+                box[1] = int(wa.Y / scale)
+                box[2] = max(480, int(wa.Width / scale))
+                box[3] = max(320, int(wa.Height / scale))
+            except Exception:
+                pass
+
+        self._winforms_invoke(view, _read)
+        return (box[0], box[1], box[2], box[3])
+
+    def nudge_window_repaint(self) -> Dict[str, Any]:
+        """Forces WinForms & Edge WebView2 to re-sync DXGI swapchain bounds and repaint after resize/restore."""
+        win = getattr(self, "_window", None)
+        view = self._get_winforms_view(win) if win else None
+        if not view:
+            return {"success": True, "browser_fallback": True}
+
+        def _repaint():
+            try:
+                import ctypes
+                view.SuspendLayout()
+                wv = getattr(view, "webview", None)
+                if wv is not None:
+                    try:
+                        wv.Dock = type(wv.Dock).Fill
+                        wv.Bounds = view.ClientRectangle
+                    except Exception:
+                        pass
+                view.ResumeLayout(True)
+                view.PerformLayout()
+                view.Invalidate(True)
+                view.Update()
+                if wv is not None:
+                    try:
+                        ctrl = getattr(wv, "CoreWebView2", None)
+                        if ctrl is not None and hasattr(wv, "Size"):
+                            from System.Drawing import Size
+                            orig = wv.Size
+                            if orig.Width > 20:
+                                wv.Size = Size(orig.Width - 1, orig.Height)
+                                wv.Size = orig
+                        wv.Invalidate()
+                        wv.Update()
+                    except Exception:
+                        pass
+                hwnd = view.Handle.ToInt32()
+                # RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
+                ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
+            except Exception:
+                pass
+
+        self._winforms_invoke(view, _repaint)
+        return {"success": True, "browser_fallback": False}
+
+    def get_window_position(self) -> Dict[str, Any]:
+        """Returns current logical (x, y, width, height) of Desktop window for smooth PiP dragging."""
+        win = getattr(self, "_window", None)
+        if not win:
+            return {"success": False, "x": 0, "y": 0, "width": 0, "height": 0}
+        try:
+            view = self._get_winforms_view(win)
+            if view:
+                pos = [0, 0, 400, 158]
+
+                def _read():
+                    scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                    pos[0] = int(view.Left / scale)
+                    pos[1] = int(view.Top / scale)
+                    pos[2] = int(view.Width / scale)
+                    pos[3] = int(view.Height / scale)
+
+                self._winforms_invoke(view, _read)
+                return {"success": True, "x": pos[0], "y": pos[1], "width": pos[2], "height": pos[3]}
+            return {
+                "success": True,
+                "x": int(getattr(win, "x", 0) or 0),
+                "y": int(getattr(win, "y", 0) or 0),
+                "width": int(getattr(win, "width", 400) or 400),
+                "height": int(getattr(win, "height", 158) or 158),
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def move_pip_window(self, target_x: Optional[int] = None, target_y: Optional[int] = None, dx: int = 0, dy: int = 0) -> Dict[str, Any]:
+        """Moves the Desktop PiP mini-player smoothly on the WinForms UI thread clamped inside work area."""
+        win = getattr(self, "_window", None)
+        if not win:
+            return {"success": True, "browser_fallback": True}
+        try:
+            wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
+            cur = self.get_window_position()
+            pip_w = max(320, int(cur.get("width", 400) or 400))
+            pip_h = max(120, int(cur.get("height", 158) or 158))
+            nx = int(target_x) if target_x is not None else int(cur.get("x", 0) + int(dx or 0))
+            ny = int(target_y) if target_y is not None else int(cur.get("y", 0) + int(dy or 0))
+            min_x = wa_x - int(pip_w * 0.25)
+            max_x = wa_x + wa_w - int(pip_w * 0.75)
+            min_y = wa_y
+            max_y = wa_y + wa_h - int(pip_h * 0.65)
+            clamped_x = max(min_x, min(max_x, nx))
+            clamped_y = max(min_y, min(max_y, ny))
+            view = self._get_winforms_view(win)
+            if view:
+                def _move_ui():
+                    import ctypes
+                    scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                    px = int(clamped_x * scale)
+                    py = int(clamped_y * scale)
+                    # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                    ctypes.windll.user32.SetWindowPos(view.Handle.ToInt32(), None, px, py, 0, 0, 0x0001 | 0x0004 | 0x0010)
+                self._winforms_invoke(view, _move_ui)
+            else:
+                win.move(clamped_x, clamped_y)
+            self._pip_pos = (clamped_x, clamped_y)
+            return {"success": True, "x": clamped_x, "y": clamped_y}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def toggle_pip_mode(self, enable: Optional[bool] = None) -> Dict[str, Any]:
+        """Toggles Always-on-Top Floating Mini-Player (PiP) geometry on Desktop safely across WinForms/WebView2."""
+        current = bool(getattr(self, "_pip_active", False))
+        target = (not current) if enable is None else bool(enable)
+        self._pip_active = target
+
+        win = self._window
+        if not win:
+            return {"success": True, "pip_active": target, "browser_fallback": True}
+
+        try:
+            view = self._get_winforms_view(win)
+            if target:
+                was_maximized = False
+                if view:
+                    geom_box = [1120, 780, 80, 60, False]
+
+                    def _capture_and_unmaximize():
+                        try:
+                            import System.Windows.Forms as WinForms
+                            scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                            is_max = view.WindowState == WinForms.FormWindowState.Maximized
+                            geom_box[4] = bool(is_max)
+                            if is_max:
+                                rb = view.RestoreBounds
+                                geom_box[0] = max(880, int(rb.Width / scale) or 1120)
+                                geom_box[1] = max(620, int(rb.Height / scale) or 780)
+                                geom_box[2] = max(0, int(rb.X / scale))
+                                geom_box[3] = max(0, int(rb.Y / scale))
+                                view.WindowState = WinForms.FormWindowState.Normal
+                            else:
+                                geom_box[0] = max(880, int(view.Width / scale))
+                                geom_box[1] = max(620, int(view.Height / scale))
+                                geom_box[2] = int(view.Left / scale)
+                                geom_box[3] = int(view.Top / scale)
+                        except Exception:
+                            pass
+
+                    self._winforms_invoke(view, _capture_and_unmaximize)
+                    if not getattr(self, "_pre_pip_geom", None) or not current:
+                        self._pre_pip_geom = {
+                            "width": geom_box[0],
+                            "height": geom_box[1],
+                            "x": geom_box[2],
+                            "y": geom_box[3],
+                            "maximized": geom_box[4],
+                        }
+                else:
+                    try:
+                        cur_w = int(getattr(win, "width", 1120) or 1120)
+                        cur_h = int(getattr(win, "height", 780) or 780)
+                        cur_x = int(getattr(win, "x", 80) or 80)
+                        cur_y = int(getattr(win, "y", 60) or 60)
+                        if cur_w >= 540 or not getattr(self, "_pre_pip_geom", None):
+                            self._pre_pip_geom = {"width": cur_w, "height": cur_h, "x": cur_x, "y": cur_y, "maximized": False}
+                    except Exception:
+                        if not getattr(self, "_pre_pip_geom", None):
+                            self._pre_pip_geom = {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
+
+                self._set_winforms_min_size(win, 340, 128)
+                try:
+                    win.on_top = True
+                except Exception:
+                    pass
+                if view:
+                    self._winforms_invoke(view, lambda: setattr(view, "TopMost", True))
+
+                try:
+                    win.resize(400, 158)
+                except Exception:
+                    pass
+
+                # Place PiP cleanly at bottom-right of working area (never stuck top-left), or last dragged spot
+                wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
+                saved_pos = getattr(self, "_pip_pos", None)
+                if (
+                    isinstance(saved_pos, (tuple, list))
+                    and len(saved_pos) == 2
+                    and wa_x - 80 <= int(saved_pos[0]) <= wa_x + wa_w - 220
+                    and wa_y <= int(saved_pos[1]) <= wa_y + wa_h - 100
+                ):
+                    pip_x, pip_y = int(saved_pos[0]), int(saved_pos[1])
+                else:
+                    pip_x = wa_x + max(16, wa_w - 400 - 20)
+                    pip_y = wa_y + max(16, wa_h - 158 - 20)
+                try:
+                    if view:
+                        self.move_pip_window(pip_x, pip_y)
+                    else:
+                        win.move(pip_x, pip_y)
+                except Exception:
+                    pass
+                if view:
+                    self.nudge_window_repaint()
+            else:
+                try:
+                    win.on_top = False
+                except Exception:
+                    pass
+                if view:
+                    self._winforms_invoke(view, lambda: setattr(view, "TopMost", False))
+                self._set_winforms_min_size(win, 880, 620)
+                geom = getattr(self, "_pre_pip_geom", None) or {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
+                if view:
+                    def _ensure_normal():
+                        try:
+                            import System.Windows.Forms as WinForms
+                            if view.WindowState != WinForms.FormWindowState.Normal:
+                                view.WindowState = WinForms.FormWindowState.Normal
+                        except Exception:
+                            pass
+                    self._winforms_invoke(view, _ensure_normal)
+                try:
+                    win.resize(int(geom.get("width", 1120)), int(geom.get("height", 780)))
+                    if "x" in geom and "y" in geom:
+                        win.move(int(geom["x"]), int(geom["y"]))
+                except Exception:
+                    pass
+                if view and geom.get("maximized"):
+                    def _remaximize():
+                        try:
+                            import System.Windows.Forms as WinForms
+                            view.WindowState = WinForms.FormWindowState.Maximized
+                        except Exception:
+                            pass
+                    self._winforms_invoke(view, _remaximize)
+                if view:
+                    self.nudge_window_repaint()
+                    threading.Timer(0.14, self.nudge_window_repaint).start()
+            return {"success": True, "pip_active": target, "browser_fallback": False}
+        except Exception as e:
+            logger.error(f"toggle_pip_mode failed: {e}")
+            return {"success": False, "pip_active": current, "error": str(e)}
 
 
 def _build_upstream_stream_headers(target_headers: Dict[str, Any], range_header: str = "") -> Dict[str, str]:

@@ -421,7 +421,7 @@ class MainActivity : AppCompatActivity() {
         return loaded
     }
 
-    private fun serveCoverResponse(rawPath: String): WebResourceResponse {
+    private fun serveCoverResponse(rawPath: String, remoteUrl: String = ""): WebResourceResponse {
         val corsHeaders = mapOf(
             "Cache-Control" to "max-age=3600",
             "Access-Control-Allow-Origin" to APP_ORIGIN
@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val rawJson = Python.getInstance()
                 .getModule("mobile_server_bridge")
-                .callAttr("get_cover_payload_json", rawPath)
+                .callAttr("get_cover_payload_json", rawPath, remoteUrl)
                 ?.toString()
             if (!rawJson.isNullOrBlank()) {
                 val obj = JSONObject(rawJson)
@@ -450,26 +450,17 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
         }
-        val fallback = getFallbackCoverBytes()
-        return if (fallback.isNotEmpty()) {
-            WebResourceResponse(
-                "image/png",
-                null,
-                200,
-                "OK",
-                corsHeaders,
-                ByteArrayInputStream(fallback)
-            )
-        } else {
-            WebResourceResponse(
-                "image/png",
-                null,
-                404,
-                "Not Found",
-                mapOf("Cache-Control" to "no-store"),
-                ByteArrayInputStream(ByteArray(0))
-            )
-        }
+        return WebResourceResponse(
+            "application/json",
+            "UTF-8",
+            404,
+            "Not Found",
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to APP_ORIGIN
+            ),
+            ByteArrayInputStream("""{"found":false}""".toByteArray())
+        )
     }
 
     private fun serveAudioStreamResponse(rawPath: String, request: WebResourceRequest): WebResourceResponse {
@@ -888,7 +879,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 val reqPath = uri.path ?: ""
                 if (reqPath == "/api/cover") {
-                    return serveCoverResponse(uri.getQueryParameter("path") ?: "")
+                    return serveCoverResponse(
+                        uri.getQueryParameter("path") ?: "",
+                        uri.getQueryParameter("remote") ?: ""
+                    )
                 }
                 if (reqPath == "/api/stream") {
                     return serveAudioStreamResponse(uri.getQueryParameter("path") ?: "", request)
@@ -1053,6 +1047,8 @@ class MainActivity : AppCompatActivity() {
             val cleanRoute = path.substringBefore('?')
             val isSlowBg = cleanRoute == "/api/discover_music" ||
                 cleanRoute == "/api/get_recommendations" ||
+                cleanRoute == "/api/get_time_of_day_mix" ||
+                cleanRoute == "/api/get_song_radio" ||
                 cleanRoute == "/api/load_playlist" ||
                 cleanRoute == "/api/check_for_updates" ||
                 cleanRoute == "/api/get_online_stream_url"
@@ -1073,6 +1069,46 @@ class MainActivity : AppCompatActivity() {
         fun shareTrack(filePath: String, title: String): Boolean {
             if (!trustedAppOriginLoaded) return false
             return StorageHelper.shareAudioFile(this@MainActivity, filePath, title)
+        }
+
+        @JavascriptInterface
+        fun shareImageDataUrl(dataUrl: String, title: String): Boolean {
+            if (!trustedAppOriginLoaded) return false
+            return StorageHelper.shareImageDataUrl(this@MainActivity, dataUrl, title)
+        }
+
+        @JavascriptInterface
+        fun saveImageDataUrl(dataUrl: String, title: String): Boolean {
+            if (!trustedAppOriginLoaded) return false
+            return StorageHelper.saveImageDataUrlToDownloads(this@MainActivity, dataUrl, title)
+        }
+
+        @JavascriptInterface
+        fun syncSystemBarTheme(themeMode: String, amoled: Boolean) {
+            if (!trustedAppOriginLoaded) return
+            val mode = themeMode.trim().lowercase()
+            val bgHex = when {
+                mode == "light" -> "#F7F8FC"
+                amoled -> "#000000"
+                else -> "#080A0F"
+            }
+            val lightBars = (mode == "light")
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                try {
+                    val colorInt = Color.parseColor(bgHex)
+                    window.statusBarColor = colorInt
+                    window.navigationBarColor = colorInt
+                    window.decorView.setBackgroundColor(colorInt)
+                    rootContainer.setBackgroundColor(colorInt)
+                    webView.setBackgroundColor(colorInt)
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = lightBars
+                        isAppearanceLightNavigationBars = lightBars
+                    }
+                } catch (_: Exception) {
+                }
+            }
         }
 
         @JavascriptInterface

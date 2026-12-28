@@ -1,140 +1,232 @@
 <div align="center">
 
-<img src="assets/icon.png" width="110" height="110" alt="BeatVault Logo" />
+<img src="assets/icon_192.png" alt="BeatVault Logo" width="104" height="104" />
 
 # BeatVault
 
-**Multi-Platform Music Downloader, Synced Lyrics Workstation & Native Android App**
+**Cross-platform Spotify-grade music workspace, vault library, synced lyrics studio, and hi-fi audio downloader for Windows & Android.**
 
-[![Website](https://img.shields.io/badge/Website-beatvault--app.pages.dev-63539B?style=flat-square&logo=cloudflarepages)](https://beatvault-app.pages.dev/)
-[![Windows Release](https://img.shields.io/badge/Windows-v1.8.3-10b981?style=flat-square&logo=github)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.3)
-[![Android Release](https://img.shields.io/badge/Android-v1.8.3-3198DC?style=flat-square&logo=android)](https://github.com/aadityashekhar321/BeatVault/releases/tag/android-v1.8.3)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android-0078D6?style=flat-square)](https://github.com/aadityashekhar321/BeatVault/actions)
-[![Tests](https://img.shields.io/badge/Tests-267%2F267%20Passing-1DB954?style=flat-square&logo=checkmarx)](#tests)
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+[![Windows Release Build](https://github.com/aadityashekhar321/BeatVault/actions/workflows/build-release.yml/badge.svg)](https://github.com/aadityashekhar321/BeatVault/actions/workflows/build-release.yml)
+[![Android APK Build](https://github.com/aadityashekhar321/BeatVault/actions/workflows/build-android-apk.yml/badge.svg)](https://github.com/aadityashekhar321/BeatVault/actions/workflows/build-android-apk.yml)
+[![Latest Release](https://img.shields.io/github/v/release/aadityashekhar321/BeatVault?display_name=tag&color=1db954&label=Latest%20Release)](https://github.com/aadityashekhar321/BeatVault/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-0ea5e9)](#platform-highlights)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[Official Website](https://beatvault-app.pages.dev/) • [Website Repo](https://github.com/aadityashekhar321/BeatVault-Official-Website) • [Quick Start](#quick-start) • [Features](#features) • [Android App](#android-app-apk) • [Shortcuts](#keyboard-shortcuts) • [Tests](#tests)
+[**Official Website**](https://beatvault-app.pages.dev/) · [**Download Center**](https://beatvault-app.pages.dev/downloads.html) · [**Documentation**](https://beatvault-app.pages.dev/docs.html) · [**Website Repo**](https://github.com/aadityashekhar321/BeatVault-Official-Website)
+
+<br />
+
+<img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/images/og-preview.png" alt="BeatVault v1.8.4 Desktop and Android Showcase" width="880" />
 
 </div>
 
 ---
 
-## Official Website
+## Table of Contents
 
-- **Live Website:** [https://beatvault-app.pages.dev/](https://beatvault-app.pages.dev/)
-- **Website Source Repository:** [https://github.com/aadityashekhar321/BeatVault-Official-Website](https://github.com/aadityashekhar321/BeatVault-Official-Website)
-
----
-
-## Features
-
-- **Home Dashboard & Weighted Personalized Mix (`v1.8.3`):** Personalized **Home** dashboard with dynamic greeting, offline mode priority banner (surfacing Vault & Playlists first when disconnected), **Recently Played**, high-precision **Made For You** engine (`DiscoverService` multi-signal weighting for Favorites, Custom Playlists, Recent Plays, Vault Library & collaborator expansion, canonical fuzzy dedupe, anti-noise filtering, per-card `match_reason` pills, and rotating **Refresh Mix** / **Play Mix** controls), clickable Home pills, inline **Region Switcher**, and 2×2 playlist artwork mosaics.
-- **Real-Time Apple Music Charts & Discover Spotlight (`v1.8.3`):** Real-time **Apple Music Most-Played** charts across **India (`in`)**, **Global / US (`us`)**, **UK (`gb`)**, **Korea (`kr`)**, and **Japan (`jp`)**, localized genre filters (**Desi & Bollywood**, **Pop**, **Hip-Hop**, **Lo-Fi**, **Workout**, **Electronic**, **Rock**, **R&B**), featured **#1 Chart-Topper Spotlight** banner (without duplicating #1 in the track rows), `force_refresh` & clean `empty_results` handling, Top-3 podium badges, **+ Save Playlist** & **Play Next** actions, and batch duration hydration.
-- **Persistent Custom Playlists, Up Next Queue & Live Online Spectrum 5-Band EQ (`v1.8.3`):** Dedicated **Playlists** tab (Desktop) & filter pane (Mobile) with 2×2 collage covers (filtering out fallback icons), persistent delete tombstone protection, drag-and-drop track reordering, Undo-on-remove toasts, clickable & draggable **Queued by You** + **Up Next** queues with **Save Queue as Playlist**, and **5-Band Web Audio Equalizer** featuring an integrated `AnalyserNode` (`fftSize = 512`, logarithmic frequency mapping) driving live beat-reactive FFT spectrum bars & artwork halos on full-length online `/api/online_stream` songs as well as offline Vault audio.
-- **Multi-Platform Ingest & Full Playlists:** Load full playlists of any size (`>100` tracks via Spotify Pathfinder & Apple Music expansion + 5-min cache) from **Spotify**, **YouTube / YouTube Music**, **Apple Music**, and **SoundCloud**, or search tracks directly by name.
-- **Full-Length Online Playback Without Downloading:** Stream complete songs on demand directly from Discover, Home, Playlists, or Inspector without writing audio files to disk (`OnlineStreamResolver` with progressive non-HLS `m4a`/`webm` extraction, HTTP `Range` preflight fallback, 30-min cache, background next-track prefetch, and 30s fallback on Desktop `v1.8.3` & Android `v1.8.3`).
-- **Studio Audio, Duration-Calibrated Lyrics & Metadata:** Powered by `yt-dlp` and `FFmpeg` (`128` / `192` kbps Recommended / `320` kbps MP3 on Desktop; MP3 & FLAC lossless on Android), writing ID3v2.3 / FLAC tags (`TIT2`, `TPE1`, `TALB`, empty-desc `USLT`, binary `SYLT`, `TXXX:LYRICS`/`SYNCEDLYRICS`, `.lrc` with intro-silence calibration) and embedded cover artwork via Mutagen.
-- **Artwork Showcase & 60Hz Synced Lyrics:** Rotating vinyl artwork view with audio-reactive halo, HiDPI canvas visualizer (`Studio Bars` / `Mirror Wave` / `Vinyl Halo`) supporting HTTP loopback & online CORS streams, slide-over Up Next Queue drawer, Sleep Timer, Open File Location shortcut, Spotlight Focus karaoke mode, crisp un-blurred plain lyrics fallback, and `-0.5s` / `-0.1s` / `+0.1s` / `+0.5s` **Save-to-file** LRC calibration controls.
-- **Queue, Library & Duplicate Protection:** Parallel downloads (`1x–4x`), live bandwidth & ETA, unified Pause/Resume & per-track cancel controls, Auto-Skip Duplicates forwarding, **Favorites / Lossless FLAC / Synced Lyrics** Library filters, and cached whole-word + ID3 fuzzy duplicate detection.
-- **Single-Source Settings & Themes:** Unified audio format, bitrate, folder location (`os.makedirs` creation on save + Enter-to-commit on Desktop; persistent 3-mode **Public Music / Custom SAF Folder / Private App Vault** on Android), naming template, cache cleanup, SHA-256 verified auto-updates (`v*` / `android-v*`), and 4 studio accent themes (**Sonic Green**, **Cyber Cyan**, **Neon Purple**, **Sunset Amber**) persist reliably across restarts.
-- **Context-Aware Loading System (`BV-HEQ`):** Unified **Harmonic Equalizer** micro-bars (Ingest fetch, vault duplicate scan, update check, audio buffering, dual-accent FFmpeg transcoding) paired with **OKLab Semantic Track Skeletons**, GPU-composited `scaleX` progress rails, `150ms` defer / `300ms` min-dwell anti-flicker hysteresis, `visibilitychange` power throttling, `prefers-reduced-motion`, and live ARIA announcements across Desktop & Android.
-- **Native Android `.apk` (`BeatVault-Android/`):** Offline-capable WebView UI backed by Chaquopy Python 3.11 + `ffmpeg-kit-audio` JNI, persistent Play Protect-compliant Release signing (`com.beatvault.android`), multi-client HTTP `403` download recovery, dynamic Wi-Fi-only download guard, native Android clipboard paste bridge, sticky bottom Download CTA & whole-row selection in Inspect, MediaSession lockscreen playback, share-link ingest (`ACTION_SEND`), and in-app update alerts.
+- [Overview](#overview)
+- [What's New in v1.8.4](#whats-new-in-v184)
+- [Visual Showcase](#visual-showcase)
+- [Platform Highlights](#platform-highlights)
+- [Windows Installer vs Portable & Security Verification](#windows-installer-vs-portable--security-verification)
+- [Quick Start (Run from Source)](#quick-start-run-from-source)
+- [Building Binaries Locally](#building-binaries-locally)
+- [Verified Repository Architecture](#verified-repository-architecture)
+- [Automated Test Suites](#automated-test-suites)
+- [License](#license)
 
 ---
 
-## Quick Start
+## Overview
 
-### Windows Desktop
-Download **`BeatVault-Setup.exe`** or portable **`BeatVault.exe`** from [GitHub Releases (`v1.8.3`)](https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.3) or the [Official Website](https://beatvault-app.pages.dev/downloads.html), or run from source:
+**BeatVault** combines fast online streaming, smart vault duplicate detection, full playlist and track ingestion (Spotify links, Apple Music, direct URLs, and search), synchronized karaoke lyrics (`LRC` / `SYLT`), and studio-grade audio tooling across **Windows Desktop** (`PyWebView` + Python) and **Android** (`Kotlin` + `Chaquopy` Python + native audio bridge).
+
+Every core workflow shares deterministic Python services and mirrors UX parity across desktop and mobile viewports—from region-aware Discovery feeds and real-time audio visualization to customizable 5-band equalization and seamless local library indexing.
+
+---
+
+## What's New in v1.8.4
+
+Version **`v1.8.4`** (Android **`versionCode 191`**) ships synchronized stability, UX, packaging, and updater upgrades across both platforms:
+
+- **Decluttered Synced Lyrics Stage (Desktop & Android):** Streamlined primary playback header while organizing Font Size, Spotlight/Focus mode, Auto-Scroll lock, Timestamps toggle, and millisecond (`±0.1s` / `±0.5s`) offset calibration into a clean collapsible **Tune** popover on Desktop and a **Tune** drawer on Android—paired with a floating **Back to live line** pill whenever you scroll manually.
+- **Desktop Mini-Player / Picture-in-Picture (PiP) Fixes:** Fixed maximized window pinning so entering PiP unmaximizes cleanly, drags freely from any corner, and forces a crisp canvas repaint when restoring back to Normal mode.
+- **In-Place Auto-Updater (`updater.py` + `api.py`):** Distinguishes **`installer`** vs **`portable`** execution modes, stages verified release payloads outside `%USERPROFILE%\Downloads`, silently runs in-place Inno Setup upgrades when installed, or atomically swaps portable `BeatVault.exe` and relaunches cleanly.
+- **Windows Packaging & Provenance Hardening:**
+  - Disabled UPX packing (`upx=False`) to eliminate heuristic antivirus false positives.
+  - Embedded full PE `VSVersionInfo` metadata (`BeatVault`, `1.8.4`, `Aaditya Shekhar`) alongside an `asInvoker` Windows 10/11 application manifest.
+  - Switched `BeatVault-Setup.exe` to bundle a pre-extracted **`--onedir`** payload (`dist/BeatVaultApp`) instead of a self-extracting one-file stub, avoiding temporary `%TEMP%\_MEI*` unpacking on every launch.
+  - Added GitHub Build Provenance Attestation (`actions/attest-build-provenance@v2`) and CI Authenticode signing hook (`WINDOWS_PFX_BASE64`) in `.github/workflows/build-release.yml`.
+
+---
+
+## Visual Showcase
+
+### Windows Desktop (`v1.8.4`)
+
+| Ingest & Smart Queue | Track Inspector & Metadata |
+| :---: | :---: |
+| <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-ingest.webp" alt="BeatVault Desktop Ingest" width="440" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-inspector.webp" alt="BeatVault Desktop Inspector" width="440" /> |
+| **Artwork & Live Audio Studio** | **Decluttered Synced Lyrics Stage** |
+| <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-artwork.webp" alt="BeatVault Desktop Artwork Player" width="440" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-lyrics.webp" alt="BeatVault Desktop Synced Lyrics" width="440" /> |
+
+### Android Mobile (`v1.8.4` · `versionCode 191`)
+
+| Home & Discovery | Now Playing Artwork | Synced Lyrics & Tune Drawer | Settings & Vault Storage |
+| :---: | :---: | :---: | :---: |
+| <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/android-home.webp" alt="BeatVault Android Home" width="210" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/android-artwork.webp" alt="BeatVault Android Artwork" width="210" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/android-lyrics.webp" alt="BeatVault Android Lyrics" width="210" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/android-settings.webp" alt="BeatVault Android Settings" width="210" /> |
+
+---
+
+## Platform Highlights
+
+| Capability | Windows Desktop | Android Mobile |
+| :--- | :--- | :--- |
+| **UI Runtime** | PyWebView Desktop Studio (`gui/index.html`) | WebView + Kotlin Native Shell (`mobile_gui/index.html`) |
+| **Full-Track Streaming** | Instant full-length audio resolution (`stream_resolver.py`) | In-process HTTP range proxy (`mobile_server_bridge.py`) |
+| **Ingestion & Metadata** | Spotify/URL playlists, ID3/FLAC artwork & tags (`downloader.py`) | Multi-format downloads + SAF & MediaStore export |
+| **Synced Lyrics (`LRC`)** | Karaoke stage + Tune popover calibration & offset persistence | Touch drawer calibration + live scrolling resume pill |
+| **Smart Vault Matching** | Fast normalized title/artist deduplication (`duplicate_detector.py`) | Indexed MediaStore & SAF cross-folder duplicate scan |
+| **Updater Channel** | In-place Inno Setup or atomic portable swap (`updater.py`) | Android APK release tag matching & update check |
+
+---
+
+## Windows Installer vs Portable & Security Verification
+
+### Choosing a Windows Distribution
+
+| Package | Build Mode | Best For | Auto-Update Behavior |
+| :--- | :--- | :--- | :--- |
+| **`BeatVault-Setup.exe`** *(Recommended)* | `--onedir` bundled inside Inno Setup | Clean desktop/Start Menu install with zero `%TEMP%\_MEI*` unpacking | Downloads setup outside `Downloads` and upgrades silently in place |
+| **`BeatVault.exe`** | `--onefile` standalone binary | USB drives or quick single-file portable runs | Stages verified replacement outside `Downloads` and atomically swaps + relaunches |
+
+### Understanding Windows SmartScreen & Smart App Control
+
+- **Unsigned Release Builds:** Open-source builds distributed without a commercial or foundation Authenticode certificate will show a **Windows Defender SmartScreen** prompt until reputation builds. On Windows 11 systems with **Smart App Control** set to Enforced (`VerifiedAndReputablePolicyState = 1`), unsigned standalone executables and Inno Setup temporary installers can be blocked directly with **`Error 4551`**.
+- **CI Signing & Provenance:** `.github/workflows/build-release.yml` includes `actions/attest-build-provenance@v2` and is pre-wired for Authenticode signing via `WINDOWS_PFX_BASE64` (compatible with SignPath Foundation / Azure Trusted Signing).
+- **Recommended Safe Workaround on Smart App Control PCs:** Run BeatVault directly from source using an officially signed Python runtime (`CN=Python Software Foundation`), e.g.:
+  ```powershell
+  pythonw.exe main.py
+  ```
+- **Verify Downloaded Checksums Before Running:**
+  ```powershell
+  Get-FileHash .\BeatVault-Setup.exe -Algorithm SHA256
+  ```
+  Compare the output against the release checksums published on [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) and the [Official Downloads Page](https://beatvault-app.pages.dev/downloads.html).
+
+---
+
+## Quick Start (Run from Source)
+
+### Prerequisites
+
+- **Python 3.11+** (recommended on Windows for PyWebView + `pythonw.exe` execution)
+- **Git**
+
+### Setup & Run
 
 ```powershell
+# 1. Clone the repository
 git clone https://github.com/aadityashekhar321/BeatVault.git
 cd BeatVault
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+
+# 2. Install Python dependencies
+python -m pip install -r requirements.txt
+
+# 3. Launch Desktop Studio GUI (or use pythonw.exe main.py for console-free launch)
 python main.py
+
+# Optional: launch inside your system web browser instead of PyWebView
+python main.py --browser
 ```
 
-Pass `python main.py --browser --port 8080` to launch in browser fallback mode, or build executables locally with `python build_exe.py` / `python build_installer.py`.
+---
+
+## Building Binaries Locally
+
+Make sure dependencies in `requirements.txt` are installed (plus **Inno Setup 6** on Windows when compiling the installer):
+
+```powershell
+# Build Portable Single-File Executable (outputs dist/BeatVault.exe)
+python -B build_exe.py
+
+# Build --onedir Bundle + Inno Setup Installer (outputs dist/BeatVaultApp/ & dist/BeatVault-Setup.exe)
+python -B build_installer.py
+```
+
+Both build scripts read version metadata dynamically via `version.py`, disable UPX packing (`upx=False`), and inject PE `VSVersionInfo` + `asInvoker` execution-level manifest data through `BeatVault.spec`.
 
 ---
 
-## Android App (`.apk`)
-
-The standalone Kotlin + Chaquopy project lives inside [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md), isolated from the Windows desktop codebase:
-
-- **Separate Releases & In-App Updates:** Signed Android APKs (`BeatVault-v1.8.3-android.apk`) publish under dedicated **`android-v*`** tags (e.g. `android-v1.8.3`) in [GitHub Releases](https://github.com/aadityashekhar321/BeatVault/releases) whenever `BeatVault-Android/` changes on `main` or an `android-v*` tag is pushed (Windows builds use `v*` tags separately, e.g. `v1.8.3`). The Android app automatically checks `android-v*` releases and alerts you when a newer build is ready.
-- **Local Studio Build:** Open [`BeatVault-Android/`](BeatVault-Android/README_BUILD.md) in Android Studio and run **Build -> Build APK(s)**.
-- **3-Mode Save Location in Settings:** Choose **Public Music Folder (`Music/` presets)**, **Custom Phone / SD Folder (`ACTION_OPEN_DOCUMENT_TREE` SAF)**, or **Private App Vault Only** centrally inside **Settings** (persisted cleanly across restarts).
-
----
-
-## Keyboard Shortcuts
-
-Windows Desktop player & studio shortcuts *(on Android, playback uses your device hardware volume buttons and system media controls)*:
-
-| Shortcut | Action |
-| :--- | :--- |
-| <kbd>Space</kbd> | Play / Pause audio |
-| <kbd>→</kbd> / <kbd>←</kbd> | Seek forward / backward 5 seconds |
-| <kbd>M</kbd> | Mute / Unmute |
-| <kbd>L</kbd> | Toggle Synced Lyrics overlay |
-| <kbd>A</kbd> | Toggle Artwork Showcase overlay |
-| <kbd>Q</kbd> | Toggle Up Next Queue drawer (inside player) |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> or <kbd>/</kbd> | Focus search / URL input |
-| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Focus global search bar |
-| <kbd>Esc</kbd> | Close active modal / lyrics drawer |
-
----
-
-## Project Structure
+## Verified Repository Architecture
 
 ```text
 BeatVault/
-├── main.py                         # PyWebView desktop entrypoint & local bridge
-├── api.py                          # Desktop IPC API & settings persistence
-├── platform_service.py             # Spotify, YouTube, Apple Music & SoundCloud extractors
-├── spotify_service.py              # Keyless Spotify embed + >100 pagination scraper
-├── discover_service.py             # Regional charts, personalized recommendations & playlists.json store
-├── stream_resolver.py              # Zero-download progressive HTTPS online stream resolver
-├── downloader.py                   # Concurrent worker & FFmpeg/Mutagen pipeline
-├── duplicate_detector.py           # Local vault scanner & fuzzy duplicate detection
-├── lyrics_service.py               # LRCLIB synced lyrics (.lrc & ID3 USLT)
-├── tray_and_media_service.py       # Windows system tray & global media keys
-├── updater.py                      # GitHub release check (semver + CI build marker) & downloader
-├── version.py                      # Central release metadata (v1.8.3)
-├── gui/index.html                  # Desktop Obsidian Sonic GUI (v1.8.3 + offline Tailwind bundle)
-├── BeatVault-Android/              # Standalone native Android (.apk, v1.8.3) project
-├── .github/workflows/              # CI release (.exe) & Android APK build workflows
-├── installer/BeatVault.iss         # Inno Setup script
-└── tests/                          # Desktop unit & integration test suite
+├── main.py                              # Desktop entrypoint (PyWebView window, PiP & tray hooks, --browser mode)
+├── api.py                               # Desktop Python backend bridge & settings/playback/library endpoints
+├── updater.py                           # Release tag discovery, installer vs portable detection & in-place upgrade
+├── downloader.py                        # Multi-source media download engine, ID3/FLAC tagging & FFmpeg orchestration
+├── stream_resolver.py                   # Full-length audio stream resolution & retry fallbacks
+├── discover_service.py                  # Region-aware charts, recommendations & smart auto-queue discovery
+├── spotify_service.py                   # Spotify playlist, album & track metadata resolution
+├── lyrics_service.py                    # Synced LRC/SYLT lyrics fetch, parsing & offset sync helpers
+├── duplicate_detector.py                # Normalized title/artist vault deduplication engine
+├── platform_service.py                  # OS integration, paths & storage helpers
+├── tray_and_media_service.py            # System tray controls & desktop media key hooks
+├── version.py                           # Single source of truth for application version
+├── BeatVault.spec                       # Hardened PyInstaller spec (no-UPX, PE VSVersionInfo, manifest)
+├── build_exe.py                         # Portable single-file Windows EXE builder
+├── build_installer.py                   # --onedir + Inno Setup installer builder
+├── run_tests.py                         # Desktop unified unittest runner (245 tests)
+├── requirements.txt                     # Python package dependencies
+├── assets/                              # App icons (icon.ico, icon.png, icon_192.png, icon_transparent.png)
+├── gui/
+│   └── index.html                       # Desktop Studio single-page frontend UI
+├── installer/
+│   └── BeatVault.iss                    # Inno Setup script packaging dist/BeatVaultApp (--onedir)
+├── BeatVault-Android/
+│   ├── app/src/main/assets/mobile_gui/
+│   │   └── index.html                   # Android mobile WebView frontend UI
+│   ├── app/src/main/python/
+│   │   ├── android_api.py               # Android vault, SAF/MediaStore & playback API bridge
+│   │   ├── mobile_server_bridge.py      # Local HTTP server & range streaming proxy
+│   │   ├── ffmpeg_bridge.py             # Android FFmpeg processing & cancellation hooks
+│   │   ├── discover_service.py          # Mobile discovery & smart queue parity module
+│   │   ├── downloader.py                # Mobile download & tag pipeline
+│   │   ├── duplicate_detector.py        # Mobile normalized duplicate detection
+│   │   ├── lyrics_service.py            # Mobile LRC/SYLT sync engine
+│   │   ├── platform_service.py          # Android storage & path helpers
+│   │   ├── spotify_service.py           # Spotify metadata parser
+│   │   ├── stream_resolver.py           # Full-track stream resolution for Android proxy
+│   │   ├── updater.py                   # Android GitHub release APK checker
+│   │   └── version.py                   # Android Python module version sync
+│   └── tests/                           # Android Python test suite (39 tests)
+└── .github/
+    ├── scripts/generate_release_notes.py
+    └── workflows/
+        ├── build-release.yml            # Tagged Windows EXE + Setup build & artifact attestation
+        └── build-android-apk.yml        # Signed Android release APK CI pipeline
 ```
 
 ---
 
-## Tests
+## Automated Test Suites
+
+Both Desktop and Android Python suites can be verified sequentially with zero external network reliance:
 
 ```powershell
-python run_tests.py
-python -B -m unittest discover -s BeatVault-Android/tests -v
+# Desktop Test Suite (245 tests)
+python -B run_tests.py
+
+# Android Backend & UI Bridge Test Suite (39 tests)
+cd BeatVault-Android
+python -B -m unittest discover -s tests -v
 ```
 
-| Test Module | Tests | Scope |
-| :--- | :---: | :--- |
-| `test_api_settings.py` | 30 | Settings persistence, path validation, strict regional charts, `force_refresh`/`empty_results`, Playlists JSON store, CORS |
-| `test_downloader.py` | 20 | Parallel queue, auto-skip forwarding, pause/resume, cancel isolation, duration/album tagging |
-| `test_duplicate_detector.py` | 34 | Multi-format scanning, indexed cache lookup, ID3 inspection, whole-word fuzzy matching |
-| `test_lyrics_service.py` | 28 | LRCLIB ranked search, `[offset:]` calibration, `SYLT`/`USLT`/FLAC embedding & persistent offset saving |
-| `test_platform_service.py` | 38 | Platform detection & Spotify/YouTube/Apple/SoundCloud parsers (>100 pagination) |
-| `test_updater.py` | 18 | Semver, SHA-256 asset verification, HTML rejection, deduplicated checks & Windows GitHub release check |
-| `test_gui_integration.py` | 59 | Desktop GUI v1.8.3 Home/Discover/Playlists tab/Library/Player EQ live FFT spectrum (`fftSize=512`) & offline UX |
-| `test_stream_resolver.py` | 6 | Zero-download online stream resolution, non-HLS selection, TTL caching, 403 fallback, coalescing & UI checks |
-| `test_android_backend.py` | 34 | Android v1.8.3 Chaquopy API, live FFT spectrum (`fftSize=512`), Home/Discover/Playlists UX, 3-mode storage & updates |
-| **Total** | **267** | **100% Passing** |
+Total automated verification coverage across both suites: **284 passing tests** (`245` Desktop + `39` Android).
 
 ---
 
-## Legal & License
+## License
 
-BeatVault is intended strictly for personal archival using publicly available metadata and streams without bypassing DRM. Licensed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE) — Copyright (c) 2026 **Aaditya Shekhar**.

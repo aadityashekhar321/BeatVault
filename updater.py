@@ -34,6 +34,46 @@ from version import (
 logger = logging.getLogger("updater")
 
 
+def detect_windows_install_mode() -> str:
+    """
+    Returns 'installer' when BeatVault is running from an Inno Setup installation
+    (or from Python source in development) and 'portable' when running as a
+    standalone frozen executable outside an Inno Setup install directory.
+    """
+    if not getattr(sys, "frozen", False) or sys.platform != "win32":
+        return "installer"
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    for unins_name in ("unins000.exe", "unins001.exe"):
+        if os.path.isfile(os.path.join(exe_dir, unins_name)):
+            return "installer"
+    try:
+        import winreg
+        subkey = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{5E3A1C90-8B94-4F1E-9C3E-2A4D7B8C0F12}_is1"
+        for root_hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(root_hive, subkey) as key:
+                    loc, _ = winreg.QueryValueEx(key, "InstallLocation")
+                    if loc and os.path.normcase(os.path.abspath(str(loc))) == os.path.normcase(exe_dir):
+                        return "installer"
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return "portable"
+
+
+def get_update_staging_dir() -> str:
+    """Returns a dedicated internal staging folder for verified in-app updates."""
+    if sys.platform == "win32":
+        base = os.getenv("LOCALAPPDATA") or os.getenv("APPDATA") or os.path.expanduser("~")
+        path = os.path.abspath(os.path.join(base, APP_NAME, "updates"))
+    else:
+        import tempfile
+        path = os.path.abspath(os.path.join(tempfile.gettempdir(), f"{APP_NAME}_updates"))
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def _normalize_sha256(val: Any) -> str:
     if not val or not isinstance(val, str):
         return ""
@@ -263,6 +303,7 @@ class UpdateChecker:
                 "latest_build_number": 0,
                 "latest_build_commit": "",
                 "update_key": self.current_version,
+                "install_mode": detect_windows_install_mode(),
                 "installer_sha256": "",
                 "release_tag": f"v{self.current_version}",
                 "release_name": "",
@@ -318,8 +359,10 @@ class UpdateChecker:
                     raw_assets = data.get("assets", [])
 
                     assets_list: List[Dict[str, Any]] = []
-                    installer_download_url = ""
-                    installer_sha256 = ""
+                    setup_url = ""
+                    setup_sha256 = ""
+                    portable_url = ""
+                    portable_sha256 = ""
 
                     for a in raw_assets:
                         asset_info = {
@@ -332,9 +375,28 @@ class UpdateChecker:
                         assets_list.append(asset_info)
                         name_lower = asset_info["name"].lower()
                         if name_lower.endswith((".exe", ".msi")):
-                            if not installer_download_url or "setup" in name_lower:
-                                installer_download_url = asset_info["download_url"]
-                                installer_sha256 = asset_info["digest"]
+                            if "setup" in name_lower or name_lower.endswith(".msi"):
+                                if not setup_url:
+                                    setup_url = asset_info["download_url"]
+                                    setup_sha256 = asset_info["digest"]
+                            else:
+                                if not portable_url:
+                                    portable_url = asset_info["download_url"]
+                                    portable_sha256 = asset_info["digest"]
+
+                    install_mode = detect_windows_install_mode()
+                    if install_mode == "portable" and portable_url:
+                        installer_download_url = portable_url
+                        installer_sha256 = portable_sha256
+                    elif setup_url:
+                        installer_download_url = setup_url
+                        installer_sha256 = setup_sha256
+                    elif portable_url:
+                        installer_download_url = portable_url
+                        installer_sha256 = portable_sha256
+                    else:
+                        installer_download_url = ""
+                        installer_sha256 = ""
 
                     if not installer_download_url and assets_list:
                         first_dl = str(assets_list[0].get("download_url") or "")
@@ -398,6 +460,7 @@ class UpdateChecker:
                         "latest_build_number": remote_build_number,
                         "latest_build_commit": remote_build_commit,
                         "update_key": update_key,
+                        "install_mode": install_mode,
                         "installer_sha256": installer_sha256,
                         "release_tag": tag_name,
                         "release_name": release_name,

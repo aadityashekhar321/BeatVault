@@ -33,7 +33,8 @@ def find_iscc() -> str:
 def main():
     project_dir = os.path.dirname(os.path.abspath(__file__))
     dist_dir = os.path.join(project_dir, "dist")
-    exe_path = os.path.join(dist_dir, "BeatVault.exe")
+    onedir_exe = os.path.join(dist_dir, "BeatVaultApp", "BeatVault.exe")
+    onefile_exe = os.path.join(dist_dir, "BeatVault.exe")
     iss_path = os.path.join(project_dir, "installer", "BeatVault.iss")
 
     print("==================================================")
@@ -41,20 +42,22 @@ def main():
     print("==================================================")
     print(f"Project directory: {project_dir}")
 
-    # Step 1: Ensure dist/BeatVault.exe exists
-    if not os.path.exists(exe_path):
-        print("\n[INFO] dist/BeatVault.exe not found. Building standalone executable first...")
+    # Step 1: Ensure dist/BeatVaultApp (--onedir) exists for faster launch & fewer AV false positives
+    if not os.path.exists(onedir_exe):
+        print("\n[INFO] dist/BeatVaultApp not found. Building --onedir package first...")
         build_exe_script = os.path.join(project_dir, "build_exe.py")
-        res = subprocess.run([sys.executable, build_exe_script], cwd=project_dir)
+        res = subprocess.run([sys.executable, build_exe_script, "--onedir"], cwd=project_dir)
         if res.returncode != 0:
-            print("[ERROR] Failed to build BeatVault.exe with PyInstaller!")
+            print("[ERROR] Failed to build BeatVaultApp (--onedir) with PyInstaller!")
             sys.exit(res.returncode)
 
-    if not os.path.exists(exe_path):
-        print("[ERROR] BeatVault.exe still does not exist in dist folder!")
+    use_onedir = os.path.exists(onedir_exe)
+    source_exe = onedir_exe if use_onedir else onefile_exe
+    if not os.path.exists(source_exe):
+        print("[ERROR] Neither BeatVaultApp nor BeatVault.exe exists in dist folder!")
         sys.exit(1)
 
-    print(f"[OK] Source executable found: {exe_path} ({os.path.getsize(exe_path) / (1024*1024):.2f} MB)")
+    print(f"[OK] Installer payload ready: {source_exe} (onedir={use_onedir})")
 
     # Step 2: Locate Inno Setup Compiler
     iscc = find_iscc()
@@ -68,7 +71,10 @@ def main():
     print(f"[INFO] Compiling installer script: {iss_path}\n")
 
     # Step 3: Compile the installer
-    cmd = [iscc, f"/DMyAppVersion={__version__}", iss_path]
+    cmd = [iscc, f"/DMyAppVersion={__version__}"]
+    if use_onedir:
+        cmd.append("/DUseOnedir=1")
+    cmd.append(iss_path)
     res = subprocess.run(cmd, cwd=os.path.join(project_dir, "installer"))
     if res.returncode == 0:
         installer_path = os.path.join(dist_dir, "BeatVault-Setup.exe")

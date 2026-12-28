@@ -518,11 +518,11 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
-                      discover_music: async (query = '', category = 'trending', limit = 24, region = 'us') => {
+                      discover_music: async (query = '', category = 'trending', limit = 24, region = 'us', force_refresh = false) => {
                         const r = await fetch('/api/discover_music', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({query, category, limit, region})
+                          body: JSON.stringify({query, category, limit, region, force_refresh})
                         });
                         return await r.json();
                       },
@@ -531,6 +531,22 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
                           body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation})
+                        });
+                        return await r.json();
+                      },
+                      get_time_of_day_mix: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 14, region = 'us', variation = 0, hour = null) => {
+                        const r = await fetch('/api/get_time_of_day_mix', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation, hour})
+                        });
+                        return await r.json();
+                      },
+                      get_song_radio: async (seed_title = '', seed_artist = '', seed_genre = '', exclude_titles = [], limit = 45, region = 'us', mode = 'song') => {
+                        const r = await fetch('/api/get_song_radio', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({seed_title, seed_artist, seed_genre, exclude_titles, limit, region, mode})
                         });
                         return await r.json();
                       },
@@ -544,6 +560,38 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                           headers: {'Content-Type': 'application/json'},
                           body: JSON.stringify({playlists})
                         });
+                        return await r.json();
+                      },
+                      save_lyric_card_png: async (data_url, default_name = 'BeatVault-Lyric-Card.png') => {
+                        const r = await fetch('/api/save_lyric_card_png', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({data_url, default_name})
+                        });
+                        return await r.json();
+                      },
+                      toggle_pip_mode: async (enable = null) => {
+                        const r = await fetch('/api/toggle_pip_mode', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({enable})
+                        });
+                        return await r.json();
+                      },
+                      get_window_position: async () => {
+                        const r = await fetch('/api/get_window_position', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+                        return await r.json();
+                      },
+                      move_pip_window: async (target_x = null, target_y = null, dx = 0, dy = 0) => {
+                        const r = await fetch('/api/move_pip_window', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({target_x, target_y, dx, dy})
+                        });
+                        return await r.json();
+                      },
+                      nudge_window_repaint: async () => {
+                        const r = await fetch('/api/nudge_window_repaint', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
                         return await r.json();
                       },
                       clear_cache: async () => {
@@ -844,6 +892,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("category", "trending"),
                     payload.get("limit", 24),
                     payload.get("region", "us"),
+                    bool(payload.get("force_refresh", False)),
                 )
                 self._send_json(res)
 
@@ -858,12 +907,64 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 )
                 self._send_json(res)
 
+            elif parsed.path == "/api/get_time_of_day_mix":
+                res = app_api.get_time_of_day_mix(
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("limit", 14),
+                    payload.get("region", "us"),
+                    payload.get("variation", 0),
+                    payload.get("hour", None),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_song_radio":
+                res = app_api.get_song_radio(
+                    payload.get("seed_title", ""),
+                    payload.get("seed_artist", ""),
+                    payload.get("seed_genre", ""),
+                    payload.get("exclude_titles", []),
+                    payload.get("limit", 45),
+                    payload.get("region", "us"),
+                    payload.get("mode", "song"),
+                )
+                self._send_json(res)
+
             elif parsed.path == "/api/get_user_playlists":
                 res = app_api.get_user_playlists()
                 self._send_json(res)
 
             elif parsed.path == "/api/save_user_playlists":
                 res = app_api.save_user_playlists(payload.get("playlists", []))
+                self._send_json(res)
+
+            elif parsed.path == "/api/save_lyric_card_png":
+                res = app_api.save_lyric_card_png(
+                    payload.get("data_url", ""),
+                    payload.get("default_name", "BeatVault-Lyric-Card.png"),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/toggle_pip_mode":
+                res = app_api.toggle_pip_mode(payload.get("enable"))
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_window_position":
+                res = app_api.get_window_position()
+                self._send_json(res)
+
+            elif parsed.path == "/api/move_pip_window":
+                res = app_api.move_pip_window(
+                    payload.get("target_x", None),
+                    payload.get("target_y", None),
+                    payload.get("dx", 0),
+                    payload.get("dy", 0),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/nudge_window_repaint":
+                res = app_api.nudge_window_repaint()
                 self._send_json(res)
 
             elif parsed.path == "/api/clear_cache":

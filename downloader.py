@@ -23,7 +23,7 @@ except Exception as e:
 import yt_dlp
 import mutagen
 from mutagen.mp3 import MP3
-from mutagen.id3 import ID3, TIT2, TPE1, TALB, APIC, COMM
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, TCON, APIC, COMM
 
 from duplicate_detector import DuplicateDetector
 from lyrics_service import LyricsService
@@ -935,6 +935,9 @@ class DownloadWorker:
                 audio.tags.add(TPE1(encoding=3, text=artist))
             if album:
                 audio.tags.add(TALB(encoding=3, text=album))
+            raw_genre = str(track.get("genre") or "").strip()
+            if raw_genre and raw_genre.lower() not in ("music", "unknown", "unknown genre", "top charts", "single", "soundtrack", "vault local", "online", "disc", "misc", "other"):
+                audio.tags.add(TCON(encoding=3, text=raw_genre))
 
             audio.tags.add(COMM(encoding=3, lang="eng", desc="Source", text="Downloaded via BeatVault"))
 

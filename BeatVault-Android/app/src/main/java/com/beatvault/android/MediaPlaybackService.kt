@@ -76,7 +76,7 @@ class MediaPlaybackService : Service() {
         mediaSession = MediaSessionCompat(this, "BeatVaultMediaSession").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    if (!isPlaying) PlaybackCommandBus.dispatch("toggle")
+                    if (!isPlaying) PlaybackCommandBus.dispatch("play")
                 }
 
                 override fun onPause() {

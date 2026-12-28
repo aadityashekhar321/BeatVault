@@ -437,14 +437,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.8.3")
+        self.assertEqual(__version__, "1.8.4")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.3-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.3</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.3</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.3</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.4-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.4</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.4</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.4</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -592,7 +592,8 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
         self.assertIn("analyzeAudioSource(src)", self.gui_html)
         self.assertIn("decodeAudioData", self.gui_html)
         self.assertIn("unplayedIndices[this.unplayedIndices.length - 1]", self.gui_html)
-        self.assertIn("calc(100vh-235px)", self.gui_html)
+        self.assertIn("clamp(270px, calc(100vh - 385px), 372px)", self.gui_html)
+        self.assertIn("#nowPlayingLyricsCard", self.gui_html)
         self.assertNotIn("fa-microphone-slash", self.gui_html, "Dead FontAwesome class must be replaced by Material Symbols")
 
     def test_other_screens_fixes_and_sync(self):
@@ -876,7 +877,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.8.3",
+            "v1.8.4",
             "tailwind.bundle.css",
             'id="btnApplyDestFolder"',
             'id="settingsTempCacheSizeBadge"',
@@ -890,7 +891,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "save_lyrics_offset",
             "requestAnimationFrame",
         ):
-            self.assertIn(token, gui_html, f"Expected v1.8.3 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected v1.8.4 UI token missing: {token}")
 
         main_py_path = os.path.join(PROJECT_ROOT, "main.py")
         with open(main_py_path, "r", encoding="utf-8") as mf:
@@ -917,7 +918,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             shutil.rmtree(tmp_root, ignore_errors=True)
 
     def test_v181_home_discover_playlists_upnext_eq_and_conditional_inspect(self):
-        """Verify Desktop v1.8.3 Home, Discover, Playlists, Up Next queue, 5-Band EQ, conditional Inspect, and native dialogs."""
+        """Verify Desktop v1.8.4 Home, Discover, Playlists, Up Next queue, 5-Band EQ, conditional Inspect, and native dialogs."""
         with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
             gui_html = f.read()
 
@@ -950,9 +951,9 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             ".bv-match-pill",
             "--slider-progress",
             "_recVariation",
-            "v1.8.3",
+            "v1.8.4",
         ):
-            self.assertIn(token, gui_html, f"Expected Desktop v1.8.3 UI token missing: {token}")
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 UI token missing: {token}")
 
     def test_v182_player_grid_layout_eq_cors_and_home_region_sync(self):
         """Verify Desktop bottom bar 3-column CSS Grid, 5-Band EQ headroom/CORS wiring & Home region reset."""
@@ -970,8 +971,8 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             'min="-12" max="12"',
             "homeTrendingTracks",
             "_homeTrendingSeq",
-            "App.equalizer.onAudioPlay()",
-            "!App.equalizer || !App.equalizer.connected",
+            "App.equalizer.onAudioPlay(",
+            "!App.equalizer || !App.equalizer.isDeckConnected(dKey)",
         ):
             self.assertIn(token, gui_html, f"Expected Desktop layout/EQ/region token missing: {token}")
 
@@ -1166,6 +1167,482 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         modal_pos = gui_html.index('id="nowPlayingModal"')
         self.assertNotEqual(drawer_pos, -1)
         self.assertNotEqual(modal_pos, -1)
+
+    def test_v183_desktop_card_actions_hover_and_no_clipping(self):
+        """Verify Desktop card overlay actions stay hidden until hover/focus-visible and never clip on narrow cards."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        style_block = gui_html.split("<style>", 1)[1].split("</style>", 1)[0]
+        self.assertIn("container-type: inline-size;", style_block)
+        self.assertIn("left: 6px;\n      right: 6px;", style_block)
+        self.assertIn("opacity: 0;\n      pointer-events: none;", style_block)
+        self.assertIn(".group:hover .bv-card-actions", style_block)
+        self.assertIn(".group:has(:focus-visible) .bv-card-actions", style_block)
+        self.assertNotIn("opacity: 0.86;", style_block)
+        self.assertNotIn('.group:focus-within .bv-card-actions', style_block)
+        self.assertNotIn('<div class="bv-card-actions absolute bottom-2 right-2', gui_html)
+        self.assertGreaterEqual(gui_html.count('<div class="bv-card-actions">'), 4)
+
+    def test_v184_priorities_1_to_4_dual_deck_resume_radio_shuffle(self):
+        """Verify Desktop v1.8.4 Dual-Deck Audio, Session Resume, Song Radio, Time-of-Day Mix & Smart Shuffle/History."""
+        import tempfile, shutil
+        from unittest.mock import patch
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        self.assertNotIn('id="btnPlayerRadio"', gui_html)
+        self.assertNotIn('id="btnModalRadio"', gui_html)
+        for token in (
+            'id="audioPlayerB"',
+            'id="homeTimeMixSection"',
+            'id="homeTimeMixGrid"',
+            'id="btnPlayTimeMix"',
+            'id="btnRefreshTimeMix"',
+            'id="settingCrossfade"',
+            'id="settingCrossfadeValue"',
+            'id="settingGapless"',
+            'id="settingAutoplayRadio"',
+            'id="queueAutoplayToggle"',
+            "connectDeck(",
+            "setDeckGain(",
+            "fadeInAndPlay(",
+            "pauseWithFade(",
+            "_prebufferStandbyDeck(",
+            "_executeDeckTransition(",
+            "saveSessionState(",
+            "restoreSessionState(",
+            "beatvault_playback_session_v1",
+            "loadTimeOfDayMix(",
+            "startSongRadio(",
+            "maybeAutoBuildVibeQueue(",
+            "triggerEndlessAutoplay(",
+            "_getPrimaryArtist(",
+            "jumpToHistoryTrack(",
+            "Session History",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 Priority 1-4 token missing: {token}")
+
+        # Backend settings persistence + clamping + new Discover endpoints
+        tmp_root = tempfile.mkdtemp(prefix="bv_v184_desktop_")
+        try:
+            cfg_path = os.path.join(tmp_root, "settings.json")
+            with patch.object(self.api, "_get_config_path", return_value=cfg_path):
+                save_res = self.api.save_settings({
+                    "crossfade_sec": 25,
+                    "gapless_enabled": False,
+                    "autoplay_radio": False,
+                })
+                self.assertTrue(save_res.get("success"), save_res)
+                loaded = self.api.get_settings().get("settings", {})
+                self.assertEqual(loaded.get("crossfade_sec"), 12)
+                self.assertFalse(loaded.get("gapless_enabled"))
+                self.assertFalse(loaded.get("autoplay_radio"))
+
+                neg_res = self.api.save_settings({"crossfadeSec": -4, "gaplessEnabled": True, "autoplayRadio": True})
+                self.assertTrue(neg_res.get("success"))
+                loaded2 = self.api.get_settings().get("settings", {})
+                self.assertEqual(loaded2.get("crossfade_sec"), 0)
+                self.assertTrue(loaded2.get("gapless_enabled"))
+                self.assertTrue(loaded2.get("autoplay_radio"))
+
+            sample_tracks = [
+                {"id": "1", "title": "Night Drive", "artist": "Synth Artist", "album": "Neon", "genre": "Pop", "cover_url": "", "preview_url": "", "duration_sec": 210},
+                {"id": "2", "title": "Dawn Chorus", "artist": "Indie Singer", "album": "Sun", "genre": "Indie", "cover_url": "", "preview_url": "", "duration_sec": 195},
+            ]
+            with patch.object(self.api._discover_service, "get_recommendations", return_value={"success": True, "tracks": sample_tracks, "reason": "Mock"}):
+                tm = self.api.get_time_of_day_mix(seed_artists=["Synth Artist"], limit=10, region="us", hour=7)
+                self.assertTrue(tm.get("success"), tm)
+                self.assertEqual(tm.get("mix_key"), "morning")
+                self.assertTrue(len(tm.get("tracks", [])) >= 1)
+
+                sr = self.api.get_song_radio(seed_title="Night Drive", seed_artist="Synth Artist", limit=10, region="us")
+                self.assertTrue(sr.get("success"), sr)
+                self.assertIn("Night Drive", sr.get("radio_title", ""))
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+
+    def test_v184_priorities_5_to_8_and_audit_fixes(self):
+        """Verify Desktop v1.8.4 Priority 1-4 audit fixes and Priority 5-8 UI, search, playlist tools, polish & insights."""
+        import tempfile, shutil
+        from unittest.mock import patch
+        from discover_service import UserPlaylistStore
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        # Priority 1-4 audit fixes (no fetchLyrics crash, per-deck CORS guard, standby invalidation, seeking on resume)
+        self.assertNotIn("App.lyrics.fetchLyrics(nextTrack)", gui_html)
+        for token in (
+            "App.lyrics.loadForTrack(nextTrack)",
+            "canWireDeckAudio",
+            "isDeckConnected(",
+            "invalidateStandbyPreload",
+            "_pendingResume",
+            # Priority 5: Unified Search Command Palette & Right-Click Context Menu
+            'id="commandPaletteModal"',
+            'id="trackContextMenu"',
+            "App.palette",
+            "App.contextMenu",
+            "data-ctx-src",
+            # Priority 6: Full Playlist Power-Tools
+            'id="playlistDupConfirmModal"',
+            'id="playlistTrackSearchInput"',
+            'id="playlistTrackSortSelect"',
+            'id="btnPlaylistSelectMode"',
+            'id="playlistBulkBar"',
+            'id="playlistFormCoverFile"',
+            'id="playlistFormDescInput"',
+            # Priority 7: AMOLED Black, Compact Density, Adaptive Cover Accent & Resizable Sidebar
+            'id="settingAmoledMode"',
+            'id="settingCompactDensity"',
+            'id="appSidebarResizer"',
+            'id="artworkColorWash"',
+            "extractCoverAccent",
+            "initSidebarResizer",
+            # Priority 8: Local Vault Wrapped / Listening Insights
+            'id="insightsModal"',
+            'id="headerInsightsBtn"',
+            'id="btnHomeWrapped"',
+            "App.insights",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 Priority 5-8 / audit token missing: {token}")
+
+        tmp_root = tempfile.mkdtemp(prefix="bv_v184_p5_8_desk_")
+        try:
+            cfg_path = os.path.join(tmp_root, "settings.json")
+            with patch.object(self.api, "_get_config_path", return_value=cfg_path):
+                res = self.api.save_settings({
+                    "amoled_mode": True,
+                    "compact_density": True,
+                    "sidebar_width": 999,
+                })
+                self.assertTrue(res.get("success"), res)
+                loaded = self.api.get_settings().get("settings", {})
+                self.assertTrue(loaded.get("amoled_mode"))
+                self.assertTrue(loaded.get("compact_density"))
+                self.assertEqual(loaded.get("sidebar_width"), 340)
+
+                low_res = self.api.save_settings({"amoledMode": False, "compactDensity": False, "sidebarWidth": 90})
+                self.assertTrue(low_res.get("success"))
+                loaded2 = self.api.get_settings().get("settings", {})
+                self.assertFalse(loaded2.get("amoled_mode"))
+                self.assertFalse(loaded2.get("compact_density"))
+                self.assertEqual(loaded2.get("sidebar_width"), 200)
+
+            pl_path = os.path.join(tmp_root, "playlists.json")
+            store = UserPlaylistStore(pl_path)
+            saved_res = store.save([
+                {
+                    "id": "pl_test_1",
+                    "name": "Late Night Drives",
+                    "description": "Custom mix",
+                    "cover_url": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                    "tracks": [
+                        {"title": "Starlight", "artist": "M83", "duration_sec": 240, "addedAt": 1700000000123}
+                    ],
+                }
+            ])
+            saved = saved_res.get("playlists", [])
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(saved[0].get("cover_url"), "data:image/jpeg;base64,/9j/4AAQSkZJRg==")
+            self.assertEqual(saved[0]["tracks"][0].get("addedAt"), 1700000000123)
+            reloaded = UserPlaylistStore(pl_path).load()
+            self.assertEqual(reloaded[0].get("cover_url"), "data:image/jpeg;base64,/9j/4AAQSkZJRg==")
+            self.assertEqual(reloaded[0]["tracks"][0].get("addedAt"), 1700000000123)
+            # Unsafe javascript: cover URL must be rejected
+            bad_saved = store.save([
+                {"id": "pl_bad", "name": "Bad Cover", "cover_url": "javascript:alert(1)", "tracks": []}
+            ]).get("playlists", [])
+            self.assertEqual(bad_saved[0].get("cover_url", ""), "")
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+
+    def test_v184_priority_1_to_8_audit_regressions(self):
+        """Regression checks for Desktop Priority 1-8 end-to-end scan fixes."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        # Priority 1: crossfade must reset _crossfadeTriggeredSeq to 0 in loadAndPlay; fade-out resume & volume factor safety
+        self.assertNotIn("this._crossfadeTriggeredSeq = loadToken;", gui_html)
+        self.assertIn("this._crossfadeTriggeredSeq = 0;", gui_html)
+        self.assertIn("_deckGainFactors", gui_html)
+        self.assertIn("if (this.audio.paused || !this.isPlaying)", gui_html)
+
+        # Priority 2 & 3: pending resume position preservation & live autoplay setting check + loadSeq race guard
+        self.assertIn("const hasAudioSrc = Boolean(this.audio && this.audio.getAttribute('src'));", gui_html)
+        self.assertIn("const liveApOn = !App.state.settings || (App.state.settings.autoplayRadio !== false && App.state.settings.autoplay_radio !== false);", gui_html)
+        self.assertIn("if (seqAtStart !== this._loadSeq || !liveApOn) return false;", gui_html)
+
+        # Priority 5 & 7: Command Palette & Insights dialog specificity + AMOLED context menu + Ctrl+K in inputs
+        self.assertIn("dialog.bv-dialog.bv-dialog--palette", gui_html)
+        self.assertIn("dialog.bv-dialog.bv-dialog--insights", gui_html)
+        self.assertIn('html[data-amoled="true"] .bv-ctx-menu', gui_html)
+        self.assertIn("if (isDupOpen || isRstOpen || isUpdOpen || document.querySelector('dialog[open]'))", gui_html)
+
+        # Priority 6 & 8: Home custom cover pass, selection remapping on remove, Repeat-One insights session reset
+        self.assertIn("App.playlists.renderCoverHtml(pTracks, 'text-primary text-[20px]', p.cover_url || '')", gui_html)
+        self.assertIn("if (this._selectedIndices && this._selectedIndices.size > 0)", gui_html)
+        self.assertIn("if (App.insights) App.insights._activeSession = null;", gui_html)
+
+        # main.py browser fallback / HTTP route must forward force_refresh to app_api.discover_music
+        main_py_path = os.path.join(os.path.dirname(GUI_HTML_PATH), "..", "main.py")
+        with open(main_py_path, "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn('bool(payload.get("force_refresh", False))', main_src)
+        self.assertIn("discover_music: async (query = '', category = 'trending', limit = 24, region = 'us', force_refresh = false)", main_src)
+
+    def test_v184_priorities_9_and_10_lyric_cards_virtualization_and_pip(self):
+        """Verify Desktop v1.8.4 Priority 9 (Lyric Cards) & Priority 10 (Virtualization + PiP) backend and frontend contracts."""
+        import base64
+        import tempfile
+        import shutil
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        valid_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        valid_png_data_url = f"data:image/png;base64,{valid_png_b64}"
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            'id="btnOpenLyricCard"',
+            'id="lyricCardModal"',
+            'id="lyricCardPreviewCanvas"',
+            'id="lyricCardLinesPicker"',
+            "App.lyricCard",
+            'id="btnTogglePip"',
+            'id="pipMiniShell"',
+            'id="pipLiveLyric"',
+            'id="pipProgressFill"',
+            "App.player.togglePip",
+            "App.virtualList",
+            ".bv-virt-spacer",
+            ".bv-cover-blur",
+            ".bv-pip-shell.hidden",
+            "_setRadioLoadingUI",
+            "syncRadioButtonsUI",
+            "maybeAutoBuildVibeQueue",
+            "Auto Vibe Queue",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 Priority 9-10 token missing: {token}")
+
+        main_py_path = os.path.join(os.path.dirname(GUI_HTML_PATH), "..", "main.py")
+        with open(main_py_path, "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn("/api/save_lyric_card_png", main_src)
+        self.assertIn("/api/toggle_pip_mode", main_src)
+
+        orig_win = getattr(self.api, "_window", None)
+        orig_pip = getattr(self.api, "_pip_active", False)
+        tmp_dir = tempfile.mkdtemp(prefix="bv_v184_p9_10_")
+        try:
+            # 1. Browser-mode save_lyric_card_png & validation
+            self.api._window = None
+            res_fb = self.api.save_lyric_card_png(valid_png_data_url, "Test Card.png")
+            self.assertTrue(res_fb.get("success"), res_fb)
+            self.assertTrue(res_fb.get("fallback_browser_download"))
+            self.assertEqual(res_fb.get("bytes"), len(base64.b64decode(valid_png_b64)))
+
+            bad_prefix = self.api.save_lyric_card_png("data:image/jpeg;base64,/9j/4AAQ", "bad.png")
+            self.assertFalse(bad_prefix.get("success"))
+            bad_magic = self.api.save_lyric_card_png("data:image/png;base64,bm90LXBuZw==", "bad.png")
+            self.assertFalse(bad_magic.get("success"))
+
+            # 2. Native PyWebView SAVE_DIALOG atomic write
+            target_png = os.path.join(tmp_dir, "card_out.png")
+            mock_save_win = SimpleNamespace(create_file_dialog=MagicMock(return_value=[target_png]))
+            self.api._window = mock_save_win
+            res_native = self.api.save_lyric_card_png(valid_png_data_url, "Card.png")
+            self.assertTrue(res_native.get("success"), res_native)
+            self.assertTrue(os.path.isfile(target_png))
+            with open(target_png, "rb") as pf:
+                self.assertTrue(pf.read().startswith(b"\x89PNG\r\n\x1a\n"))
+
+            # 3. toggle_pip_mode browser fallback
+            self.api._window = None
+            pip_b1 = self.api.toggle_pip_mode(True)
+            self.assertTrue(pip_b1.get("success"))
+            self.assertTrue(pip_b1.get("pip_active"))
+            self.assertTrue(pip_b1.get("browser_fallback"))
+            pip_b2 = self.api.toggle_pip_mode(False)
+            self.assertTrue(pip_b2.get("success"))
+            self.assertFalse(pip_b2.get("pip_active"))
+
+            # 4. toggle_pip_mode native window geometry resize & restore
+            mock_pip_win = SimpleNamespace(
+                width=1120,
+                height=780,
+                x=50,
+                y=50,
+                on_top=False,
+                resize=MagicMock(),
+                move=MagicMock(),
+            )
+            self.api._window = mock_pip_win
+            pip_n1 = self.api.toggle_pip_mode(True)
+            self.assertTrue(pip_n1.get("success"), pip_n1)
+            self.assertTrue(pip_n1.get("pip_active"))
+            self.assertTrue(mock_pip_win.on_top)
+            mock_pip_win.resize.assert_called_with(400, 158)
+
+            pip_n2 = self.api.toggle_pip_mode(False)
+            self.assertTrue(pip_n2.get("success"), pip_n2)
+            self.assertFalse(pip_n2.get("pip_active"))
+            self.assertFalse(mock_pip_win.on_top)
+            mock_pip_win.resize.assert_called_with(1120, 780)
+        finally:
+            self.api._window = orig_win
+            self.api._pip_active = orig_pip
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_v184_queue_45_prefetch_20s_settings_insights_and_cover_proxy(self):
+        """Regression checks for 45+ Queue, 20s Pre-fetch, Settings UI/UX, Insights accuracy & remote cover proxy."""
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        import discover_service
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        # 1. Queue 45+ & 20s unconditional pre-fetch contracts
+        for token in (
+            "((isAutoExpandCtx && upcomingCount < 45) || upcomingCount <= 5)",
+            "const prefetchLeadSec = dur > 24 ? 20.5 : Math.max(6, dur * 0.65);",
+            'id="navItemInsights"',
+            'data-insights-period="today"',
+            "flushSession(reason = 'pause')",
+            "_trackIdentityKey(item)",
+            "splitArtists(raw)",
+            "shareWrappedCard()",
+            'id="settingsVaultTotalBadge"',
+            'id="settingGapless" type="checkbox" role="switch"',
+            'id="settingAutoplayRadio" type="checkbox" role="switch"',
+            'id="settingAmoledMode" type="checkbox" role="switch"',
+            'id="settingCompactDensity" type="checkbox" role="switch"',
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 upgrade token missing: {token}")
+
+        # 2. Backend /api/cover?remote= proxy & SSRF rejection
+        tiny_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        ssrf_status, _, _ = self.api.get_cover_payload("", remote_url="http://127.0.0.1:8080/secret.png")
+        self.assertEqual(ssrf_status, 404)
+
+        mock_resp = SimpleNamespace(
+            status_code=200,
+            headers={"Content-Type": "image/png"},
+            content=tiny_png,
+        )
+        unique_cover_url = f"https://is1-ssl.mzstatic.com/image/thumb/cover_{time.time_ns()}.jpg"
+        with patch("api.requests.get", return_value=mock_resp) as mget:
+            st, mime, body = self.api.get_cover_payload("", remote_url=unique_cover_url)
+            self.assertEqual(st, 200)
+            self.assertEqual(mime, "image/png")
+            self.assertEqual(body, tiny_png)
+            mget.assert_called_once()
+
+        # 3. discover_service get_song_radio fills >= 40 diverse tracks when limit=45 via mock iTunes search
+        fake_itunes = {
+            "results": [
+                {
+                    "wrapperType": "track",
+                    "kind": "song",
+                    "trackId": 1000 + i,
+                    "trackName": f"Radio Song {i}",
+                    "artistName": f"Artist {i // 2}",
+                    "collectionName": "Album Mix",
+                    "primaryGenreName": "Pop",
+                    "trackTimeMillis": 210000,
+                    "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg",
+                    "previewUrl": f"https://audio-ssl.itunes.apple.com/prev_{i}.m4a",
+                    "trackViewUrl": f"https://music.apple.com/song/{1000 + i}",
+                }
+                for i in range(60)
+            ]
+        }
+        orig_get = discover_service.requests.get
+        try:
+            discover_service.requests.get = MagicMock(
+                return_value=SimpleNamespace(status_code=200, json=lambda: fake_itunes)
+            )
+            ds = discover_service.DiscoverService()
+            radio_res = ds.get_song_radio(
+                seed_title="Seed Song",
+                seed_artist="Artist 0",
+                seed_genre="Pop",
+                exclude_titles=[],
+                limit=45,
+                region="in",
+                mode="song",
+            )
+            self.assertTrue(radio_res.get("success"), radio_res)
+            self.assertGreaterEqual(len(radio_res.get("tracks", [])), 40)
+        finally:
+            discover_service.requests.get = orig_get
+
+    def test_v184_pip_drag_restore_and_lyrics_stage_declutter(self):
+        """Verify PiP drag/unmaximize/repaint fixes and Desktop decluttered Lyrics Tune popover."""
+        from types import SimpleNamespace
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        # 1. PiP drag & black-screen restore guard contracts
+        for token in (
+            'id="pipDragHandle"',
+            "_initPipDrag() {",
+            "nudge_window_repaint",
+            "visibility: hidden !important",
+            'id="lyricsTunePopover"',
+            'id="btnFloatingResumeScroll"',
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop PiP/Lyrics fix missing: {token}")
+
+        self.assertIn("api/move_pip_window", self._read_main_py() if hasattr(self, "_read_main_py") else open(os.path.join(PROJECT_ROOT, "main.py"), encoding="utf-8").read())
+
+        # 2. Live API PiP helpers work safely even without a native WinForms HWND attached
+        fake_win = SimpleNamespace(
+            x=100,
+            y=120,
+            width=1280,
+            height=800,
+            on_top=False,
+            resized=[],
+            moved=[],
+            resize=lambda w, h: fake_win.resized.append((w, h)),
+            move=lambda x, y: fake_win.moved.append((x, y)),
+            restore=lambda: None,
+            evaluate_js=lambda _s: None,
+        )
+        orig_win = self.api._window
+        try:
+            self.api._window = fake_win
+            pos = self.api.get_window_position()
+            self.assertEqual(pos["x"], 100)
+            self.assertEqual(pos["y"], 120)
+
+            mv = self.api.move_pip_window(240, 260)
+            self.assertTrue(mv.get("success"), mv)
+            self.assertIn((240, 260), fake_win.moved)
+
+            pip_on = self.api.toggle_pip_mode(True)
+            self.assertTrue(pip_on.get("success"), pip_on)
+            self.assertTrue(pip_on.get("pip_active"))
+
+            pip_off = self.api.toggle_pip_mode(False)
+            self.assertTrue(pip_off.get("success"), pip_off)
+            self.assertFalse(pip_off.get("pip_active"))
+
+            rep = self.api.nudge_window_repaint()
+            self.assertTrue(rep.get("success"), rep)
+        finally:
+            self.api._window = orig_win
 
 
 if __name__ == "__main__":

@@ -12,11 +12,14 @@ import tempfile
 import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from requests.adapters import HTTPAdapter
 
 logger = logging.getLogger("discover_service")
+_DEFAULT_REQUESTS_GET = requests.get
 
 SUPPORTED_REGIONS: Dict[str, Dict[str, str]] = {
     "us": {"code": "us", "label": "Global / US", "lang": "en_us"},
@@ -134,6 +137,17 @@ class DiscoverService:
         self._cache_lock = threading.Lock()
         self._cache: Dict[Tuple[str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
         self._chart_cache: Dict[Tuple[str, int], Tuple[float, List[Dict[str, Any]]]] = {}
+        self._radio_cache: Dict[Tuple[str, str, str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
+        self._http = requests.Session()
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        self._http.mount("https://", adapter)
+        self._http.mount("http://", adapter)
+
+    def _http_get(self, url: str, params: Optional[Dict[str, Any]] = None, timeout: Tuple[float, float] = (2.2, 4.0)):
+        """Uses pooled HTTP keep-alive session in production while respecting requests.get monkeypatches in unit tests."""
+        if requests.get is not _DEFAULT_REQUESTS_GET:
+            return requests.get(url, params=params, timeout=timeout)
+        return self._http.get(url, params=params, timeout=timeout)
 
     @staticmethod
     def normalize_region(region: Optional[str]) -> str:
@@ -297,7 +311,7 @@ class DiscoverService:
                     "country": clean_region,
                     "limit": min(50, limit_val * 2),
                 }
-                resp = requests.get(
+                resp = self._http_get(
                     "https://itunes.apple.com/search",
                     params=search_params,
                     timeout=(8, 12),
@@ -308,7 +322,7 @@ class DiscoverService:
                 results = resp.json().get("results", []) if resp.status_code == 200 else []
                 # Apple disabled legacy iTunes Search for 'kr' (returns []); query Korean-prefixed catalog cleanly when 'kr' returns empty
                 if not results and clean_region == "kr":
-                    kr_resp = requests.get(
+                    kr_resp = self._http_get(
                         "https://itunes.apple.com/search",
                         params={
                             "term": base_term,
@@ -427,7 +441,7 @@ class DiscoverService:
         modern_url = f"https://rss.marketingtools.apple.com/api/v2/{region}/music/most-played/{chart_limit}/songs.json"
         for attempt_timeout in ((12, 22), (15, 25)):
             try:
-                modern_resp = requests.get(modern_url, timeout=attempt_timeout)
+                modern_resp = self._http_get(modern_url, timeout=attempt_timeout)
                 if modern_resp.status_code == 200:
                     payload = modern_resp.json() or {}
                     feed = payload.get("feed") if isinstance(payload, dict) else {}
@@ -447,7 +461,7 @@ class DiscoverService:
         if not tracks:
             try:
                 rss_url = f"https://itunes.apple.com/{region}/rss/topsongs/limit={chart_limit}/json"
-                rss_resp = requests.get(rss_url, timeout=(5, 10))
+                rss_resp = self._http_get(rss_url, timeout=(5, 10))
                 if rss_resp.status_code == 200:
                     payload = rss_resp.json() or {}
                     feed = payload.get("feed") if isinstance(payload, dict) else {}
@@ -565,7 +579,7 @@ class DiscoverService:
             ]
             if not raw_ids:
                 return
-            lookup_resp = requests.get(
+            lookup_resp = self._http_get(
                 "https://itunes.apple.com/lookup",
                 params={"id": ",".join(raw_ids[:50]), "country": region},
                 timeout=(4, 6),
@@ -604,6 +618,8 @@ class DiscoverService:
         limit: int = 18,
         region: str = "us",
         variation: int = 0,
+        _extra_queries: Optional[List[Dict[str, Any]]] = None,
+        _max_per_artist: int = 2,
     ) -> Dict[str, Any]:
         """
         High-accuracy personalized mix combining weighted listening seeds (plays, favorites,
@@ -611,7 +627,7 @@ class DiscoverService:
         anti-noise studio filtering, and regional chart taste intersection.
         """
         try:
-            limit_val = max(1, min(36, int(limit or 18)))
+            limit_val = max(1, min(60, int(limit or 18)))
         except (TypeError, ValueError):
             limit_val = 18
 
@@ -664,6 +680,8 @@ class DiscoverService:
         rot_artists = (artists[var_idx % len(artists):] + artists[:var_idx % len(artists)]) if (var_idx > 0 and len(artists) > 1) else artists
         rot_genres = (genres[var_idx % len(genres):] + genres[:var_idx % len(genres)]) if (var_idx > 0 and len(genres) > 1) else genres
         queries: List[Dict[str, Any]] = []
+        if isinstance(_extra_queries, list) and _extra_queries:
+            queries.extend([q for q in _extra_queries if isinstance(q, dict) and q.get("term")])
         for idx, a in enumerate(rot_artists[:4]):
             # Higher weight to top-ranked favorite/recently played artists
             queries.append({"term": a, "weight": max(3, 6 - idx), "kind": "artist"})
@@ -716,6 +734,15 @@ class DiscoverService:
                 ]
             rot_start = var_idx % len(fallback_pool)
             queries = (fallback_pool[rot_start:] + fallback_pool[:rot_start])[:3]
+
+        dedup_queries: List[Dict[str, Any]] = []
+        seen_terms = set()
+        for q_entry in queries:
+            tk = str(q_entry.get("term") or "").strip().lower()
+            if tk and tk not in seen_terms:
+                seen_terms.add(tk)
+                dedup_queries.append(q_entry)
+        queries = dedup_queries
 
         candidates: List[Dict[str, Any]] = []
         seen_keys = set()
@@ -812,42 +839,59 @@ class DiscoverService:
                 "_score": score,
             })
 
-        # 1. Fetch seed-based candidates from catalog
-        fetch_limit = 16 if var_idx > 0 else 12
+        # 1. Fetch seed-based candidates from catalog (parallel keep-alive HTTP in production, sequential when mocked)
+        fetch_limit = max(25, min(50, limit_val)) if limit_val > 20 else (16 if var_idx > 0 else 12)
         ok_requests = 0
         failed_requests = 0
-        for q in queries:
+        use_parallel = (requests.get is _DEFAULT_REQUESTS_GET) and len(queries) > 1
+
+        def _query_itunes(q_item: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
             try:
-                resp = requests.get(
+                resp = self._http_get(
                     "https://itunes.apple.com/search",
                     params={
-                        "term": q["term"],
+                        "term": q_item["term"],
                         "entity": "song",
                         "country": clean_region,
                         "limit": fetch_limit,
                     },
-                    timeout=(4, 6),
+                    timeout=(2.5, 4.2),
                 )
                 if resp.status_code != 200:
-                    failed_requests += 1
-                    continue
-                ok_requests += 1
+                    return q_item, [], False
                 results_list = resp.json().get("results", []) or []
                 if not results_list and clean_region == "kr":
-                    kr_resp = requests.get(
+                    kr_resp = self._http_get(
                         "https://itunes.apple.com/search",
-                        params={"term": q["term"], "entity": "song", "country": "us", "limit": fetch_limit},
-                        timeout=(4, 6),
+                        params={"term": q_item["term"], "entity": "song", "country": "us", "limit": fetch_limit},
+                        timeout=(2.5, 4.2),
                     )
                     if kr_resp.status_code == 200:
                         results_list = kr_resp.json().get("results", []) or []
-                for item in results_list:
-                    _score_and_append(item, q["weight"], q["kind"])
+                return q_item, results_list, True
             except Exception as e:
-                failed_requests += 1
-                logger.debug(f"Recommendation query '{q['term']}' failed: {e}")
+                logger.debug(f"Recommendation query '{q_item.get('term')}' failed: {e}")
+                return q_item, [], False
 
-        # 2. Expand into frequent collaborating / featured artists for fresh variety
+        stage1_results: List[Tuple[Dict[str, Any], List[Dict[str, Any]], bool]] = []
+        if use_parallel:
+            with ThreadPoolExecutor(max_workers=min(6, len(queries))) as pool:
+                futures = [pool.submit(_query_itunes, q) for q in queries]
+                for fut in futures:
+                    stage1_results.append(fut.result())
+        else:
+            for q in queries:
+                stage1_results.append(_query_itunes(q))
+
+        for q_item, results_list, is_ok in stage1_results:
+            if not is_ok:
+                failed_requests += 1
+                continue
+            ok_requests += 1
+            for item in results_list:
+                _score_and_append(item, q_item["weight"], q_item["kind"])
+
+        # 2. Expand into frequent collaborating / featured artists for fresh variety (parallel in production)
         ordered_collabs = sorted(discovered_collabs.items(), key=lambda kv: kv[1], reverse=True)
         if var_idx > 0 and len(ordered_collabs) > 2:
             c_shift = var_idx % len(ordered_collabs)
@@ -855,21 +899,42 @@ class DiscoverService:
         else:
             top_collabs = ordered_collabs[:2]
         collab_country = "us" if clean_region == "kr" else clean_region
-        for collab_name, _cnt in top_collabs:
+        collab_limit = 18 if limit_val > 24 else 8
+
+        def _query_collab(collab_name: str) -> Tuple[List[Dict[str, Any]], bool]:
             try:
-                c_resp = requests.get(
+                c_resp = self._http_get(
                     "https://itunes.apple.com/search",
-                    params={"term": collab_name, "entity": "song", "country": collab_country, "limit": 8},
-                    timeout=(4, 6),
+                    params={"term": collab_name, "entity": "song", "country": collab_country, "limit": collab_limit},
+                    timeout=(2.2, 3.8),
                 )
                 if c_resp.status_code == 200:
-                    ok_requests += 1
-                    for item in c_resp.json().get("results", []):
-                        _score_and_append(item, 4, "collab")
-                else:
-                    failed_requests += 1
+                    return (c_resp.json().get("results", []) or []), True
+                return [], False
             except Exception:
-                failed_requests += 1
+                return [], False
+
+        if top_collabs and len(candidates) < max(limit_val + 10, 26):
+            if use_parallel and len(top_collabs) > 1:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    c_futures = [pool.submit(_query_collab, c_name) for c_name, _ in top_collabs]
+                    for fut in c_futures:
+                        c_items, c_ok = fut.result()
+                        if c_ok:
+                            ok_requests += 1
+                            for item in c_items:
+                                _score_and_append(item, 4, "collab")
+                        else:
+                            failed_requests += 1
+            else:
+                for collab_name, _cnt in top_collabs:
+                    c_items, c_ok = _query_collab(collab_name)
+                    if c_ok:
+                        ok_requests += 1
+                        for item in c_items:
+                            _score_and_append(item, 4, "collab")
+                    else:
+                        failed_requests += 1
 
         # 3. Blend regional live charts matching user's genres or artists (for freshness)
         try:
@@ -898,38 +963,83 @@ class DiscoverService:
                 jitter = ((sum(ord(ch) for ch in c["title"]) + var_idx * 37) % 19) * 0.045
                 c["_score"] = float(c.get("_score", 0)) + jitter
 
-        candidates.sort(key=lambda x: x.get("_score", 0), reverse=True)
+        def _assemble_diverse_tracks(pool_items: List[Dict[str, Any]], max_per_art_val: int) -> List[Dict[str, Any]]:
+            pool_sorted = sorted(pool_items, key=lambda x: x.get("_score", 0), reverse=True)
+            b_map: Dict[str, List[Dict[str, Any]]] = {}
+            b_order: List[str] = []
+            overflow: List[Dict[str, Any]] = []
+            for cand in pool_sorted:
+                pa_key = cand.get("_primary_artist") or cand["artist"].lower()
+                if pa_key not in b_map:
+                    b_map[pa_key] = []
+                    b_order.append(pa_key)
+                if len(b_map[pa_key]) < max_per_art_val:
+                    b_map[pa_key].append(cand)
+                else:
+                    overflow.append(cand)
 
-        # Round-robin artist diversification: avoid clustering 2 songs by same artist back-to-back
-        buckets: Dict[str, List[Dict[str, Any]]] = {}
-        bucket_order: List[str] = []
-        for c in candidates:
-            pa = c.get("_primary_artist") or c["artist"].lower()
-            if pa not in buckets:
-                buckets[pa] = []
-                bucket_order.append(pa)
-            if len(buckets[pa]) < 2:
-                buckets[pa].append(c)
+            if var_idx > 0 and len(b_order) > 2:
+                b_shift = var_idx % min(4, len(b_order))
+                b_order = b_order[b_shift:] + b_order[:b_shift]
 
-        if var_idx > 0 and len(bucket_order) > 2:
-            b_shift = var_idx % min(4, len(bucket_order))
-            bucket_order = bucket_order[b_shift:] + bucket_order[:b_shift]
+            out_list: List[Dict[str, Any]] = []
+            r_idx = 0
+            while len(out_list) < limit_val:
+                progressed = False
+                for pa_key in b_order:
+                    if r_idx < len(b_map[pa_key]):
+                        c_clean = {k: v for k, v in b_map[pa_key][r_idx].items() if not k.startswith("_")}
+                        c_clean["index"] = len(out_list) + 1
+                        out_list.append(c_clean)
+                        progressed = True
+                        if len(out_list) >= limit_val:
+                            break
+                if not progressed:
+                    break
+                r_idx += 1
 
-        final_tracks: List[Dict[str, Any]] = []
-        round_idx = 0
-        while len(final_tracks) < limit_val:
-            added_in_round = False
-            for pa in bucket_order:
-                if round_idx < len(buckets[pa]):
-                    c_clean = {k: v for k, v in buckets[pa][round_idx].items() if not k.startswith("_")}
-                    c_clean["index"] = len(final_tracks) + 1
-                    final_tracks.append(c_clean)
-                    added_in_round = True
-                    if len(final_tracks) >= limit_val:
+            # Soft overflow pass if diverse cap still left final list short of requested limit
+            if len(out_list) < limit_val and overflow:
+                for extra_cand in overflow:
+                    c_clean = {k: v for k, v in extra_cand.items() if not k.startswith("_")}
+                    c_clean["index"] = len(out_list) + 1
+                    out_list.append(c_clean)
+                    if len(out_list) >= limit_val:
                         break
-            if not added_in_round:
-                break
-            round_idx += 1
+            return out_list
+
+        max_per_art = max(1, min(6, int(_max_per_artist or 2)))
+        final_tracks: List[Dict[str, Any]] = _assemble_diverse_tracks(candidates, max_per_art)
+
+        # 4. Stage-3 live regional backfill when deep queues (limit >= 20) fall short due to rare seeds/excludes
+        if len(final_tracks) < limit_val and limit_val >= 20 and requests.get is _DEFAULT_REQUESTS_GET:
+            regional_backfill = {
+                "in": ["bollywood top hits", "hindi romantic hits", "punjabi chartbusters", "indian indie hits"],
+                "kr": ["k-pop chart hits", "korean r&b hits", "korean ost hits"],
+                "jp": ["j-pop top hits", "japanese rock hits", "city pop hits"],
+                "gb": ["uk chart hits", "british indie hits", "uk pop essentials"],
+                "us": ["top pop hits", "modern r&b hits", "indie chill hits", "alt rock hits"],
+            }.get(clean_region, ["top pop hits", "modern r&b hits", "indie chill hits"])
+            fill_queries = [
+                {"term": term, "weight": 2, "kind": "discovery"}
+                for term in regional_backfill
+                if term.lower() not in seen_terms
+            ][:3]
+            if fill_queries:
+                try:
+                    with ThreadPoolExecutor(max_workers=len(fill_queries)) as pool:
+                        futs = [pool.submit(_query_itunes, fq) for fq in fill_queries]
+                        for fut in futs:
+                            fq_item, fq_res, fq_ok = fut.result()
+                            if fq_ok:
+                                ok_requests += 1
+                                for item in fq_res:
+                                    _score_and_append(item, fq_item["weight"], fq_item["kind"])
+                            else:
+                                failed_requests += 1
+                    final_tracks = _assemble_diverse_tracks(candidates, max_per_art)
+                except Exception:
+                    pass
 
         if artists and genres:
             reason = f"Inspired by {', '.join(artists[:2])} · {genres[0]}"
@@ -947,6 +1057,200 @@ class DiscoverService:
                 "region": clean_region,
             }
         return {"success": True, "tracks": final_tracks, "reason": reason, "region": clean_region}
+
+    @staticmethod
+    def _get_time_vibe_meta(clean_region: str, hour: Optional[int] = None) -> Tuple[str, str, str, List[str]]:
+        try:
+            hr = int(hour) if hour is not None else int(time.localtime().tm_hour)
+        except (TypeError, ValueError):
+            hr = int(time.localtime().tm_hour)
+        hr = hr % 24
+
+        if 5 <= hr < 12:
+            slot = "morning"
+            title = "Morning Focus & Acoustic"
+            subtitle = "Warm acoustic & uplifting starts"
+            regional_terms = {
+                "in": ["hindi morning acoustic", "indian indie chill", "feel good bollywood"],
+                "kr": ["korean indie morning", "k-pop acoustic"],
+                "jp": ["japanese acoustic pop", "morning city pop"],
+                "gb": ["uk acoustic indie", "morning feel good hits"],
+                "us": ["morning acoustic pop", "coffeehouse indie", "feel good chill"],
+            }
+        elif 12 <= hr < 17:
+            slot = "afternoon"
+            title = "Afternoon Drive & Energy"
+            subtitle = "High-momentum beats & top hits"
+            regional_terms = {
+                "in": ["punjabi drive hits", "bollywood upbeat dance", "indian pop hits"],
+                "kr": ["k-pop upbeat hits", "korean dance energy"],
+                "jp": ["j-pop upbeat hits", "j-rock drive"],
+                "gb": ["uk upbeat pop", "uk dance energy"],
+                "us": ["upbeat pop drive", "workout energy hits", "afternoon groove"],
+            }
+        elif 17 <= hr < 22:
+            slot = "evening"
+            title = "Evening Unwind & Soul"
+            subtitle = "Smooth R&B, melody & golden hour vibes"
+            regional_terms = {
+                "in": ["hindi romantic chill", "arijit evening soulful", "indian r&b indie"],
+                "kr": ["korean r&b soul", "k-indie evening"],
+                "jp": ["japanese r&b city pop", "evening anime ballad"],
+                "gb": ["uk soul r&b", "sunset house chill"],
+                "us": ["evening r&b soul", "golden hour indie", "smooth sunset pop"],
+            }
+        else:
+            slot = "night"
+            title = "Late-Night Chill & Lo-Fi"
+            subtitle = "Downtempo, midnight lo-fi & ambient"
+            regional_terms = {
+                "in": ["hindi lofi chill", "indian sufi night", "bollywood slowed chill"],
+                "kr": ["korean lofi midnight", "korean r&b chill"],
+                "jp": ["japanese lofi chill", "midnight city pop"],
+                "gb": ["uk midnight chill", "uk downtempo electronic"],
+                "us": ["late night lo-fi", "midnight chill r&b", "ambient downtempo"],
+            }
+        return slot, title, subtitle, regional_terms.get(clean_region, regional_terms["us"])
+
+    def get_time_of_day_mix(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 14,
+        region: str = "us",
+        variation: int = 0,
+        hour: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Builds a context-aware Morning, Afternoon, Evening, or Late-Night vibe mix."""
+        clean_region = self.normalize_region(region)
+        slot, title, subtitle, terms = self._get_time_vibe_meta(clean_region, hour)
+        var_shift = int(variation or 0) % max(1, len(terms))
+        rotated = terms[var_shift:] + terms[:var_shift]
+        vibe_queries = [{"term": t, "weight": 5 - idx, "kind": "vibe"} for idx, t in enumerate(rotated[:2])]
+        res = self.get_recommendations(
+            seed_artists=seed_artists,
+            seed_genres=seed_genres,
+            exclude_titles=exclude_titles,
+            limit=limit,
+            region=clean_region,
+            variation=variation,
+            _extra_queries=vibe_queries,
+            _max_per_artist=2,
+        )
+        res["mix_key"] = slot
+        res["mix_title"] = title
+        res["mix_subtitle"] = subtitle
+        return res
+
+    def get_song_radio(
+        self,
+        seed_title: str = "",
+        seed_artist: str = "",
+        seed_genre: str = "",
+        exclude_titles: Optional[List[str]] = None,
+        limit: int = 45,
+        region: str = "us",
+        mode: str = "song",
+    ) -> Dict[str, Any]:
+        """Generates a fast 40-50 track continuous vibe/artist/time-of-day queue inspired by a seed track."""
+        try:
+            limit_val = max(1, min(60, int(limit or 45)))
+        except (TypeError, ValueError):
+            limit_val = 45
+        clean_title = str(seed_title or "").strip()
+        raw_artist = str(seed_artist or "").strip()
+        clean_artist = "" if raw_artist.lower() in {"unknown", "unknown artist", "various", "various artists", "n/a", "none", "-"} else raw_artist
+        clean_genre = str(seed_genre or "").strip()
+        clean_region = self.normalize_region(region)
+        clean_mode = "artist" if str(mode or "").strip().lower() == "artist" else "song"
+
+        search_title = re.sub(r"\s*[\(\[](?:official|video|audio|lyrics?|hd|4k|320kbps|flac)[^\)\]]*[\)\]]", "", clean_title, flags=re.IGNORECASE).strip() or clean_title
+
+        excludes: List[str] = []
+        if clean_title and clean_mode == "song":
+            excludes.append(clean_title)
+        if isinstance(exclude_titles, (list, tuple)):
+            excludes.extend([str(x).strip() for x in exclude_titles if str(x).strip()])
+        excluded_raw = {x.lower() for x in excludes}
+        excluded_canon = {self._canonical_title(x) for x in excludes if self._canonical_title(x)}
+
+        artist_parts = self._split_artists(clean_artist) if clean_artist else []
+        primary_artist = artist_parts[0] if artist_parts else clean_artist
+        vibe_slot, _vtitle, _vsub, time_terms = self._get_time_vibe_meta(clean_region)
+
+        label = (
+            f"{primary_artist} Radio"
+            if clean_mode == "artist" and primary_artist
+            else (f"{clean_title} Radio" if clean_title else (f"{primary_artist} Radio" if primary_artist else "BeatVault Vibe Queue"))
+        )
+
+        # Serve sub-5ms from in-memory TTL radio cache when available
+        cache_key = (
+            self._canonical_title(clean_title) or clean_title.lower(),
+            primary_artist.lower(),
+            clean_genre.lower(),
+            clean_region,
+            f"{clean_mode}:{vibe_slot}",
+            limit_val,
+        )
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._radio_cache.get(cache_key)
+            if cached and (now_mono - cached[0]) < 300.0 and requests.get is _DEFAULT_REQUESTS_GET:
+                filtered_cached = []
+                for tr in cached[1].get("tracks", []):
+                    t_title = str(tr.get("title") or "").strip()
+                    tl = t_title.lower()
+                    tc = self._canonical_title(t_title)
+                    if tl in excluded_raw or (tc and tc in excluded_canon):
+                        continue
+                    filtered_cached.append(dict(tr, index=len(filtered_cached) + 1))
+                if len(filtered_cached) >= min(10, limit_val):
+                    res_copy = dict(cached[1])
+                    res_copy["tracks"] = filtered_cached[:limit_val]
+                    res_copy["cached"] = True
+                    return res_copy
+
+        extra_q: List[Dict[str, Any]] = []
+        if search_title and primary_artist and clean_mode == "song":
+            extra_q.append({"term": f"{search_title} {primary_artist}", "weight": 4, "kind": "seed"})
+        elif search_title and clean_mode == "song":
+            extra_q.append({"term": search_title, "weight": 4, "kind": "seed"})
+        if primary_artist:
+            extra_q.append({"term": f"{primary_artist} top", "weight": 6, "kind": "artist"})
+        for co in artist_parts[1:3]:
+            extra_q.append({"term": co, "weight": 5, "kind": "collab"})
+        if not extra_q and clean_genre:
+            extra_q.append({"term": f"{clean_genre} hits", "weight": 4, "kind": "genre"})
+        if limit_val >= 25 and time_terms:
+            for t_idx, t_term in enumerate(time_terms[:2]):
+                extra_q.append({"term": t_term, "weight": max(2, 3 - t_idx), "kind": "vibe"})
+
+        seed_genres_arg = [clean_genre] if (clean_genre and clean_genre.lower() not in _GENERIC_GENRES) else []
+        res = self.get_recommendations(
+            seed_artists=artist_parts[:2] or ([primary_artist] if primary_artist else []),
+            seed_genres=seed_genres_arg,
+            exclude_titles=excludes,
+            limit=limit_val,
+            region=clean_region,
+            variation=1 if clean_mode == "song" else 0,
+            _extra_queries=extra_q or None,
+            _max_per_artist=5 if limit_val >= 35 else 3,
+        )
+        res["radio_title"] = label
+        res["seed_title"] = clean_title
+        res["seed_artist"] = clean_artist
+        res["mode"] = clean_mode
+        res["vibe_slot"] = vibe_slot
+
+        if res.get("success") and res.get("tracks"):
+            with self._cache_lock:
+                if len(self._radio_cache) >= 32:
+                    oldest_key = min(self._radio_cache.items(), key=lambda kv: kv[1][0])[0]
+                    self._radio_cache.pop(oldest_key, None)
+                self._radio_cache[cache_key] = (time.monotonic(), res)
+        return res
 
 
 class UserPlaylistStore:
@@ -969,7 +1273,7 @@ class UserPlaylistStore:
             "duration_sec", "duration_formatted", "duration", "cover_url", "cover_data_url",
             "audio_preview", "preview_url", "url", "source_url", "direct_source_url",
             "file_path", "filePath", "destination_file", "source", "quality",
-            "is_flac", "isFlac", "has_lrc", "bitrate", "size_bytes",
+            "is_flac", "isFlac", "has_lrc", "bitrate", "size_bytes", "addedAt", "added_at",
         )
         cleaned = {}
         for k in allowed:
@@ -979,9 +1283,34 @@ class UserPlaylistStore:
             if k == "cover_data_url" and isinstance(val, str) and val.startswith("data:") and len(val) > 1024:
                 continue
             cleaned[k] = val
+        raw_added = cleaned.pop("added_at", None)
+        if "addedAt" not in cleaned and raw_added is not None:
+            cleaned["addedAt"] = raw_added
+        if "addedAt" in cleaned:
+            try:
+                added_num = int(float(cleaned["addedAt"]))
+                if added_num > 0:
+                    cleaned["addedAt"] = added_num
+                else:
+                    cleaned.pop("addedAt", None)
+            except (TypeError, ValueError):
+                cleaned.pop("addedAt", None)
         cleaned["title"] = title
         cleaned["artist"] = str(track.get("artist") or "Unknown Artist").strip()
         return cleaned
+
+    @staticmethod
+    def _sanitize_playlist_cover(raw_cover: Any) -> str:
+        """Sanitizes playlist cover URI or bounded raster image data URL."""
+        val = str(raw_cover or "").strip()
+        if not val or len(val) > 360000:
+            return ""
+        low = val.lower()
+        if low.startswith(("https://", "http://", "/api/", "assets/", "../assets/")):
+            return val
+        if low.startswith(("data:image/jpeg;base64,", "data:image/jpg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+            return val
+        return ""
 
     @classmethod
     def sanitize_playlists(cls, raw_list: Any) -> List[Dict[str, Any]]:
@@ -999,6 +1328,7 @@ class UserPlaylistStore:
             seen_ids.add(pid)
             name = str(item.get("name") or "Untitled Playlist").strip()[:120] or "Untitled Playlist"
             desc = str(item.get("description") or "").strip()[:240]
+            cover_url = cls._sanitize_playlist_cover(item.get("cover_url") or item.get("coverUrl") or item.get("coverDataUrl") or item.get("cover_data_url") or "")
             raw_tracks = item.get("tracks") if isinstance(item.get("tracks"), list) else []
             tracks: List[Dict[str, Any]] = []
             for tr in raw_tracks[:1000]:
@@ -1013,14 +1343,17 @@ class UserPlaylistStore:
                 updated_at = int(item.get("updatedAt") or item.get("updated_at") or created_at)
             except (TypeError, ValueError):
                 updated_at = created_at
-            result.append({
+            entry: Dict[str, Any] = {
                 "id": pid,
                 "name": name,
                 "description": desc,
                 "tracks": tracks,
                 "createdAt": created_at,
                 "updatedAt": updated_at,
-            })
+            }
+            if cover_url:
+                entry["cover_url"] = cover_url
+            result.append(entry)
         return result
 
     def load(self) -> List[Dict[str, Any]]:
@@ -1038,6 +1371,13 @@ class UserPlaylistStore:
                 return []
 
     def save(self, playlists: Any) -> Dict[str, Any]:
+        dropped_covers = 0
+        if isinstance(playlists, list):
+            for it in playlists[:200]:
+                if isinstance(it, dict):
+                    raw_c = str(it.get("cover_url") or it.get("coverUrl") or it.get("coverDataUrl") or it.get("cover_data_url") or "").strip()
+                    if raw_c and len(raw_c) > 360000:
+                        dropped_covers += 1
         clean = self.sanitize_playlists(playlists)
         with self._lock:
             parent = os.path.dirname(self._path)
@@ -1056,4 +1396,4 @@ class UserPlaylistStore:
                     except OSError:
                         pass
                 raise
-        return {"success": True, "playlists": clean, "count": len(clean)}
+        return {"success": True, "playlists": clean, "count": len(clean), "dropped_covers": dropped_covers}

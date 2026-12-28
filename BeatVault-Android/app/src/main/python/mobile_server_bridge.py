@@ -310,11 +310,31 @@ class BeatVaultLocalRouter:
             return (416, 0, -1)
         return (206, start, min(end, file_size - 1))
 
-    def _find_or_extract_cover(self, raw_path: str) -> Optional[Tuple[bytes, str]]:
+    def _find_or_extract_cover(self, raw_path: str, remote_url: str = "") -> Optional[Tuple[bytes, str]]:
+        if remote_url and _is_safe_remote_cover_url(remote_url):
+            remote_key = f"remote|{remote_url}"
+            cached_remote = self.api.get_cached_cover(remote_key)
+            if cached_remote:
+                return cached_remote
+            try:
+                r = requests.get(remote_url, timeout=3.5)
+                if r.status_code == 200 and r.content and len(r.content) <= 10 * 1024 * 1024:
+                    ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                    if ctype.startswith("image/"):
+                        self.api.save_cached_cover(remote_key, r.content, ctype)
+                        return (r.content, ctype)
+            except Exception:
+                pass
+            return None
         if raw_path:
             cached_cover = self.api.get_cached_cover(raw_path)
             if cached_cover:
                 return cached_cover
+            if raw_path.startswith("content://"):
+                native_cover = ffmpeg_bridge.extract_uri_cover_bytes(raw_path)
+                if native_cover and native_cover[0]:
+                    self.api.save_cached_cover(raw_path, native_cover[0], native_cover[1])
+                    return native_cover
         resolved_file = self.resolve_readable_path(raw_path)
         if resolved_file and os.path.isfile(resolved_file):
             cover = self.api.extract_embedded_cover_bytes(resolved_file)
@@ -323,13 +343,12 @@ class BeatVaultLocalRouter:
                 return cover
         return None
 
-    def get_cover_payload(self, raw_path: str) -> Tuple[int, str, bytes]:
-        cover = self._find_or_extract_cover(raw_path)
+    def get_cover_payload(self, raw_path: str, remote_url: str = "") -> Tuple[int, str, bytes]:
+        cover = self._find_or_extract_cover(raw_path, remote_url=remote_url)
         if cover:
             img_bytes, mime = cover
             return (200, mime, img_bytes)
-        fallback = self.read_static("assets/icon_transparent.png") or b""
-        return (200 if fallback else 404, "image/png", fallback)
+        return (404, "application/json", b'{"found":false}')
 
     def dispatch_api(self, method: str, path_with_query: str, body_json: str = "") -> Tuple[int, Any]:
         parsed = urlparse(path_with_query or "/")
@@ -501,6 +520,32 @@ class BeatVaultLocalRouter:
                         payload.get("variation", 0),
                     ),
                 )
+            if route == "/api/get_time_of_day_mix":
+                return (
+                    200,
+                    api.get_time_of_day_mix(
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("limit", 14),
+                        payload.get("region", "us"),
+                        payload.get("variation", 0),
+                        payload.get("hour", None),
+                    ),
+                )
+            if route == "/api/get_song_radio":
+                return (
+                    200,
+                    api.get_song_radio(
+                        payload.get("seed_title", ""),
+                        payload.get("seed_artist", ""),
+                        payload.get("seed_genre", ""),
+                        payload.get("exclude_titles", []),
+                        payload.get("limit", 45),
+                        payload.get("region", "us"),
+                        payload.get("mode", "song"),
+                    ),
+                )
             if route == "/api/get_user_playlists":
                 return (200, api.get_user_playlists())
             if route == "/api/save_user_playlists":
@@ -581,11 +626,11 @@ def resolve_stream_path(raw_path: str) -> str:
     return router.resolve_readable_path(raw_path) or ""
 
 
-def get_cover_payload_json(raw_path: str) -> str:
+def get_cover_payload_json(raw_path: str, remote_url: str = "") -> str:
     router = _router_instance
     if router is None:
         return json.dumps({"found": False})
-    cover = router._find_or_extract_cover(raw_path)
+    cover = router._find_or_extract_cover(raw_path, remote_url=remote_url)
     if cover:
         img_bytes, mime = cover
         return json.dumps({
