@@ -1294,8 +1294,8 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             'id="playlistBulkBar"',
             'id="playlistFormCoverFile"',
             'id="playlistFormDescInput"',
-            # Priority 7: AMOLED Black, Compact Density, Adaptive Cover Accent & Resizable Sidebar
-            'id="settingAmoledMode"',
+            # Priority 7: Permanent AMOLED Black, Compact Density, Adaptive Cover Accent & Resizable Sidebar
+            'data-amoled="true"',
             'id="settingCompactDensity"',
             'id="appSidebarResizer"',
             'id="artworkColorWash"',
@@ -1308,6 +1308,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "App.insights",
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 Priority 5-8 / audit token missing: {token}")
+        self.assertNotIn('id="settingAmoledMode"', gui_html)
 
         tmp_root = tempfile.mkdtemp(prefix="bv_v184_p5_8_desk_")
         try:
@@ -1327,7 +1328,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
                 low_res = self.api.save_settings({"amoledMode": False, "compactDensity": False, "sidebarWidth": 90})
                 self.assertTrue(low_res.get("success"))
                 loaded2 = self.api.get_settings().get("settings", {})
-                self.assertFalse(loaded2.get("amoled_mode"))
+                self.assertTrue(loaded2.get("amoled_mode"))
                 self.assertFalse(loaded2.get("compact_density"))
                 self.assertEqual(loaded2.get("sidebar_width"), 200)
 
@@ -1521,10 +1522,10 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             'id="settingsVaultTotalBadge"',
             'id="settingGapless" type="checkbox" role="switch"',
             'id="settingAutoplayRadio" type="checkbox" role="switch"',
-            'id="settingAmoledMode" type="checkbox" role="switch"',
             'id="settingCompactDensity" type="checkbox" role="switch"',
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 upgrade token missing: {token}")
+        self.assertNotIn('id="settingAmoledMode"', gui_html)
 
         # 2. Backend /api/cover?remote= proxy & SSRF rejection
         tiny_png = (
@@ -1597,12 +1598,18 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         for token in (
             'id="pipDragHandle"',
             "_initPipDrag() {",
+            "_cancelPipDrag",
+            "pip_state_changed",
             "nudge_window_repaint",
             "visibility: hidden !important",
             'id="lyricsTunePopover"',
             'id="btnFloatingResumeScroll"',
         ):
             self.assertIn(token, gui_html, f"Expected Desktop PiP/Lyrics fix missing: {token}")
+
+        api_src = open(os.path.join(PROJECT_ROOT, "api.py"), encoding="utf-8").read()
+        for api_tok in ("_winforms_dispatch", "_ensure_winforms_pip_resize_guard", "_read_win32_window_metrics"):
+            self.assertIn(api_tok, api_src, f"Expected Desktop PiP WinForms deadlock guard missing: {api_tok}")
 
         self.assertIn("api/move_pip_window", self._read_main_py() if hasattr(self, "_read_main_py") else open(os.path.join(PROJECT_ROOT, "main.py"), encoding="utf-8").read())
 

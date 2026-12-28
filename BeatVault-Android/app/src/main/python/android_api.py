@@ -202,9 +202,9 @@ class AndroidAppAPI:
         src["autoplay_radio"] = autoplay_radio
         src["autoplayRadio"] = autoplay_radio
 
-        amoled_mode = bool(pick("amoled_mode", "amoledMode", False))
-        src["amoled_mode"] = amoled_mode
-        src["amoledMode"] = amoled_mode
+        # AMOLED Pure Black mode is permanently enabled across Studio Themes
+        src["amoled_mode"] = True
+        src["amoledMode"] = True
 
         compact_density = bool(pick("compact_density", "compactDensity", False))
         src["compact_density"] = compact_density
@@ -363,8 +363,8 @@ class AndroidAppAPI:
             "gaplessEnabled": True,
             "autoplay_radio": True,
             "autoplayRadio": True,
-            "amoled_mode": False,
-            "amoledMode": False,
+            "amoled_mode": True,
+            "amoledMode": True,
             "compact_density": False,
             "compactDensity": False,
             "export_public_music": True,

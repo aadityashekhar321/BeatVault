@@ -252,8 +252,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun configureEdgeToEdgeSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = Color.parseColor("#080A0F")
-        window.navigationBarColor = Color.parseColor("#080A0F")
+        window.statusBarColor = Color.parseColor("#000000")
+        window.navigationBarColor = Color.parseColor("#000000")
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildRootViews() {
         val density = resources.displayMetrics.density
         rootContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#080A0F"))
+            setBackgroundColor(Color.parseColor("#000000"))
         }
 
         webView = WebView(this)
@@ -278,7 +278,7 @@ class MainActivity : AppCompatActivity() {
         splashOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#080A0F"))
+            setBackgroundColor(Color.parseColor("#000000"))
             val pad = (24 * density).toInt()
             setPadding(pad, pad, pad, pad)
 
@@ -830,7 +830,7 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
-        webView.setBackgroundColor(Color.parseColor("#080A0F"))
+        webView.setBackgroundColor(Color.parseColor("#000000"))
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -1089,8 +1089,7 @@ class MainActivity : AppCompatActivity() {
             val mode = themeMode.trim().lowercase()
             val bgHex = when {
                 mode == "light" -> "#F7F8FC"
-                amoled -> "#000000"
-                else -> "#080A0F"
+                else -> "#000000"
             }
             val lightBars = (mode == "light")
             runOnUiThread {

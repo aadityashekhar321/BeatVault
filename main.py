@@ -56,7 +56,7 @@ def run_desktop_app():
         width=1120,
         height=780,
         min_size=(880, 620),
-        background_color="#0f1115"
+        background_color="#000000"
     )
 
     app_api.set_window(window)

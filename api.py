@@ -62,6 +62,9 @@ class AppAPI:
         self._cover_mem_cache: Dict[str, Tuple[bytes, str]] = {}
         self._cover_online_neg_cache: Dict[str, float] = {}
         self._cover_online_sem = threading.Semaphore(3)
+        self._pip_lock = threading.RLock()
+        self._pip_transitioning = False
+        self._pip_active = False
 
         def _cleanup_proxy(srv_ref):
             srv = srv_ref()
@@ -75,6 +78,10 @@ class AppAPI:
 
     def set_window(self, window):
         self._window = window
+        try:
+            self._ensure_winforms_pip_resize_guard(window)
+        except Exception:
+            pass
 
     def set_tray_service(self, tray_service):
         self._tray_service = tray_service
@@ -526,9 +533,9 @@ class AppAPI:
         src["autoplay_radio"] = autoplay_radio
         src["autoplayRadio"] = autoplay_radio
 
-        amoled_mode = bool(pick("amoled_mode", "amoledMode", False))
-        src["amoled_mode"] = amoled_mode
-        src["amoledMode"] = amoled_mode
+        # AMOLED Pure Black mode is permanently enabled across Studio Themes
+        src["amoled_mode"] = True
+        src["amoledMode"] = True
 
         compact_density = bool(pick("compact_density", "compactDensity", False))
         src["compact_density"] = compact_density
@@ -682,6 +689,8 @@ class AppAPI:
             "gaplessEnabled": True,
             "autoplay_radio": True,
             "autoplayRadio": True,
+            "amoled_mode": True,
+            "amoledMode": True,
             "equalizer": self._default_equalizer_settings(),
         }
         with self._settings_lock:
@@ -2207,18 +2216,152 @@ class AppAPI:
         except Exception:
             return None
 
-    @staticmethod
-    def _winforms_invoke(view: Any, fn) -> None:
+    @classmethod
+    def _winforms_dispatch(cls, view: Any, fn, wait_timeout: Optional[float] = 1.5) -> bool:
+        """Executes fn on the WinForms UI thread safely via BeginInvoke with bounded wait."""
         if not view:
-            return
+            return False
         try:
-            from System import Action
-            if getattr(view, "InvokeRequired", False):
-                view.Invoke(Action(fn))
-            else:
+            if hasattr(view, "IsDisposed") and view.IsDisposed:
+                return False
+            if not getattr(view, "InvokeRequired", False):
                 fn()
+                return True
+            from System import Action
+            if wait_timeout is not None and wait_timeout <= 0:
+                view.BeginInvoke(Action(fn))
+                return True
+            done = threading.Event()
+
+            def _run_on_ui():
+                try:
+                    fn()
+                finally:
+                    done.set()
+
+            view.BeginInvoke(Action(_run_on_ui))
+            return bool(done.wait(timeout=wait_timeout if wait_timeout is not None else 2.0))
         except Exception:
-            pass
+            return False
+
+    @classmethod
+    def _winforms_invoke(cls, view: Any, fn) -> None:
+        cls._winforms_dispatch(view, fn, wait_timeout=1.5)
+
+    def _ensure_winforms_pip_resize_guard(self, win: Any) -> None:
+        """Detects native Windows Maximize clicks while in PiP and cleanly exits PiP instead of trapping/hanging."""
+        view = self._get_winforms_view(win)
+        if not view or getattr(view, "_bv_pip_resize_hooked", False):
+            return
+
+        def _attach():
+            try:
+                import System.Windows.Forms as WinForms
+                if getattr(view, "_bv_pip_resize_hooked", False):
+                    return
+                setattr(view, "_bv_pip_resize_hooked", True)
+
+                def _on_pip_form_resize(_sender, _args):
+                    try:
+                        if not bool(getattr(self, "_pip_active", False)):
+                            return
+                        if bool(getattr(self, "_pip_transitioning", False)):
+                            return
+                        if view.WindowState == WinForms.FormWindowState.Maximized:
+                            prev = dict(getattr(self, "_pre_pip_geom", None) or {
+                                "width": 1120,
+                                "height": 780,
+                                "x": 80,
+                                "y": 60,
+                            })
+                            prev["maximized"] = True
+                            self._pre_pip_geom = prev
+
+                            def _exit_to_maximized():
+                                self.toggle_pip_mode(False)
+                                try:
+                                    self._send_event_to_frontend("pip_state_changed", {"pip_active": False, "maximized": True})
+                                except Exception:
+                                    pass
+
+                            threading.Thread(target=_exit_to_maximized, daemon=True).start()
+                    except Exception:
+                        pass
+
+                view.Resize += _on_pip_form_resize
+            except Exception:
+                pass
+
+        self._winforms_dispatch(view, _attach, wait_timeout=0)
+
+    @staticmethod
+    def _read_win32_window_metrics(view: Any) -> Optional[Dict[str, Any]]:
+        """Reads logical window rect and monitor work area lock-free via Win32 user32 calls."""
+        if not view:
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
+
+            class _MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", ctypes.c_ulong),
+                    ("rcMonitor", _RECT),
+                    ("rcWork", _RECT),
+                    ("dwFlags", ctypes.c_ulong),
+                ]
+
+            hwnd_int = int(view.Handle.ToInt64())
+            hwnd = ctypes.c_void_p(hwnd_int)
+            user32 = ctypes.windll.user32
+
+            scale = 1.0
+            try:
+                dpi = int(user32.GetDpiForWindow(hwnd))
+                if dpi > 0:
+                    scale = dpi / 96.0
+            except Exception:
+                try:
+                    scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                except Exception:
+                    scale = 1.0
+            if scale <= 0:
+                scale = 1.0
+
+            rect = _RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                return None
+
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            hmon = user32.MonitorFromWindow(hwnd, 2)
+            if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                wa_x = int(mi.rcWork.left / scale)
+                wa_y = int(mi.rcWork.top / scale)
+                wa_w = max(480, int((mi.rcWork.right - mi.rcWork.left) / scale))
+                wa_h = max(320, int((mi.rcWork.bottom - mi.rcWork.top) / scale))
+            else:
+                wa_x, wa_y, wa_w, wa_h = 0, 0, 1280, 800
+
+            return {
+                "hwnd": hwnd_int,
+                "scale": scale,
+                "x": int(rect.left / scale),
+                "y": int(rect.top / scale),
+                "width": max(1, int((rect.right - rect.left) / scale)),
+                "height": max(1, int((rect.bottom - rect.top) / scale)),
+                "wa": (wa_x, wa_y, wa_w, wa_h),
+            }
+        except Exception:
+            return None
 
     @classmethod
     def _set_winforms_min_size(cls, win: Any, min_w: int, min_h: int) -> None:
@@ -2230,7 +2373,7 @@ class AppAPI:
             from System.Drawing import Size
             scale = float(getattr(view, "_scale", 1.0) or 1.0)
             target_size = Size(int(max(240, min_w) * scale), int(max(110, min_h) * scale))
-            cls._winforms_invoke(view, lambda: setattr(view, "MinimumSize", target_size))
+            cls._winforms_dispatch(view, lambda: setattr(view, "MinimumSize", target_size), wait_timeout=1.0)
         except Exception:
             pass
 
@@ -2239,6 +2382,9 @@ class AppAPI:
         view = self._get_winforms_view(win)
         if not view:
             return (0, 0, 1280, 800)
+        m = self._read_win32_window_metrics(view)
+        if m and m.get("wa"):
+            return m["wa"]
         box = [0, 0, 1280, 800]
 
         def _read():
@@ -2253,11 +2399,11 @@ class AppAPI:
             except Exception:
                 pass
 
-        self._winforms_invoke(view, _read)
+        self._winforms_dispatch(view, _read, wait_timeout=0.8)
         return (box[0], box[1], box[2], box[3])
 
     def nudge_window_repaint(self) -> Dict[str, Any]:
-        """Forces WinForms & Edge WebView2 to re-sync DXGI swapchain bounds and repaint after resize/restore."""
+        """Forces WinForms & Edge WebView2 to re-sync bounds and repaint after resize/restore without thrashing size."""
         win = getattr(self, "_window", None)
         view = self._get_winforms_view(win) if win else None
         if not view:
@@ -2277,37 +2423,31 @@ class AppAPI:
                 view.ResumeLayout(True)
                 view.PerformLayout()
                 view.Invalidate(True)
-                view.Update()
                 if wv is not None:
                     try:
-                        ctrl = getattr(wv, "CoreWebView2", None)
-                        if ctrl is not None and hasattr(wv, "Size"):
-                            from System.Drawing import Size
-                            orig = wv.Size
-                            if orig.Width > 20:
-                                wv.Size = Size(orig.Width - 1, orig.Height)
-                                wv.Size = orig
                         wv.Invalidate()
-                        wv.Update()
                     except Exception:
                         pass
-                hwnd = view.Handle.ToInt32()
-                # RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
-                ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0004 | 0x0080 | 0x0100)
+                hwnd = ctypes.c_void_p(int(view.Handle.ToInt64()))
+                # RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW
+                ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)
             except Exception:
                 pass
 
-        self._winforms_invoke(view, _repaint)
+        self._winforms_dispatch(view, _repaint, wait_timeout=0)
         return {"success": True, "browser_fallback": False}
 
     def get_window_position(self) -> Dict[str, Any]:
-        """Returns current logical (x, y, width, height) of Desktop window for smooth PiP dragging."""
+        """Returns current logical (x, y, width, height) of Desktop window lock-free for smooth PiP dragging."""
         win = getattr(self, "_window", None)
         if not win:
             return {"success": False, "x": 0, "y": 0, "width": 0, "height": 0}
         try:
             view = self._get_winforms_view(win)
             if view:
+                m = self._read_win32_window_metrics(view)
+                if m:
+                    return {"success": True, "x": m["x"], "y": m["y"], "width": m["width"], "height": m["height"]}
                 pos = [0, 0, 400, 158]
 
                 def _read():
@@ -2317,7 +2457,7 @@ class AppAPI:
                     pos[2] = int(view.Width / scale)
                     pos[3] = int(view.Height / scale)
 
-                self._winforms_invoke(view, _read)
+                self._winforms_dispatch(view, _read, wait_timeout=0.6)
                 return {"success": True, "x": pos[0], "y": pos[1], "width": pos[2], "height": pos[3]}
             return {
                 "success": True,
@@ -2335,168 +2475,242 @@ class AppAPI:
         if not win:
             return {"success": True, "browser_fallback": True}
         try:
-            wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
-            cur = self.get_window_position()
-            pip_w = max(320, int(cur.get("width", 400) or 400))
-            pip_h = max(120, int(cur.get("height", 158) or 158))
-            nx = int(target_x) if target_x is not None else int(cur.get("x", 0) + int(dx or 0))
-            ny = int(target_y) if target_y is not None else int(cur.get("y", 0) + int(dy or 0))
+            view = self._get_winforms_view(win)
+            if view and (not bool(getattr(self, "_pip_active", False)) or bool(getattr(self, "_pip_transitioning", False))):
+                return {"success": False, "pip_active": bool(getattr(self, "_pip_active", False))}
+            metrics = self._read_win32_window_metrics(view) if view else None
+            if metrics:
+                wa_x, wa_y, wa_w, wa_h = metrics["wa"]
+                cur_x, cur_y = metrics["x"], metrics["y"]
+                pip_w = max(320, int(metrics["width"] or 400))
+                pip_h = max(120, int(metrics["height"] or 158))
+                scale = float(metrics.get("scale", 1.0) or 1.0)
+                hwnd_int = int(metrics["hwnd"])
+            else:
+                wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
+                cur = self.get_window_position()
+                cur_x, cur_y = int(cur.get("x", 0) or 0), int(cur.get("y", 0) or 0)
+                pip_w = max(320, int(cur.get("width", 400) or 400))
+                pip_h = max(120, int(cur.get("height", 158) or 158))
+                scale = 1.0
+                hwnd_int = 0
+
+            nx = int(target_x) if target_x is not None else int(cur_x + int(dx or 0))
+            ny = int(target_y) if target_y is not None else int(cur_y + int(dy or 0))
             min_x = wa_x - int(pip_w * 0.25)
             max_x = wa_x + wa_w - int(pip_w * 0.75)
             min_y = wa_y
             max_y = wa_y + wa_h - int(pip_h * 0.65)
             clamped_x = max(min_x, min(max_x, nx))
             clamped_y = max(min_y, min(max_y, ny))
-            view = self._get_winforms_view(win)
+            self._pip_pos = (clamped_x, clamped_y)
             if view:
                 def _move_ui():
-                    import ctypes
-                    scale = float(getattr(view, "_scale", 1.0) or 1.0)
-                    px = int(clamped_x * scale)
-                    py = int(clamped_y * scale)
-                    # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
-                    ctypes.windll.user32.SetWindowPos(view.Handle.ToInt32(), None, px, py, 0, 0, 0x0001 | 0x0004 | 0x0010)
-                self._winforms_invoke(view, _move_ui)
+                    try:
+                        import ctypes
+                        import System.Windows.Forms as WinForms
+                        if not bool(getattr(self, "_pip_active", False)) or view.WindowState != WinForms.FormWindowState.Normal:
+                            return
+                        ui_scale = float(getattr(view, "_scale", scale) or scale or 1.0)
+                        ui_hwnd = ctypes.c_void_p(hwnd_int or int(view.Handle.ToInt64()))
+                        px = int(clamped_x * ui_scale)
+                        py = int(clamped_y * ui_scale)
+                        # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                        ctypes.windll.user32.SetWindowPos(ui_hwnd, None, px, py, 0, 0, 0x0001 | 0x0004 | 0x0010)
+                    except Exception:
+                        pass
+
+                self._winforms_dispatch(view, _move_ui, wait_timeout=0)
             else:
                 win.move(clamped_x, clamped_y)
-            self._pip_pos = (clamped_x, clamped_y)
             return {"success": True, "x": clamped_x, "y": clamped_y}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def toggle_pip_mode(self, enable: Optional[bool] = None) -> Dict[str, Any]:
-        """Toggles Always-on-Top Floating Mini-Player (PiP) geometry on Desktop safely across WinForms/WebView2."""
-        current = bool(getattr(self, "_pip_active", False))
-        target = (not current) if enable is None else bool(enable)
-        self._pip_active = target
+        """Toggles Always-on-Top Floating Mini-Player (PiP) geometry atomically on WinForms UI thread."""
+        with self._pip_lock:
+            current = bool(getattr(self, "_pip_active", False))
+            target = (not current) if enable is None else bool(enable)
 
-        win = self._window
-        if not win:
-            return {"success": True, "pip_active": target, "browser_fallback": True}
+            win = self._window
+            if not win:
+                self._pip_active = target
+                return {"success": True, "pip_active": target, "browser_fallback": True}
 
-        try:
-            view = self._get_winforms_view(win)
-            if target:
-                was_maximized = False
-                if view:
-                    geom_box = [1120, 780, 80, 60, False]
-
-                    def _capture_and_unmaximize():
+            try:
+                view = self._get_winforms_view(win)
+                if not view:
+                    self._pip_active = target
+                    # Browser / headless / unit-test mock window path
+                    if target:
                         try:
-                            import System.Windows.Forms as WinForms
-                            scale = float(getattr(view, "_scale", 1.0) or 1.0)
-                            is_max = view.WindowState == WinForms.FormWindowState.Maximized
-                            geom_box[4] = bool(is_max)
-                            if is_max:
-                                rb = view.RestoreBounds
-                                geom_box[0] = max(880, int(rb.Width / scale) or 1120)
-                                geom_box[1] = max(620, int(rb.Height / scale) or 780)
-                                geom_box[2] = max(0, int(rb.X / scale))
-                                geom_box[3] = max(0, int(rb.Y / scale))
-                                view.WindowState = WinForms.FormWindowState.Normal
-                            else:
-                                geom_box[0] = max(880, int(view.Width / scale))
-                                geom_box[1] = max(620, int(view.Height / scale))
-                                geom_box[2] = int(view.Left / scale)
-                                geom_box[3] = int(view.Top / scale)
+                            cur_w = int(getattr(win, "width", 1120) or 1120)
+                            cur_h = int(getattr(win, "height", 780) or 780)
+                            cur_x = int(getattr(win, "x", 80) or 80)
+                            cur_y = int(getattr(win, "y", 60) or 60)
+                            if cur_w >= 540 or not getattr(self, "_pre_pip_geom", None):
+                                self._pre_pip_geom = {"width": cur_w, "height": cur_h, "x": cur_x, "y": cur_y, "maximized": False}
+                        except Exception:
+                            if not getattr(self, "_pre_pip_geom", None):
+                                self._pre_pip_geom = {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
+                        try:
+                            win.on_top = True
                         except Exception:
                             pass
-
-                    self._winforms_invoke(view, _capture_and_unmaximize)
-                    if not getattr(self, "_pre_pip_geom", None) or not current:
-                        self._pre_pip_geom = {
-                            "width": geom_box[0],
-                            "height": geom_box[1],
-                            "x": geom_box[2],
-                            "y": geom_box[3],
-                            "maximized": geom_box[4],
-                        }
-                else:
-                    try:
-                        cur_w = int(getattr(win, "width", 1120) or 1120)
-                        cur_h = int(getattr(win, "height", 780) or 780)
-                        cur_x = int(getattr(win, "x", 80) or 80)
-                        cur_y = int(getattr(win, "y", 60) or 60)
-                        if cur_w >= 540 or not getattr(self, "_pre_pip_geom", None):
-                            self._pre_pip_geom = {"width": cur_w, "height": cur_h, "x": cur_x, "y": cur_y, "maximized": False}
-                    except Exception:
-                        if not getattr(self, "_pre_pip_geom", None):
-                            self._pre_pip_geom = {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
-
-                self._set_winforms_min_size(win, 340, 128)
-                try:
-                    win.on_top = True
-                except Exception:
-                    pass
-                if view:
-                    self._winforms_invoke(view, lambda: setattr(view, "TopMost", True))
-
-                try:
-                    win.resize(400, 158)
-                except Exception:
-                    pass
-
-                # Place PiP cleanly at bottom-right of working area (never stuck top-left), or last dragged spot
-                wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
-                saved_pos = getattr(self, "_pip_pos", None)
-                if (
-                    isinstance(saved_pos, (tuple, list))
-                    and len(saved_pos) == 2
-                    and wa_x - 80 <= int(saved_pos[0]) <= wa_x + wa_w - 220
-                    and wa_y <= int(saved_pos[1]) <= wa_y + wa_h - 100
-                ):
-                    pip_x, pip_y = int(saved_pos[0]), int(saved_pos[1])
-                else:
-                    pip_x = wa_x + max(16, wa_w - 400 - 20)
-                    pip_y = wa_y + max(16, wa_h - 158 - 20)
-                try:
-                    if view:
-                        self.move_pip_window(pip_x, pip_y)
+                        try:
+                            win.resize(400, 158)
+                        except Exception:
+                            pass
+                        wa_x, wa_y, wa_w, wa_h = self._get_winforms_work_area(win)
+                        saved_pos = getattr(self, "_pip_pos", None)
+                        if (
+                            isinstance(saved_pos, (tuple, list))
+                            and len(saved_pos) == 2
+                            and wa_x - 80 <= int(saved_pos[0]) <= wa_x + wa_w - 220
+                            and wa_y <= int(saved_pos[1]) <= wa_y + wa_h - 100
+                        ):
+                            pip_x, pip_y = int(saved_pos[0]), int(saved_pos[1])
+                        else:
+                            pip_x = wa_x + max(16, wa_w - 400 - 20)
+                            pip_y = wa_y + max(16, wa_h - 158 - 20)
+                        try:
+                            win.move(pip_x, pip_y)
+                        except Exception:
+                            pass
                     else:
-                        win.move(pip_x, pip_y)
-                except Exception:
-                    pass
-                if view:
-                    self.nudge_window_repaint()
-            else:
-                try:
-                    win.on_top = False
-                except Exception:
-                    pass
-                if view:
-                    self._winforms_invoke(view, lambda: setattr(view, "TopMost", False))
-                self._set_winforms_min_size(win, 880, 620)
-                geom = getattr(self, "_pre_pip_geom", None) or {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
-                if view:
-                    def _ensure_normal():
                         try:
-                            import System.Windows.Forms as WinForms
-                            if view.WindowState != WinForms.FormWindowState.Normal:
-                                view.WindowState = WinForms.FormWindowState.Normal
+                            win.on_top = False
                         except Exception:
                             pass
-                    self._winforms_invoke(view, _ensure_normal)
-                try:
-                    win.resize(int(geom.get("width", 1120)), int(geom.get("height", 780)))
-                    if "x" in geom and "y" in geom:
-                        win.move(int(geom["x"]), int(geom["y"]))
-                except Exception:
-                    pass
-                if view and geom.get("maximized"):
-                    def _remaximize():
+                        geom = getattr(self, "_pre_pip_geom", None) or {"width": 1120, "height": 780, "x": 80, "y": 60, "maximized": False}
                         try:
-                            import System.Windows.Forms as WinForms
-                            view.WindowState = WinForms.FormWindowState.Maximized
+                            win.resize(int(geom.get("width", 1120)), int(geom.get("height", 780)))
+                            if "x" in geom and "y" in geom:
+                                win.move(int(geom["x"]), int(geom["y"]))
                         except Exception:
                             pass
-                    self._winforms_invoke(view, _remaximize)
-                if view:
-                    self.nudge_window_repaint()
-                    threading.Timer(0.14, self.nudge_window_repaint).start()
-            return {"success": True, "pip_active": target, "browser_fallback": False}
-        except Exception as e:
-            logger.error(f"toggle_pip_mode failed: {e}")
-            return {"success": False, "pip_active": current, "error": str(e)}
+                    return {"success": True, "pip_active": target, "browser_fallback": False}
+
+                self._ensure_winforms_pip_resize_guard(win)
+                self._pip_transitioning = True
+                try:
+                    def _apply_pip_ui():
+                        try:
+                            import ctypes
+                            import System.Windows.Forms as WinForms
+                            from System.Drawing import Rectangle, Size
+
+                            scale = float(getattr(view, "_scale", 1.0) or 1.0)
+                            if scale <= 0:
+                                scale = 1.0
+                            wa = WinForms.Screen.FromControl(view).WorkingArea
+                            wa_x = int(wa.X / scale)
+                            wa_y = int(wa.Y / scale)
+                            wa_w = max(480, int(wa.Width / scale))
+                            wa_h = max(320, int(wa.Height / scale))
+
+                            view.SuspendLayout()
+                            if target:
+                                is_max = view.WindowState == WinForms.FormWindowState.Maximized
+                                if not getattr(self, "_pre_pip_geom", None) or not current:
+                                    if is_max:
+                                        rb = view.RestoreBounds
+                                        gw = max(880, int(rb.Width / scale) or 1120)
+                                        gh = max(620, int(rb.Height / scale) or 780)
+                                        gx = max(wa_x, int(rb.X / scale))
+                                        gy = max(wa_y, int(rb.Y / scale))
+                                    else:
+                                        gw = max(880, int(view.Width / scale))
+                                        gh = max(620, int(view.Height / scale))
+                                        gx = int(view.Left / scale)
+                                        gy = int(view.Top / scale)
+                                    self._pre_pip_geom = {
+                                        "width": gw,
+                                        "height": gh,
+                                        "x": gx,
+                                        "y": gy,
+                                        "maximized": bool(is_max),
+                                    }
+
+                                if view.WindowState != WinForms.FormWindowState.Normal:
+                                    view.WindowState = WinForms.FormWindowState.Normal
+                                view.MinimumSize = Size(int(340 * scale), int(128 * scale))
+                                view.TopMost = True
+
+                                saved_pos = getattr(self, "_pip_pos", None)
+                                if (
+                                    isinstance(saved_pos, (tuple, list))
+                                    and len(saved_pos) == 2
+                                    and wa_x - 80 <= int(saved_pos[0]) <= wa_x + wa_w - 220
+                                    and wa_y <= int(saved_pos[1]) <= wa_y + wa_h - 100
+                                ):
+                                    pip_x, pip_y = int(saved_pos[0]), int(saved_pos[1])
+                                else:
+                                    pip_x = wa_x + max(16, wa_w - 400 - 20)
+                                    pip_y = wa_y + max(16, wa_h - 158 - 20)
+                                self._pip_pos = (pip_x, pip_y)
+                                view.Bounds = Rectangle(
+                                    int(pip_x * scale),
+                                    int(pip_y * scale),
+                                    int(400 * scale),
+                                    int(158 * scale),
+                                )
+                            else:
+                                geom = getattr(self, "_pre_pip_geom", None) or {
+                                    "width": 1120,
+                                    "height": 780,
+                                    "x": 80,
+                                    "y": 60,
+                                    "maximized": False,
+                                }
+                                want_max = bool(geom.get("maximized"))
+                                gw = max(880, int(geom.get("width", 1120)))
+                                gh = max(620, int(geom.get("height", 780)))
+                                gx = int(geom.get("x", wa_x + 40))
+                                gy = int(geom.get("y", wa_y + 40))
+                                gx = max(wa_x - 100, min(wa_x + wa_w - 300, gx))
+                                gy = max(wa_y, min(wa_y + wa_h - 200, gy))
+
+                                view.TopMost = False
+                                if view.WindowState != WinForms.FormWindowState.Normal:
+                                    view.WindowState = WinForms.FormWindowState.Normal
+                                view.MinimumSize = Size(int(880 * scale), int(620 * scale))
+                                view.Bounds = Rectangle(
+                                    int(gx * scale),
+                                    int(gy * scale),
+                                    int(gw * scale),
+                                    int(gh * scale),
+                                )
+                                if want_max:
+                                    view.WindowState = WinForms.FormWindowState.Maximized
+
+                            wv = getattr(view, "webview", None)
+                            if wv is not None:
+                                try:
+                                    wv.Dock = type(wv.Dock).Fill
+                                    wv.Bounds = view.ClientRectangle
+                                except Exception:
+                                    pass
+                            view.ResumeLayout(True)
+                            view.PerformLayout()
+                            view.Invalidate(True)
+                            hwnd = ctypes.c_void_p(int(view.Handle.ToInt64()))
+                            ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)
+                        except Exception as inner_err:
+                            logger.error(f"toggle_pip_mode UI apply error: {inner_err}")
+
+                    self._winforms_dispatch(view, _apply_pip_ui, wait_timeout=1.8)
+                    self._pip_active = target
+                    if not target:
+                        threading.Timer(0.14, self.nudge_window_repaint).start()
+                finally:
+                    self._pip_transitioning = False
+
+                return {"success": True, "pip_active": target, "browser_fallback": False}
+            except Exception as e:
+                logger.error(f"toggle_pip_mode failed: {e}")
+                return {"success": False, "pip_active": current, "error": str(e)}
 
 
 def _build_upstream_stream_headers(target_headers: Dict[str, Any], range_header: str = "") -> Dict[str, str]:

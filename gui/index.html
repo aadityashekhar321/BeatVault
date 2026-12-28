@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html class="dark" lang="en">
+<html class="dark" lang="en" data-amoled="true">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -17,9 +17,8 @@
       if (savedAccent && ['green', 'cyan', 'purple', 'orange'].includes(savedAccent)) {
         document.documentElement.setAttribute('data-accent', savedAccent);
       }
-      if (localStorage.getItem('beatvault_amoled_mode') === 'true') {
-        document.documentElement.setAttribute('data-amoled', 'true');
-      }
+      document.documentElement.setAttribute('data-amoled', 'true');
+      localStorage.setItem('beatvault_amoled_mode', 'true');
       if (localStorage.getItem('beatvault_compact_density') === 'true') {
         document.documentElement.classList.add('bv-compact');
       }
@@ -3115,7 +3114,7 @@
                 </div>
                 <div>
                   <h3 class="text-sm font-bold text-on-surface">Studio Theme &amp; Display</h3>
-                  <p class="text-[11px] text-on-surface-variant">Accent glow, OLED contrast &amp; list row density</p>
+                  <p class="text-[11px] text-on-surface-variant">Accent glow &amp; list row density (AMOLED Pure Black active)</p>
                 </div>
               </div>
 
@@ -3143,17 +3142,6 @@
               </div>
 
               <div class="pt-3 border-t border-white/5 flex flex-col gap-2.5">
-                <label for="settingAmoledMode" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-on-surface">AMOLED Pure Black Mode</div>
-                    <div class="text-[11px] text-on-surface-variant">True #000000 OLED surfaces with high-contrast dark cards</div>
-                  </div>
-                  <span class="bv-switch">
-                    <input id="settingAmoledMode" type="checkbox" role="switch" onchange="App.settings.toggleAmoledMode(this.checked)"/>
-                    <span class="bv-switch-track" aria-hidden="true"><span class="bv-switch-thumb"></span></span>
-                  </span>
-                </label>
-
                 <label for="settingCompactDensity" class="bv-setting-row flex items-center justify-between gap-4 p-3.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high/50 border border-white/5 cursor-pointer transition-colors">
                   <div class="min-w-0">
                     <div class="text-xs font-bold text-on-surface">Compact List Density</div>
@@ -4803,8 +4791,8 @@
           gapless_enabled: true,
           autoplayRadio: true,
           autoplay_radio: true,
-          amoledMode: false,
-          amoled_mode: false,
+          amoledMode: true,
+          amoled_mode: true,
           compactDensity: false,
           compact_density: false,
           sidebarWidth: 256,
@@ -6701,7 +6689,6 @@
         };
 
         if (cat === 'all' || cat === 'commands') {
-          const amoledOn = document.documentElement.getAttribute('data-amoled') === 'true';
           const compactOn = document.documentElement.classList.contains('bv-compact');
           const cmds = [
             { id: 'cmd_play', title: App.player && App.player.isPlaying ? 'Pause Playback' : 'Play / Resume Playback', sub: 'Transport · Space', icon: 'play_circle', run: () => App.player && App.player.togglePlay() },
@@ -6711,7 +6698,6 @@
             { id: 'cmd_insights', title: 'Open Your Vault Wrapped (Insights)', sub: 'Listening time, top tracks & genres', icon: 'analytics', run: () => App.insights && App.insights.openModal() },
             { id: 'cmd_lyric_card', title: 'Share Synced Lyric Card (PNG)', sub: 'Generate Story / Square quote image', icon: 'style', run: () => App.lyricCard && App.lyricCard.open() },
             { id: 'cmd_pip', title: 'Toggle Floating Mini-Player (PiP)', sub: 'Always-on-top compact player window', icon: 'picture_in_picture_alt', run: () => App.player && App.player.togglePip() },
-            { id: 'cmd_amoled', title: amoledOn ? 'Disable AMOLED Pure Black Mode' : 'Enable AMOLED Pure Black Mode', sub: 'Appearance · True #000000 surfaces', icon: 'contrast', run: () => App.settings && App.settings.toggleAmoledMode(!amoledOn) },
             { id: 'cmd_compact', title: compactOn ? 'Switch to Comfortable List Density' : 'Switch to Compact List Density', sub: 'Layout · Fit more rows on screen', icon: 'density_small', run: () => App.settings && App.settings.toggleCompactDensity(!compactOn) },
             { id: 'cmd_queue', title: 'Toggle Up Next Playback Queue', sub: 'Drawer · Shortcut Q', icon: 'queue_music', run: () => App.player && App.player.toggleQueueDrawer() },
             { id: 'cmd_newpl', title: 'Create New Custom Playlist', sub: 'Playlists · Add cover & tracks', icon: 'playlist_add', run: () => App.playlists && App.playlists.openCreateModal() },
@@ -13444,11 +13430,10 @@
         App.state.settings.autoplayRadio = resolvedAutoplay;
         App.state.settings.autoplay_radio = resolvedAutoplay;
 
-        const resolvedAmoled = s.amoledMode !== undefined ? Boolean(s.amoledMode) : Boolean(s.amoled_mode);
         const resolvedCompact = s.compactDensity !== undefined ? Boolean(s.compactDensity) : Boolean(s.compact_density);
         const rawSbW = s.sidebarWidth !== undefined ? s.sidebarWidth : (s.sidebar_width !== undefined ? s.sidebar_width : 256);
         const resolvedSbW = Math.max(200, Math.min(340, Math.round(Number(rawSbW) || 256)));
-        this.toggleAmoledMode(resolvedAmoled, false);
+        this.toggleAmoledMode(true, false);
         this.toggleCompactDensity(resolvedCompact, false);
         if (App.nav && typeof App.nav.setSidebarWidth === 'function') {
           App.nav.setSidebarWidth(resolvedSbW, false);
@@ -14019,9 +14004,7 @@
         if (qApEl) qApEl.checked = resolvedAutoplay;
         this.updateCrossfadeDisplay(resolvedXf);
 
-        const amoledCb = document.getElementById('settingAmoledMode');
         const compactCb = document.getElementById('settingCompactDensity');
-        const resolvedAmoled = amoledCb ? Boolean(amoledCb.checked) : Boolean(App.state.settings.amoledMode || App.state.settings.amoled_mode);
         const resolvedCompact = compactCb ? Boolean(compactCb.checked) : Boolean(App.state.settings.compactDensity || App.state.settings.compact_density);
         const resolvedSbW = Math.max(200, Math.min(340, Math.round(Number(App.state.settings.sidebarWidth || App.state.settings.sidebar_width || 256) || 256)));
 
@@ -14049,8 +14032,8 @@
           gapless_enabled: resolvedGapless,
           autoplayRadio: resolvedAutoplay,
           autoplay_radio: resolvedAutoplay,
-          amoledMode: resolvedAmoled,
-          amoled_mode: resolvedAmoled,
+          amoledMode: true,
+          amoled_mode: true,
           compactDensity: resolvedCompact,
           compact_density: resolvedCompact,
           sidebarWidth: resolvedSbW,
@@ -14162,18 +14145,13 @@
         }
       },
 
-      toggleAmoledMode(flag, persist = true) {
-        const next = typeof flag === 'boolean' ? flag : !(document.documentElement.getAttribute('data-amoled') === 'true');
-        if (next) document.documentElement.setAttribute('data-amoled', 'true');
-        else document.documentElement.removeAttribute('data-amoled');
-        const cb = document.getElementById('settingAmoledMode');
-        if (cb) cb.checked = next;
+      toggleAmoledMode(_flag, _persist = false) {
+        document.documentElement.setAttribute('data-amoled', 'true');
         if (App.state && App.state.settings) {
-          App.state.settings.amoledMode = next;
-          App.state.settings.amoled_mode = next;
+          App.state.settings.amoledMode = true;
+          App.state.settings.amoled_mode = true;
         }
-        try { localStorage.setItem('beatvault_amoled_mode', String(next)); } catch (_) {}
-        if (persist) this.save({ silent: true });
+        try { localStorage.setItem('beatvault_amoled_mode', 'true'); } catch (_) {}
       },
 
       toggleCompactDensity(flag, persist = true) {
@@ -14253,8 +14231,8 @@
           gapless_enabled: true,
           autoplayRadio: true,
           autoplay_radio: true,
-          amoledMode: false,
-          amoled_mode: false,
+          amoledMode: true,
+          amoled_mode: true,
           compactDensity: false,
           compact_density: false,
           sidebarWidth: 256,
@@ -15740,36 +15718,51 @@
       },
 
       async togglePip(forceState) {
-        const next = typeof forceState === 'boolean' ? forceState : !Boolean(this.isPipMode);
-        if (next && App.state.lyrics && App.state.lyrics.isOpen && App.lyrics && typeof App.lyrics.close === 'function') {
-          App.lyrics.close();
-        }
-        const shell = document.getElementById('pipMiniShell');
-        if (!next) {
-          // Unhide main layout layers BEFORE resizing WebView2 back up to avoid black swapchain frames
-          this.isPipMode = false;
-          document.documentElement.classList.remove('bv-pip-mode', 'bv-pip-native');
-          if (shell) {
-            shell.classList.add('hidden');
-            shell.style.left = '';
-            shell.style.top = '';
-            shell.style.right = '';
-            shell.style.bottom = '';
-          }
-        }
-        let res = { success: true, pip_active: next, browser_fallback: true };
+        if (this._pipToggling) return;
+        this._pipToggling = true;
         try {
-          if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.toggle_pip_mode === 'function') {
-            res = await window.pywebview.api.toggle_pip_mode(next);
+          const next = typeof forceState === 'boolean' ? forceState : !Boolean(this.isPipMode);
+          if (next && App.state.lyrics && App.state.lyrics.isOpen && App.lyrics && typeof App.lyrics.close === 'function') {
+            App.lyrics.close();
           }
-        } catch (_) {}
-        this.isPipMode = Boolean(res && res.pip_active !== undefined ? res.pip_active : next);
-        const isNative = Boolean(this.isPipMode && res && !res.browser_fallback && !window.__beatvaultMockPywebview);
+          const shell = document.getElementById('pipMiniShell');
+          if (!next) {
+            if (typeof this._cancelPipDrag === 'function') this._cancelPipDrag();
+            // Unhide main layout layers BEFORE resizing WebView2 back up to avoid black swapchain frames
+            this.isPipMode = false;
+            document.documentElement.classList.remove('bv-pip-mode', 'bv-pip-native');
+            if (shell) {
+              shell.classList.add('hidden');
+              shell.style.left = '';
+              shell.style.top = '';
+              shell.style.right = '';
+              shell.style.bottom = '';
+            }
+          }
+          let res = { success: true, pip_active: next, browser_fallback: true };
+          try {
+            if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.toggle_pip_mode === 'function') {
+              res = await window.pywebview.api.toggle_pip_mode(next);
+            }
+          } catch (_) {}
+          this._applyPipVisualState(
+            Boolean(res && res.pip_active !== undefined ? res.pip_active : next),
+            Boolean(res && !res.browser_fallback && !window.__beatvaultMockPywebview)
+          );
+        } finally {
+          this._pipToggling = false;
+        }
+      },
+
+      _applyPipVisualState(active, isNativeFlag) {
+        this.isPipMode = Boolean(active);
+        const isNative = Boolean(this.isPipMode && isNativeFlag && !window.__beatvaultMockPywebview);
+        const shell = document.getElementById('pipMiniShell');
         document.documentElement.classList.toggle('bv-pip-mode', this.isPipMode);
         document.documentElement.classList.toggle('bv-pip-native', isNative);
         if (shell) {
           shell.classList.toggle('hidden', !this.isPipMode);
-          if (this.isPipMode && isNative) {
+          if (!this.isPipMode || isNative) {
             shell.style.left = '';
             shell.style.top = '';
             shell.style.right = '';
@@ -15783,6 +15776,9 @@
           pipBtn.classList.toggle('text-on-primary-container', this.isPipMode);
         }
         this._initPipDrag();
+        if (!this.isPipMode && typeof this._cancelPipDrag === 'function') {
+          this._cancelPipDrag();
+        }
         this._syncPipUI();
         this.syncRadioButtonsUI();
         if (!this.isPipMode && typeof requestAnimationFrame === 'function') {
@@ -15804,56 +15800,91 @@
         const shell = document.getElementById('pipMiniShell');
         if (!shell || shell.dataset.dragWired === '1') return;
         shell.dataset.dragWired = '1';
+        let pointerActive = false;
         let dragging = false;
         let isNativeDrag = false;
         let startScreenX = 0;
         let startScreenY = 0;
         let startWinX = 0;
         let startWinY = 0;
+        let winOriginReady = false;
         let startClientX = 0;
         let startClientY = 0;
         let startLeft = 0;
         let startTop = 0;
         let rafPending = false;
         let lastMoveEvt = null;
+        let nativeMoveInFlight = false;
+        let queuedNativeCoords = null;
+
+        const flushNativeMove = () => {
+          if (nativeMoveInFlight || !queuedNativeCoords) return;
+          if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.move_pip_window !== 'function') {
+            queuedNativeCoords = null;
+            return;
+          }
+          const next = queuedNativeCoords;
+          queuedNativeCoords = null;
+          nativeMoveInFlight = true;
+          Promise.resolve(window.pywebview.api.move_pip_window(next.nx, next.ny, 0, 0))
+            .catch(() => {})
+            .finally(() => {
+              nativeMoveInFlight = false;
+              if (queuedNativeCoords && pointerActive) flushNativeMove();
+            });
+        };
 
         shell.addEventListener('pointerdown', async (e) => {
+          if (!this.isPipMode) return;
           if (e.button !== 0 && e.pointerType === 'mouse') return;
-          if (e.target && e.target.closest('button, a, input')) return;
-          dragging = true;
+          if (e.target && e.target.closest('button, a, input, [role="button"]')) return;
+          pointerActive = true;
+          dragging = false;
+          winOriginReady = false;
           isNativeDrag = document.documentElement.classList.contains('bv-pip-native');
           startScreenX = e.screenX;
           startScreenY = e.screenY;
           startClientX = e.clientX;
           startClientY = e.clientY;
-          shell.classList.add('is-dragging');
-          if (shell.setPointerCapture) {
-            try { shell.setPointerCapture(e.pointerId); } catch (_) {}
-          }
           if (isNativeDrag && window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_window_position === 'function') {
             try {
               const pos = await window.pywebview.api.get_window_position();
-              if (pos && pos.success) {
+              if (pointerActive && pos && pos.success) {
                 startWinX = Number(pos.x || 0);
                 startWinY = Number(pos.y || 0);
+                winOriginReady = true;
               }
             } catch (_) {}
           } else {
             const rect = shell.getBoundingClientRect();
             startLeft = rect.left;
             startTop = rect.top;
+            winOriginReady = true;
           }
         });
 
         const applyDragFrame = () => {
           rafPending = false;
-          if (!dragging || !lastMoveEvt) return;
+          if (!pointerActive || !lastMoveEvt) return;
           const ev = lastMoveEvt;
-          if (isNativeDrag && window.pywebview && window.pywebview.api && typeof window.pywebview.api.move_pip_window === 'function') {
-            const nx = startWinX + Math.round(ev.screenX - startScreenX);
-            const ny = startWinY + Math.round(ev.screenY - startScreenY);
-            window.pywebview.api.move_pip_window(nx, ny, 0, 0).catch(() => {});
-          } else if (!isNativeDrag) {
+          const dxPx = ev.screenX - startScreenX;
+          const dyPx = ev.screenY - startScreenY;
+          if (!dragging) {
+            if (Math.hypot(dxPx, dyPx) < 3) return;
+            dragging = true;
+            shell.classList.add('is-dragging');
+            if (shell.setPointerCapture) {
+              try { shell.setPointerCapture(ev.pointerId); } catch (_) {}
+            }
+          }
+          if (!winOriginReady) return;
+          if (isNativeDrag) {
+            queuedNativeCoords = {
+              nx: startWinX + Math.round(dxPx),
+              ny: startWinY + Math.round(dyPx)
+            };
+            flushNativeMove();
+          } else {
             const w = shell.offsetWidth || 380;
             const h = shell.offsetHeight || 132;
             const nextLeft = Math.max(8, Math.min(window.innerWidth - w - 8, startLeft + (ev.clientX - startClientX)));
@@ -15866,7 +15897,7 @@
         };
 
         window.addEventListener('pointermove', (e) => {
-          if (!dragging) return;
+          if (!pointerActive) return;
           lastMoveEvt = e;
           if (!rafPending) {
             rafPending = true;
@@ -15875,16 +15906,35 @@
         });
 
         const stopDrag = (e) => {
-          if (!dragging) return;
+          if (!pointerActive && !dragging) return;
+          pointerActive = false;
           dragging = false;
+          winOriginReady = false;
           lastMoveEvt = null;
+          queuedNativeCoords = null;
           shell.classList.remove('is-dragging');
           if (e && shell.releasePointerCapture) {
             try { shell.releasePointerCapture(e.pointerId); } catch (_) {}
           }
         };
+        this._cancelPipDrag = () => stopDrag(null);
         window.addEventListener('pointerup', stopDrag);
         window.addEventListener('pointercancel', stopDrag);
+        window.addEventListener('blur', stopDrag);
+        if (shell.addEventListener) shell.addEventListener('lostpointercapture', stopDrag);
+
+        let resizeGuardTimer = null;
+        window.addEventListener('resize', () => {
+          if (!this.isPipMode || this._pipToggling) return;
+          if (window.innerWidth >= 700 && window.innerHeight >= 460) {
+            clearTimeout(resizeGuardTimer);
+            resizeGuardTimer = setTimeout(() => {
+              if (this.isPipMode && !this._pipToggling && window.innerWidth >= 700 && window.innerHeight >= 460) {
+                this.togglePip(false);
+              }
+            }, 60);
+          }
+        });
       },
 
       syncRadioButtonsUI() {
@@ -20292,6 +20342,12 @@
           const dlBtn = document.getElementById('btnDownloadUpdateAsset');
           if (dlBtn) dlBtn.classList.add('hidden');
           App.ui.showToast('Update staged cleanly! Click Restart & Update In-Place.', 'success');
+          break;
+        }
+        case 'pip_state_changed': {
+          if (data && !data.pip_active && App.player && App.player.isPipMode && typeof App.player._applyPipVisualState === 'function') {
+            App.player._applyPipVisualState(false, false);
+          }
           break;
         }
       }

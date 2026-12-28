@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-accent="green">
+<html lang="en" data-accent="green" data-amoled="true">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#080a0f">
+  <meta name="theme-color" content="#000000">
   <title>Ingest | BeatVault Android</title>
   <script>
     (function () {
@@ -12,9 +12,8 @@
         if (savedTheme === 'green' || savedTheme === 'cyan' || savedTheme === 'purple' || savedTheme === 'orange') {
           document.documentElement.setAttribute('data-accent', savedTheme);
         }
-        if (localStorage.getItem('bv_amoled_mode_v1') === 'true') {
-          document.documentElement.setAttribute('data-amoled', 'true');
-        }
+        document.documentElement.setAttribute('data-amoled', 'true');
+        localStorage.setItem('bv_amoled_mode_v1', 'true');
         if (localStorage.getItem('bv_compact_density_v1') === 'true') {
           document.documentElement.classList.add('bv-compact');
         }
@@ -4343,18 +4342,7 @@
           </button>
         </div>
 
-        <label class="setting-row setting-toggle-row" for="setAmoledMode" style="margin-top:12px;">
-          <span class="setting-copy">
-            <span class="setting-title">AMOLED Pure Black Mode</span>
-            <span class="setting-desc">True #000000 OLED surfaces with maximum contrast</span>
-          </span>
-          <span class="switch">
-            <input type="checkbox" role="switch" id="setAmoledMode">
-            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-          </span>
-        </label>
-
-        <label class="setting-row setting-toggle-row" for="setCompactDensity">
+        <label class="setting-row setting-toggle-row" for="setCompactDensity" style="margin-top:12px;">
           <span class="setting-copy">
             <span class="setting-title">Compact List Density</span>
             <span class="setting-desc">Tighter track rows so more songs fit per screen</span>
@@ -4690,7 +4678,7 @@
   <dialog id="confirmResetDialog" closedby="any" aria-labelledby="crHeading">
     <div style="padding:18px;">
       <h1 id="crHeading" style="font-size:17px;">Restore Default Settings?</h1>
-      <p class="subtitle">Resets audio format (192 kbps MP3), parallel downloads (2), lyrics/artwork toggles, playback transitions (Crossfade 0s, Gapless, Auto Vibe Queue), 5-Band EQ (Flat), theme/AMOLED/compact layout, and save location (Music/BeatVault). Downloaded songs will NOT be deleted.</p>
+      <p class="subtitle">Resets audio format (192 kbps MP3), parallel downloads (2), lyrics/artwork toggles, playback transitions (Crossfade 0s, Gapless, Auto Vibe Queue), 5-Band EQ (Flat), theme/compact layout, and save location (Music/BeatVault). Downloaded songs will NOT be deleted.</p>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" id="crCancelBtn" class="btn-ghost">Cancel</button>
         <button type="button" id="crConfirmBtn" class="btn-danger">Restore Defaults</button>
@@ -5022,7 +5010,7 @@
           embedArtwork: true,
           autoSkipDupes: true,
           themeAccent: 'green',
-          amoledMode: false,
+          amoledMode: true,
           compactDensity: false,
           wifiOnly: false,
           crossfadeSec: 0,
@@ -5582,7 +5570,7 @@
       function syncAndroidSystemBarTheme() {
         try {
           if (window.BeatVaultAndroid && typeof window.BeatVaultAndroid.syncSystemBarTheme === 'function') {
-            window.BeatVaultAndroid.syncSystemBarTheme(App.settings.themeAccent || 'green', Boolean(App.settings.amoledMode));
+            window.BeatVaultAndroid.syncSystemBarTheme(App.settings.themeAccent || 'green', true);
           }
         } catch (_) {}
       }
@@ -5598,15 +5586,11 @@
         syncAndroidSystemBarTheme();
       }
 
-      function applyAmoledMode(flag, persistFlag) {
-        var on = Boolean(flag);
-        App.settings.amoledMode = on;
-        if (on) document.documentElement.setAttribute('data-amoled', 'true');
-        else document.documentElement.removeAttribute('data-amoled');
-        if (el('setAmoledMode')) el('setAmoledMode').checked = on;
-        try { localStorage.setItem('bv_amoled_mode_v1', String(on)); } catch (_) {}
+      function applyAmoledMode(_flag, _persistFlag) {
+        App.settings.amoledMode = true;
+        document.documentElement.setAttribute('data-amoled', 'true');
+        try { localStorage.setItem('bv_amoled_mode_v1', 'true'); } catch (_) {}
         syncAndroidSystemBarTheme();
-        if (persistFlag) persistSettings({ amoledMode: on });
       }
 
       function applyCompactDensity(flag, persistFlag) {
@@ -8216,7 +8200,6 @@
           { title: 'Your Vault Wrapped', sub: 'Listening minutes, top tracks, artists & clock', badge: 'STATS', keywords: 'insights wrapped stats listening minutes analytics', run: function () { openInsightsDialog(); } },
           { title: 'Share Synced Lyric Card', sub: 'Create Story or Square quote PNG from active lyrics', badge: 'SHARE', keywords: 'share lyric card image story status png', run: function () { openMobileLyricCardDialog(); } },
           { title: 'Refresh Auto Vibe Queue (45+)', sub: 'Rebuild similar-artist & time-of-day mix from current track', badge: 'VIBE', keywords: 'vibe queue radio mix similar tracks', run: function () { startSongRadio(null, 'song'); } },
-          { title: App.settings.amoledMode ? 'Disable AMOLED Black' : 'Enable AMOLED Pure Black', sub: 'Toggle true #000000 OLED theme', badge: 'THEME', keywords: 'amoled black theme dark mode oled', run: function () { applyAmoledMode(!App.settings.amoledMode, true); showToast(App.settings.amoledMode ? 'AMOLED Pure Black enabled' : 'AMOLED Pure Black off'); } },
           { title: App.settings.compactDensity ? 'Standard Row Density' : 'Compact Row Density', sub: 'Show more tracks per screen in Vault', badge: 'LAYOUT', keywords: 'compact density rows comfortable spacing', run: function () { applyCompactDensity(!App.settings.compactDensity, true); showToast(App.settings.compactDensity ? 'Compact list enabled' : 'Standard list enabled'); } }
         ];
       }
@@ -9767,7 +9750,7 @@
         if (el('setGapless')) el('setGapless').checked = App.settings.gaplessEnabled !== false;
         if (el('setAutoplayRadio')) el('setAutoplayRadio').checked = App.settings.autoplayRadio !== false;
         applyAccentTheme(App.settings.themeAccent || 'green');
-        applyAmoledMode(Boolean(App.settings.amoledMode), false);
+        applyAmoledMode(true, false);
         applyCompactDensity(Boolean(App.settings.compactDensity), false);
         renderQualitySummary();
       }
@@ -9793,7 +9776,7 @@
           crossfadeSec: xfSec,
           gaplessEnabled: gaplessOn,
           autoplayRadio: apOn,
-          amoledMode: Boolean(s.amoled_mode !== undefined ? s.amoled_mode : s.amoledMode),
+          amoledMode: true,
           compactDensity: Boolean(s.compact_density !== undefined ? s.compact_density : s.compactDensity),
           exportPublicMusic: mode !== 'private',
           storageMode: mode,
@@ -9860,7 +9843,7 @@
         if ('crossfadeSec' in src) out.crossfade_sec = Math.max(0, Math.min(12, Math.round(Number(src.crossfadeSec) || 0)));
         if ('gaplessEnabled' in src) out.gapless_enabled = Boolean(src.gaplessEnabled);
         if ('autoplayRadio' in src) out.autoplay_radio = Boolean(src.autoplayRadio);
-        if ('amoledMode' in src) out.amoled_mode = Boolean(src.amoledMode);
+        out.amoled_mode = true;
         if ('compactDensity' in src) out.compact_density = Boolean(src.compactDensity);
         if ('storageMode' in src) {
           out.storage_mode = src.storageMode;
@@ -15324,7 +15307,7 @@
               applyEqGains();
               if (res.settings) applySettingsObjectFromBackend(res.settings);
               else {
-                applyAmoledMode(false, false);
+                applyAmoledMode(true, false);
                 applyCompactDensity(false, false);
                 await hydrateSettings();
               }
@@ -15375,12 +15358,6 @@
             persistSettings({ themeAccent: ac });
           });
         });
-        if (el('setAmoledMode')) {
-          el('setAmoledMode').addEventListener('change', function (e) {
-            applyAmoledMode(Boolean(e.target.checked), true);
-            showToast(e.target.checked ? 'AMOLED Pure Black enabled' : 'AMOLED Pure Black disabled');
-          });
-        }
         if (el('setCompactDensity')) {
           el('setCompactDensity').addEventListener('change', function (e) {
             applyCompactDensity(Boolean(e.target.checked), true);

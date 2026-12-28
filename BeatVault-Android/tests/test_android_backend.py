@@ -3116,8 +3116,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             'id="plBulkBar"',
             'id="pfCoverFileInput"',
             'id="pfDescInput"',
-            # Priority 7: AMOLED Black, Compact Density, Swipe & Pull-to-Refresh
-            'id="setAmoledMode"',
+            # Priority 7: Permanent AMOLED Black, Compact Density, Swipe & Pull-to-Refresh
+            'data-amoled="true"',
             'id="setCompactDensity"',
             'id="libDensityToggleBtn"',
             'id="pullRefreshPill"',
@@ -3130,6 +3130,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "recordMobilePlayProgress(",
         ):
             self.assertIn(token, mob_html, f"Expected Mobile v1.8.4 Priority 5-8 / audit token missing: {token}")
+        self.assertNotIn('id="setAmoledMode"', mob_html)
 
         api = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
@@ -3137,7 +3138,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         save_st, save_body = router.dispatch_api(
             "POST",
             "/api/save_settings",
-            json.dumps({"settings": {"amoled_mode": True, "compact_density": True}}),
+            json.dumps({"settings": {"amoled_mode": False, "compact_density": True}}),
         )
         self.assertEqual(save_st, 200)
         self.assertTrue(save_body["success"])
@@ -3149,7 +3150,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertEqual(rst_st, 200)
         self.assertTrue(rst_body["success"])
         s_def = api.get_settings()["settings"]
-        self.assertFalse(s_def.get("amoled_mode"))
+        self.assertTrue(s_def.get("amoled_mode"))
         self.assertFalse(s_def.get("compact_density"))
 
         pl_payload = {
