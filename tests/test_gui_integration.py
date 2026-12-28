@@ -1671,6 +1671,10 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "this._prefetchNextOnlineTrack()",
             "_prefetchInFlight",
             "nextTrack.cover_data_url",
+            "transform-origin: top right;",
+            "bv-lyr-tune-popover.is-open",
+            "pop.inert = !nextOpen;",
+            "lyrTunePop.classList.contains('is-open')",
         ):
             self.assertIn(tok, gui_html, f"Expected Desktop Lyrics/prefetch fix token missing: {tok}")
 

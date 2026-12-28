@@ -658,6 +658,20 @@
     #lyricsContainer.hide-timestamps .lyric-ts {
       display: none;
     }
+    #btnToggleLyricsTuneMenu {
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms ease;
+    }
+    #btnToggleLyricsTuneMenu:active {
+      transform: scale(0.96);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #btnToggleLyricsTuneMenu .material-symbols-outlined {
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #btnToggleLyricsTuneMenu[aria-expanded="true"] .material-symbols-outlined {
+        transform: rotate(90deg);
+      }
+    }
     .bv-lyr-tune-popover {
       position: absolute;
       right: 0;
@@ -673,9 +687,34 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      transform-origin: top right;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-6px) scale(0.92);
+      will-change: transform, opacity;
+      transition: opacity 160ms ease-out, transform 170ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 170ms;
     }
-    .bv-lyr-tune-popover.hidden {
-      display: none !important;
+    .bv-lyr-tune-popover.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+      transition: opacity 170ms ease-out, transform 260ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s;
+      transition-timing-function: ease-out, linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1), linear;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #btnToggleLyricsTuneMenu:active {
+        transform: none;
+      }
+      .bv-lyr-tune-popover,
+      .bv-lyr-tune-popover.is-open {
+        transform: none !important;
+        transition: opacity 110ms linear, visibility 0s linear 110ms !important;
+      }
+      .bv-lyr-tune-popover.is-open {
+        transition: opacity 110ms linear, visibility 0s !important;
+      }
     }
 
     /* Sidebar Dynamic Rail Transitions & Resizer */
@@ -3900,7 +3939,7 @@
           </div>
 
           <!-- Floating Customize Popover (Holds Spotlight, Time, Text Size & LRC Sync Offset) -->
-          <div id="lyricsTunePopover" class="bv-lyr-tune-popover hidden" role="dialog" aria-label="Lyrics display and timing sync controls">
+          <div id="lyricsTunePopover" class="bv-lyr-tune-popover" role="dialog" aria-label="Lyrics display and timing sync controls" inert>
             <div class="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
               <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">Lyrics Appearance</span>
               <div class="flex items-center gap-1.5">
@@ -18434,7 +18473,7 @@
         document.addEventListener('click', (e) => {
           const pop = document.getElementById('lyricsTunePopover');
           const btn = document.getElementById('btnToggleLyricsTuneMenu');
-          if (!pop || pop.classList.contains('hidden')) return;
+          if (!pop || !pop.classList.contains('is-open')) return;
           if (e.target && (pop.contains(e.target) || (btn && btn.contains(e.target)))) return;
           this.toggleTuneMenu(false);
         });
@@ -18446,8 +18485,12 @@
         const pop = document.getElementById('lyricsTunePopover');
         const btn = document.getElementById('btnToggleLyricsTuneMenu');
         if (!pop) return;
-        const nextOpen = typeof forceState === 'boolean' ? forceState : pop.classList.contains('hidden');
-        pop.classList.toggle('hidden', !nextOpen);
+        const nextOpen = typeof forceState === 'boolean' ? forceState : !pop.classList.contains('is-open');
+        if (!nextOpen && btn && pop.contains(document.activeElement)) {
+          btn.focus({ preventScroll: true });
+        }
+        pop.classList.toggle('is-open', nextOpen);
+        pop.inert = !nextOpen;
         if (btn) {
           btn.setAttribute('aria-expanded', String(nextOpen));
           btn.classList.toggle('bg-primary/15', nextOpen);
@@ -18487,6 +18530,7 @@
         const btnLyrics = document.getElementById('btnModeLyrics');
 
         if (resolvedMode === 'cover') {
+          this.toggleTuneMenu(false);
           if (artStage) artStage.classList.remove('hidden');
           if (lyricsStage) lyricsStage.classList.add('hidden');
           if (btnCover) {
@@ -18615,6 +18659,7 @@
       },
 
       close() {
+        this.toggleTuneMenu(false);
         const modal = document.getElementById('nowPlayingModal');
         if (modal) {
           modal.classList.remove('scale-100', 'is-open');
@@ -20116,7 +20161,7 @@
               return;
             }
             const lyrTunePop = document.getElementById('lyricsTunePopover');
-            if (lyrTunePop && !lyrTunePop.classList.contains('hidden')) {
+            if (lyrTunePop && lyrTunePop.classList.contains('is-open')) {
               App.lyrics.toggleTuneMenu(false);
             } else if (App.player && App.player.isPipMode) {
               App.player.togglePip(false);

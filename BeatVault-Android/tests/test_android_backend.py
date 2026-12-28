@@ -3384,6 +3384,10 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         self.assertIn('id="eqPreampSlider" min="-12" max="6" step="0.1"', mob_html)
         self.assertIn("App.eq.preampNode", mob_html)
         self.assertIn("App.eq.abBypassed", mob_html)
+        self.assertIn("grid-template-rows: 0fr;", mob_html)
+        self.assertIn(".lyr-tune-drawer.is-open", mob_html)
+        self.assertIn("setMobileTuneDrawerOpen", mob_html)
+        self.assertIn("drawer.inert = !nextOpen;", mob_html)
 
 
 if __name__ == "__main__":

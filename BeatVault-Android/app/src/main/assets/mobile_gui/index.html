@@ -2017,6 +2017,11 @@
       border: 1px solid var(--border);
       color: var(--text-primary);
       font-weight: 700;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 140ms ease;
+    }
+
+    .lyr-tune-trigger:active {
+      transform: scale(0.96);
     }
 
     .lyr-tune-trigger[aria-expanded="true"] {
@@ -2039,7 +2044,39 @@
     }
 
     .lyr-tune-drawer {
+      display: grid;
+      grid-template-rows: 0fr;
+      margin-top: 0;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      flex-shrink: 0;
+      transition:
+        grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        margin-top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease-out,
+        visibility 0s linear 240ms;
+    }
+
+    .lyr-tune-drawer.is-open {
+      grid-template-rows: 1fr;
       margin-top: 8px;
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        margin-top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 210ms ease-out 30ms,
+        visibility 0s;
+    }
+
+    .lyr-tune-drawer-card {
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .lyr-tune-drawer-inner {
       padding: 10px;
       border-radius: 14px;
       background: rgba(12, 17, 22, 0.88);
@@ -2048,7 +2085,26 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      flex-shrink: 0;
+      transform-origin: top center;
+      transform: translateY(-6px) scale(0.985);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .lyr-tune-drawer.is-open .lyr-tune-drawer-inner {
+      transform: translateY(0) scale(1);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .lyr-tune-trigger:active {
+        transform: none;
+      }
+      .lyr-tune-drawer,
+      .lyr-tune-drawer.is-open,
+      .lyr-tune-drawer-inner {
+        transition-duration: 90ms !important;
+        transition-delay: 0s !important;
+        transform: none !important;
+      }
     }
 
     .lyr-tune-group {
@@ -4538,25 +4594,29 @@
           </div>
         </div>
 
-        <div id="lyrTuneDrawer" class="lyr-tune-drawer hidden" role="region" aria-label="Lyrics display and timing controls">
-          <div class="lyr-tune-group" role="group" aria-label="Display options">
-            <span class="lyr-tune-label">View</span>
-            <div class="lyr-tune-pills">
-              <button type="button" id="lyrAutoScrollBtn" class="chip-btn lyr-action-btn" aria-pressed="true">Auto</button>
-              <button type="button" id="lyrSpotlightBtn" class="np-pill-btn lyr-action-btn" aria-pressed="true">Spotlight</button>
-              <button type="button" id="lyrFontDownBtn" class="btn-ghost lyr-action-btn" aria-label="Decrease lyrics font size">A-</button>
-              <button type="button" id="lyrFontUpBtn" class="btn-ghost lyr-action-btn" aria-label="Increase lyrics font size">A+</button>
-            </div>
-          </div>
-          <div class="lyr-tune-group" role="group" aria-label="Timing offset calibration">
-            <span class="lyr-tune-label">Offset</span>
-            <div class="lyr-tune-pills">
-              <button type="button" id="lyrOffsetDownBtn" class="np-pill-btn lyr-action-btn" aria-label="Delay lyrics by 0.5 seconds">-0.5</button>
-              <button type="button" id="lyrOffsetFineDownBtn" class="np-pill-btn lyr-action-btn" aria-label="Delay lyrics by 0.1 seconds">-0.1</button>
-              <button type="button" id="lyrOffsetResetBtn" class="btn-ghost lyr-action-btn mono" style="color:var(--text-secondary);" aria-label="Reset lyrics offset" title="Tap to reset offset">0.0s</button>
-              <button type="button" id="lyrOffsetFineUpBtn" class="np-pill-btn lyr-action-btn" aria-label="Advance lyrics by 0.1 seconds">+0.1</button>
-              <button type="button" id="lyrOffsetUpBtn" class="np-pill-btn lyr-action-btn" aria-label="Advance lyrics by 0.5 seconds">+0.5</button>
-              <button type="button" id="lyrOffsetSaveBtn" class="np-pill-btn lyr-action-btn hidden" style="color:var(--accent);border-color:rgba(29,185,84,0.4);" aria-label="Save calibrated lyrics timing permanently">Save</button>
+        <div id="lyrTuneDrawer" class="lyr-tune-drawer" role="region" aria-label="Lyrics display and timing controls" inert>
+          <div class="lyr-tune-drawer-card">
+            <div class="lyr-tune-drawer-inner">
+              <div class="lyr-tune-group" role="group" aria-label="Display options">
+                <span class="lyr-tune-label">View</span>
+                <div class="lyr-tune-pills">
+                  <button type="button" id="lyrAutoScrollBtn" class="chip-btn lyr-action-btn" aria-pressed="true">Auto</button>
+                  <button type="button" id="lyrSpotlightBtn" class="np-pill-btn lyr-action-btn" aria-pressed="true">Spotlight</button>
+                  <button type="button" id="lyrFontDownBtn" class="btn-ghost lyr-action-btn" aria-label="Decrease lyrics font size">A-</button>
+                  <button type="button" id="lyrFontUpBtn" class="btn-ghost lyr-action-btn" aria-label="Increase lyrics font size">A+</button>
+                </div>
+              </div>
+              <div class="lyr-tune-group" role="group" aria-label="Timing offset calibration">
+                <span class="lyr-tune-label">Offset</span>
+                <div class="lyr-tune-pills">
+                  <button type="button" id="lyrOffsetDownBtn" class="np-pill-btn lyr-action-btn" aria-label="Delay lyrics by 0.5 seconds">-0.5</button>
+                  <button type="button" id="lyrOffsetFineDownBtn" class="np-pill-btn lyr-action-btn" aria-label="Delay lyrics by 0.1 seconds">-0.1</button>
+                  <button type="button" id="lyrOffsetResetBtn" class="btn-ghost lyr-action-btn mono" style="color:var(--text-secondary);" aria-label="Reset lyrics offset" title="Tap to reset offset">0.0s</button>
+                  <button type="button" id="lyrOffsetFineUpBtn" class="np-pill-btn lyr-action-btn" aria-label="Advance lyrics by 0.1 seconds">+0.1</button>
+                  <button type="button" id="lyrOffsetUpBtn" class="np-pill-btn lyr-action-btn" aria-label="Advance lyrics by 0.5 seconds">+0.5</button>
+                  <button type="button" id="lyrOffsetSaveBtn" class="np-pill-btn lyr-action-btn hidden" style="color:var(--accent);border-color:rgba(29,185,84,0.4);" aria-label="Save calibrated lyrics timing permanently">Save</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -16250,12 +16310,23 @@
         }
         App.player._syncMobileLyricsTuneBadge = syncMobileLyricsTuneBadge;
 
+        function setMobileTuneDrawerOpen(forceOpen) {
+          var drawer = el('lyrTuneDrawer');
+          var toggleBtn = el('lyrTuneToggleBtn');
+          if (!drawer) return;
+          var nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !drawer.classList.contains('is-open');
+          if (!nextOpen && toggleBtn && drawer.contains(document.activeElement)) {
+            toggleBtn.focus({ preventScroll: true });
+          }
+          drawer.classList.toggle('is-open', nextOpen);
+          drawer.inert = !nextOpen;
+          if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(nextOpen));
+        }
+        App.player._setMobileTuneDrawerOpen = setMobileTuneDrawerOpen;
+
         if (el('lyrTuneToggleBtn') && el('lyrTuneDrawer')) {
           el('lyrTuneToggleBtn').addEventListener('click', function () {
-            var drawer = el('lyrTuneDrawer');
-            var openNow = drawer.classList.contains('hidden');
-            drawer.classList.toggle('hidden', !openNow);
-            el('lyrTuneToggleBtn').setAttribute('aria-expanded', String(openNow));
+            setMobileTuneDrawerOpen();
           });
         }
 
@@ -17089,6 +17160,7 @@
         if (dlg && !dlg._bvCloseWired) {
           dlg._bvCloseWired = true;
           dlg.addEventListener('close', function () {
+            if (typeof App.player._setMobileTuneDrawerOpen === 'function') App.player._setMobileTuneDrawerOpen(false);
             if (typeof App.player._syncLyricRafState === 'function') App.player._syncLyricRafState();
           });
         }
@@ -17099,6 +17171,9 @@
         closeNpQueueSheet();
         if (!dlg.open) dlg.showModal();
         var showLyrics = tab === 'lyrics';
+        if (!showLyrics && typeof App.player._setMobileTuneDrawerOpen === 'function') {
+          App.player._setMobileTuneDrawerOpen(false);
+        }
         el('npArtworkPane').classList.toggle('hidden', showLyrics);
         el('npLyricsPane').classList.toggle('hidden', !showLyrics);
         el('npTabArtwork').setAttribute('aria-selected', String(!showLyrics));
