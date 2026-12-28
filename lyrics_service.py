@@ -366,6 +366,7 @@ class LyricsService:
         clean_title: str,
         clean_artist: str,
         target_duration: Optional[int],
+        raw_title: str = "",
     ) -> Optional[float]:
         if not isinstance(item, dict):
             return None
@@ -416,7 +417,7 @@ class LyricsService:
                 if req_tokens & cand_tokens:
                     score += 10.0
 
-        req_combined = f"{clean_title} {clean_artist}".lower()
+        req_combined = f"{raw_title or clean_title} {clean_title} {clean_artist}".lower()
         cand_combined = f"{cand_title_raw} {item.get('albumName') or ''}".lower()
         for variant in _UNWANTED_LRC_VARIANTS:
             if variant in cand_combined and variant not in req_combined:
@@ -431,12 +432,13 @@ class LyricsService:
         clean_title: str,
         clean_artist: str,
         target_duration: Optional[int],
+        raw_title: str = "",
     ) -> Optional[Dict[str, Any]]:
         if not results or not isinstance(results, list):
             return None
         scored: List[Tuple[float, int, Dict[str, Any]]] = []
         for idx, item in enumerate(results):
-            score = cls._score_lrclib_candidate(item, clean_title, clean_artist, target_duration)
+            score = cls._score_lrclib_candidate(item, clean_title, clean_artist, target_duration, raw_title=raw_title)
             if score is not None:
                 scored.append((score, -idx, item))
         if not scored:
@@ -517,9 +519,9 @@ class LyricsService:
                     resp = requests.get(f"{cls.BASE_URL}/search", params={"q": search_query}, timeout=5)
                     if resp.status_code == 200:
                         results = resp.json()
-                        target_for_rank = parsed_duration or ref_duration
+                        target_for_rank = ref_duration or parsed_duration
                         picked = cls._select_best_lrclib_result(
-                            results, clean_title or title, clean_artist or artist, target_for_rank
+                            results, clean_title or title, clean_artist or artist, target_for_rank, raw_title=title
                         )
                         if picked is not None:
                             if picked.get("syncedLyrics") or fallback_plain_candidate is None:

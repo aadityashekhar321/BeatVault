@@ -112,6 +112,7 @@ class DownloadWorker:
         self._waiting_duplicate_track: Optional[Dict[str, Any]] = None
         self._active_ffmpeg_keys = set()
         self._ffmpeg_other_cancel_seq = 0
+        self._ffmpeg_cancel_active = 0
 
         self._duplicate_response_event = threading.Event()
         self._duplicate_decision = None
@@ -293,6 +294,7 @@ class DownloadWorker:
 
             if should_cancel_ffmpeg:
                 self._ffmpeg_other_cancel_seq += 1
+                self._ffmpeg_cancel_active += 1
 
         with self._duplicate_state_lock:
             waiting_tr = self._waiting_duplicate_track
@@ -302,7 +304,12 @@ class DownloadWorker:
         if should_wake_dup:
             self._duplicate_response_event.set()
         if should_cancel_ffmpeg:
-            ffmpeg_bridge.cancel_active_ffmpeg()
+            try:
+                ffmpeg_bridge.cancel_active_ffmpeg()
+            finally:
+                with self._stats_lock:
+                    self._ffmpeg_cancel_active = max(0, self._ffmpeg_cancel_active - 1)
+                    self._ffmpeg_other_cancel_seq += 1
         return matched
 
     def pause(self):
@@ -603,6 +610,7 @@ class DownloadWorker:
                     track_index=track_index,
                     template=self.filename_template,
                     allow_copy=allow_copy or bool(self._reserved_paths),
+                    allow_overwrite=allow_overwrite,
                     existing_names=saf_names | reserved_names,
                     ext=target_ext,
                 )
@@ -991,16 +999,33 @@ class DownloadWorker:
             track_key = self._get_track_key(track)
             ok = False
             err_msg = ""
-            for _conv_try in range(2):
-                with self._stats_lock:
-                    self._active_ffmpeg_keys.add(track_key)
-                    cancel_seq_before = self._ffmpeg_other_cancel_seq
+            for _conv_try in range(4):
+                wait_deadline = time.monotonic() + 1.0
+                while True:
+                    with self._stats_lock:
+                        if self._ffmpeg_cancel_active <= 0:
+                            self._active_ffmpeg_keys.add(track_key)
+                            cancel_seq_before = self._ffmpeg_other_cancel_seq
+                            break
+                    if self._is_cancelled(track) or time.monotonic() >= wait_deadline:
+                        with self._stats_lock:
+                            self._active_ffmpeg_keys.add(track_key)
+                            cancel_seq_before = self._ffmpeg_other_cancel_seq
+                        break
+                    time.sleep(0.05)
+                if self._is_cancelled(track):
+                    with self._stats_lock:
+                        self._active_ffmpeg_keys.discard(track_key)
+                    break
                 try:
                     ok, err_msg = ffmpeg_bridge.convert_audio(raw_audio_file, converted_file, codec=codec, bitrate=bitrate)
                 finally:
                     with self._stats_lock:
                         self._active_ffmpeg_keys.discard(track_key)
-                        other_cancelled = self._ffmpeg_other_cancel_seq != cancel_seq_before
+                        other_cancelled = (
+                            self._ffmpeg_cancel_active > 0
+                            or self._ffmpeg_other_cancel_seq != cancel_seq_before
+                        )
                 if ok or self._is_cancelled(track) or not other_cancelled:
                     break
 
@@ -1039,12 +1064,16 @@ class DownloadWorker:
                 return False
 
             os.makedirs(os.path.dirname(os.path.abspath(final_output_path)), exist_ok=True)
-            if os.path.exists(final_output_path):
-                try:
-                    os.remove(final_output_path)
-                except Exception:
-                    pass
-            shutil.move(converted_file, final_output_path)
+            stage_path = f"{final_output_path}.bvtmp_{os.getpid()}_{threading.get_ident()}"
+            try:
+                shutil.move(converted_file, stage_path)
+                os.replace(stage_path, final_output_path)
+            finally:
+                if os.path.exists(stage_path):
+                    try:
+                        os.remove(stage_path)
+                    except OSError:
+                        pass
 
             if not os.path.exists(final_output_path) or os.path.getsize(final_output_path) <= 0:
                 track["error_message"] = "Failed to verify saved audio file"
@@ -1135,6 +1164,7 @@ class DownloadWorker:
                             "title": title,
                             "artist": artist,
                             "album": album_name,
+                            "genre": str(track.get("genre") or "").strip(),
                             "duration_sec": duration_s,
                             "duration": f"{duration_s // 60}:{duration_s % 60:02d}" if duration_s > 0 else "0:00",
                             "bitrate": actual_bitrate,
@@ -1168,15 +1198,35 @@ class DownloadWorker:
                                 "name": track["saf_meta"]["name"],
                                 "title": title,
                                 "artist": artist,
+                                "genre": str(track.get("genre") or "").strip(),
                                 "size_bytes": saved_size,
                                 "has_lrc": has_lrc_exported,
                                 "lrc_uri": exported_lrc_uri,
                             })
 
             # Remove replaced local / MediaStore track if its filename/extension changed (e.g. .mp3 <-> .flac)
-            if old_local_path and not old_local_path.startswith("content://"):
+            if old_local_path:
                 try:
-                    if os.path.abspath(old_local_path) != os.path.abspath(final_output_path):
+                    new_ext = os.path.splitext(final_output_path)[1].lower()
+                    new_name_lower = os.path.basename(final_output_path).lower()
+                    if old_local_path.startswith("content://"):
+                        old_ms_name = str(
+                            (track.get("duplicate_info") or {}).get("existing_file_name") or ""
+                        ).strip()
+                        old_ext = os.path.splitext(old_ms_name)[1].lower() if old_ms_name else ""
+                        is_diff = (old_ms_name and old_ms_name.lower() != new_name_lower) or (old_ext and old_ext != new_ext)
+                        if old_local_path != str(track.get("mediastore_uri") or "") and is_diff:
+                            ffmpeg_bridge.delete_mediastore_track(
+                                old_ms_name or os.path.basename(final_output_path),
+                                self.public_subfolder,
+                                old_local_path,
+                            )
+                            track["_replaced_local_file"] = old_local_path
+                            with self._detector_lock:
+                                self.extra_saf_entries = [
+                                    e for e in self.extra_saf_entries if e.get("uri") != old_local_path
+                                ]
+                    elif os.path.abspath(old_local_path) != os.path.abspath(final_output_path):
                         if os.path.isfile(old_local_path):
                             os.remove(old_local_path)
                         old_lrc = f"{os.path.splitext(old_local_path)[0]}.lrc"

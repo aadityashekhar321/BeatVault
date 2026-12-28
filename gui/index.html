@@ -6504,8 +6504,11 @@
           App.player.syncPlaybackQueue([track]);
           App.player.loadAndPlay(track, 'discover_search');
         } else {
+          const visible = this.hideSaved ? pool.filter(t => !this.isTrackDownloaded(t)) : pool;
+          const queuePool = visible.length > 0 ? visible : pool;
+          const activeQueue = queuePool.includes(track) ? queuePool : [track, ...queuePool];
           App.player.playbackContext = 'discover';
-          App.player.syncPlaybackQueue(pool);
+          App.player.syncPlaybackQueue(activeQueue);
           App.player.loadAndPlay(track, 'discover');
         }
         this.render();
@@ -11203,7 +11206,8 @@
                 if (!App.state.isCancelling) { stillActive = false; break; }
                 try {
                   const st = await window.pywebview.api.get_status();
-                  if (!st || !st.is_active) { stillActive = false; break; }
+                  const activeFlag = Boolean(st && (st.is_active !== undefined ? st.is_active : (st.stats && st.stats.is_active)));
+                  if (!st || !activeFlag) { stillActive = false; break; }
                   stillActive = true;
                 } catch (_) {
                   break;
@@ -12396,11 +12400,17 @@
                 : App.state.libraryTracks);
             if (pool && pool.length > 0) {
               const randIdx = Math.floor(Math.random() * pool.length);
+              if (App.player && !App.player.isShuffled && typeof App.player.toggleShuffle === 'function') {
+                App.player.toggleShuffle();
+              }
               App.player.playbackContext = 'library';
               if (typeof App.player.syncPlaybackQueue === 'function') {
                 App.player.syncPlaybackQueue(pool);
               }
               App.player.loadAndPlay(pool[randIdx], 'library');
+              if (App.player && typeof App.player.resetUnplayedTracks === 'function') {
+                App.player.resetUnplayedTracks();
+              }
               this.render();
               App.ui.showToast('Shuffling offline audio library', 'info');
             } else {
@@ -12452,9 +12462,12 @@
         if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.get_library_tracks || window.__beatvaultMockPywebview) {
           return;
         }
-        if (this._syncPromise && !folderOverride) {
+        const folder = folderOverride || (App.state.settings && (App.state.settings.destinationFolder || App.state.settings.destination_folder)) || '';
+        if (this._syncPromise && !folderOverride && this._syncFolder === folder) {
           return this._syncPromise;
         }
+        const syncSeq = (this._syncSeq = (this._syncSeq || 0) + 1);
+        this._syncFolder = folder;
         const runSync = async () => {
           if (!this._coverBaseUrl && window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_cover_base_url === 'function' && !window.__beatvaultMockPywebview) {
             try {
@@ -12479,8 +12492,11 @@
             });
           }
           try {
-            const folder = folderOverride || (App.state.settings && (App.state.settings.destinationFolder || App.state.settings.destination_folder)) || '';
             const res = await window.pywebview.api.get_library_tracks(folder);
+            if (syncSeq !== this._syncSeq) {
+              if (skelHandle) skelHandle.finish(() => { if (libList) libList.removeAttribute('aria-busy'); });
+              return;
+            }
             if (!res || !res.success || !Array.isArray(res.tracks)) {
               if (skelHandle) skelHandle.finish(() => { if (libList) libList.removeAttribute('aria-busy'); this.render(); });
               return;
@@ -13239,10 +13255,13 @@
         else {
           const pool = App.state.libraryTracks || [];
           if (pool.length > 0) {
+            if (App.player && !App.player.isShuffled && typeof App.player.toggleShuffle === 'function') {
+              App.player.toggleShuffle();
+            }
             App.player.playbackContext = 'library';
             if (typeof App.player.syncPlaybackQueue === 'function') App.player.syncPlaybackQueue(pool);
             App.player.loadAndPlay(pool[Math.floor(Math.random() * pool.length)], 'library');
-            if (App.player.isShuffled && typeof App.player.resetUnplayedTracks === 'function') {
+            if (App.player && typeof App.player.resetUnplayedTracks === 'function') {
               App.player.resetUnplayedTracks();
             }
             this.render();
@@ -14241,6 +14260,8 @@
           theme_accent: 'green'
         };
         try { localStorage.removeItem('beatvault_sidebar_width'); } catch (_) {}
+        const folderInputEl = document.getElementById('settingDestinationFolder');
+        if (folderInputEl) folderInputEl.value = defaultFolder || '';
         this.setThemeAccent('green', false);
         this.applySettingsToUI(App.state.settings);
         if (App.equalizer && typeof App.equalizer.reset === 'function') {
@@ -18702,13 +18723,19 @@
         rawLines.forEach(rawLine => {
           const trimmed = rawLine.trim();
           if (!trimmed) return;
+          const metaMatch = trimmed.match(metaRegex);
+          if (metaMatch && !/^\d+$/.test(metaMatch[1]) && metaMatch[1].toLowerCase() === 'offset') {
+            const offsetMs = parseFloat(metaMatch[2]);
+            if (!isNaN(offsetMs)) offsetSec = offsetMs / 1000;
+          }
+        });
+
+        rawLines.forEach(rawLine => {
+          const trimmed = rawLine.trim();
+          if (!trimmed) return;
 
           const metaMatch = trimmed.match(metaRegex);
           if (metaMatch && !/^\d+$/.test(metaMatch[1])) {
-            if (metaMatch[1].toLowerCase() === 'offset') {
-              const offsetMs = parseFloat(metaMatch[2]);
-              if (!isNaN(offsetMs)) offsetSec = offsetMs / 1000;
-            }
             return;
           }
 
@@ -20242,6 +20269,15 @@
             } else if (finalStatus === 'failed') {
               App.state.completedTasks.unshift(completedItem);
               App.ui.showToast(`Failed: ${completedItem.title} (${completedItem.status_message || completedItem.error_message || 'Error'})`, 'error');
+            }
+
+            if ((finalStatus === 'cancelled' || finalStatus === 'completed' || finalStatus === 'skipped') && App.ui && typeof App.ui.closeDuplicateModal === 'function') {
+              const dupModalEl = document.getElementById('duplicateModal');
+              const activeDup = App.state.currentDuplicateTrack;
+              const matchesDup = activeDup && ((track.id && activeDup.id && track.id === activeDup.id) || (track.title && activeDup.title && track.title.trim().toLowerCase() === activeDup.title.trim().toLowerCase()));
+              if (dupModalEl && dupModalEl.classList.contains('active') && matchesDup) {
+                App.ui.closeDuplicateModal();
+              }
             }
 
             App.queue.renderActiveTasks();

@@ -3338,6 +3338,53 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(lyr_tok, mob_html, f"Expected Mobile Lyrics UI declutter token missing: {lyr_tok}")
 
+    def test_v184_android_audit_regressions(self):
+        """Regression tests for v1.8.4 Android audit fixes across Python, Kotlin, and mobile_gui."""
+        import android_api as android_api_mod
+
+        tmp = tempfile.mkdtemp(prefix="bv_and_v184_reg_")
+        try:
+            app_files_dir = os.path.join(tmp, "files")
+            music_dir = os.path.join(tmp, "music")
+            os.makedirs(app_files_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_files_dir, default_music_dir=music_dir)
+            api.save_settings({"export_public_music": True, "custom_tree_uri": "content://tree/test"})
+
+            cached_mp3 = os.path.join(tmp, "cached_song.mp3")
+            with open(cached_mp3, "wb") as f:
+                f.write((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 4)
+
+            with patch.object(api, "materialize_saf_uri", return_value=cached_mp3), \
+                 patch.object(android_api_mod.ffmpeg_bridge, "resolve_content_uri_meta", return_value={"name": "Song.mp3"}), \
+                 patch.object(android_api_mod.ffmpeg_bridge, "export_to_mediastore", return_value=""):
+                res = api.save_lyrics_offset(
+                    file_path="content://com.android.externalstorage.documents/tree/test/document/Song.mp3",
+                    offset_sec=0.5,
+                    synced_text="[00:05.00]Line",
+                )
+            self.assertFalse(res.get("success"))
+            self.assertIn("Failed to export calibrated audio", res.get("error", ""))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "StorageHelper.kt"), encoding="utf-8") as sf:
+            storage_kt = sf.read()
+        saf_copy_idx = storage_kt.index("inStream.copyTo(outStream)")
+        saf_del_idx = storage_kt.index("DocumentsContract.deleteDocument(resolver, existingUri)")
+        self.assertLess(saf_copy_idx, saf_del_idx)
+        ms_pending_zero_idx = storage_kt.index("put(MediaStore.Audio.Media.IS_PENDING, 0)")
+        ms_old_del_idx = storage_kt.index("oldId != newRowId")
+        self.assertLess(ms_pending_zero_idx, ms_old_del_idx)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        self.assertIn("if (dialogs[i] === 'nowPlayingDialog' && App.player.queueOpen)", mob_html)
+        self.assertIn("if (!needsFill && App.player.repeat === 'off' && q.length <= 2) needsFill = true;", mob_html)
+        self.assertIn('id="eqPreampSlider" min="-12" max="6" step="0.1"', mob_html)
+        self.assertIn("App.eq.preampNode", mob_html)
+        self.assertIn("App.eq.abBypassed", mob_html)
+
 
 if __name__ == "__main__":
     unittest.main()

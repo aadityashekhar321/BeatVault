@@ -75,7 +75,7 @@ _BARE_END_NOISE_RX = re.compile(
 )
 
 _ARTIST_SPLIT_RX = re.compile(
-    r"\s*(?:,|&|/|;|\+|•|\||\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bvs\.?)\s*|\s+x\s+",
+    r"\s*(?:,|&|/|;|\+|•|\||\bfeat(?:\.(?!\w)|\b)|\bft(?:\.(?!\w)|\b)|\bfeaturing\b|\bwith\b|\bvs(?:\.(?!\w)|\b))\s*|\s+(?-i:x)\s+",
     re.IGNORECASE,
 )
 
@@ -160,10 +160,13 @@ class DuplicateDetector:
             return ""
         text = unicodedata.normalize("NFKD", str(text)).encode("ASCII", "ignore").decode("utf-8")
         text = text.lower()
-        text = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", text)
-        text = re.sub(r"[^a-z0-9\s]", " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-        return text
+        stripped = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", text)
+        norm = re.sub(r"[^a-z0-9\s]", " ", stripped)
+        norm = re.sub(r"\s+", " ", norm).strip()
+        if not norm:
+            fallback = re.sub(r"[\(\)\[\]\{\}]", " ", text)
+            norm = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", fallback)).strip()
+        return norm
 
     @staticmethod
     def _fold_contractions_and_ascii(text: str) -> str:
@@ -197,6 +200,24 @@ class DuplicateDetector:
             out.extend(buf)
         return " ".join(out)
 
+    @staticmethod
+    def _extract_part_tokens(segment: str) -> Set[str]:
+        parts: Set[str] = set()
+        if not segment:
+            return parts
+        roman_map = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5"}
+        kind_map = {"pt": "part", "chapter": "part", "ep": "episode", "volume": "vol"}
+        for raw_kind, raw_num in re.findall(
+            r"(?:^|\b)(part|pt\.?|vol\.?|volume|chapter|episode|ep\.?|act)\s*(\d+|iv|v?i{1,3})\b",
+            segment,
+            re.IGNORECASE,
+        ):
+            k = raw_kind.rstrip(".").lower()
+            k = kind_map.get(k, k)
+            n = roman_map.get(raw_num.lower(), raw_num.lower())
+            parts.add(f"{k}_{n}")
+        return parts
+
     @classmethod
     def _extract_editions_from_segment(cls, segment: str) -> Set[str]:
         found: Set[str] = set()
@@ -206,6 +227,21 @@ class DuplicateDetector:
         for tag, rx in _EDITION_PATTERNS:
             if rx.search(ascii_seg):
                 found.add(tag)
+        found.update(cls._extract_part_tokens(ascii_seg))
+        return found
+
+    @classmethod
+    def _extract_bracket_context_editions(cls, segment: str) -> Set[str]:
+        found = cls._extract_editions_from_segment(segment)
+        if not segment:
+            return found
+        ascii_seg = unicodedata.normalize("NFKD", str(segment)).encode("ASCII", "ignore").decode("utf-8")
+        if re.search(r"\blive(?:\s+(?:at|in|from|version|performance|session|recording))?\b", ascii_seg, re.IGNORECASE):
+            found.add("live")
+        if re.search(r"\bdemo(?:\s+(?:version|mix|tape))?\b", ascii_seg, re.IGNORECASE):
+            found.add("demo")
+        if re.search(r"\bradio\s*edit\b", ascii_seg, re.IGNORECASE):
+            found.add("radio_edit")
         return found
 
     @classmethod
@@ -240,11 +276,14 @@ class DuplicateDetector:
 
         ascii_raw = cls._fold_contractions_and_ascii(str(raw_title)).strip()
         editions: Set[str] = set()
+        editions.update(cls._extract_part_tokens(ascii_raw))
         for chunk in re.findall(r"[\(\[\{](.*?)[\)\]\}]", ascii_raw):
-            editions.update(cls._extract_editions_from_segment(chunk))
+            editions.update(cls._extract_bracket_context_editions(chunk))
 
         # Remove bracketed segments and inline feat./ft. tails outside brackets
         stripped = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", ascii_raw)
+        if not re.sub(r"[^a-z0-9]", "", stripped.lower()):
+            stripped = re.sub(r"[\(\)\[\]\{\}]", " ", ascii_raw).strip()
         stripped = re.sub(
             r"(?:^|\s)(?:feat\.?|ft\.?|featuring)\s+.*$",
             " ",
@@ -256,7 +295,7 @@ class DuplicateDetector:
         sep_parts = re.split(r"\s+(?:-|–|—|\||•|//)\s+", stripped)
         if len(sep_parts) > 1:
             for seg in sep_parts[1:]:
-                seg_editions = cls._extract_editions_from_segment(seg)
+                seg_editions = cls._extract_bracket_context_editions(seg)
                 editions.update(seg_editions)
 
         # Iteratively strip trailing noise/edition separator chunks
@@ -936,7 +975,7 @@ class DuplicateDetector:
 
     def update_file_in_cache(self, file_path: str):
         """Incrementally updates or removes a single file in the cache without rescanning the folder."""
-        if not file_path or not self.target_directory:
+        if not file_path or not self.target_directory or str(file_path).startswith("content://"):
             return
         if not self._cache_initialized:
             self.refresh_cache()
@@ -1122,7 +1161,7 @@ class DuplicateDetector:
                 for ak in [norm_artist] + [a for a in artist_tokens if a != norm_artist]:
                     stem_candidates_keys.append(f"{norm_title} {ak}")
                     stem_candidates_keys.append(f"{ak} {norm_title}")
-            if len_title <= 6:
+            if len_title <= 6 and not norm_artist:
                 stem_candidates_keys.append(norm_title)
             for s_key in stem_candidates_keys:
                 for idx in self._stem_index.get(s_key, ()):
@@ -1133,6 +1172,8 @@ class DuplicateDetector:
                         if self._artist_profile_similarity(q_artist_prof, info["id3_artist_profile"]) < 0.65:
                             continue
                     if len_title <= 6 and s_key == norm_title:
+                        if norm_artist and self._entry_id3_artist_score(q_artist_prof, info) < 0.65:
+                            continue
                         return self._result_dict(
                             "filename_exact",
                             0.96,
@@ -1236,13 +1277,14 @@ class DuplicateDetector:
             editions_ok = self._editions_compatible(q_editions, info["whole_stem_feat"]["editions"])
 
             if editions_ok and norm_title and len_title <= 6 and clean_filename == norm_title:
-                return self._result_dict(
-                    "filename_exact",
-                    0.96,
-                    info["path"],
-                    info,
-                    f"Filename '{info['name']}' matches song title",
-                )
+                if not norm_artist or self._entry_id3_artist_score(q_artist_prof, info) >= 0.65:
+                    return self._result_dict(
+                        "filename_exact",
+                        0.96,
+                        info["path"],
+                        info,
+                        f"Filename '{info['name']}' matches song title",
+                    )
 
             if editions_ok and norm_title:
                 exact_match = False
@@ -1395,6 +1437,7 @@ class DuplicateDetector:
         allow_copy: bool = True,
         existing_names: Optional[set] = None,
         ext: str = ".mp3",
+        allow_overwrite: Optional[bool] = None,
     ) -> Tuple[str, str]:
         """
         Determines the output filename based on user-selected naming template:
@@ -1429,7 +1472,8 @@ class DuplicateDetector:
         full_path = os.path.join(self.target_directory, filename)
         lower_existing = {str(n).lower() for n in (existing_names or ())}
 
-        if not allow_copy or (not os.path.exists(full_path) and filename.lower() not in lower_existing):
+        must_avoid_collision = allow_copy or (allow_overwrite is False)
+        if not must_avoid_collision or (not os.path.exists(full_path) and filename.lower() not in lower_existing):
             return full_path, filename
 
         counter = 1

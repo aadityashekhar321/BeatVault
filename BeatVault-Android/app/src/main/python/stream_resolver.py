@@ -230,8 +230,14 @@ class OnlineStreamResolver:
                 self._cache.pop(cache_key, None)
         return None
 
-    def _write_cache(self, cache_key: str, stream_key: str, target_meta: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    def _write_cache(self, cache_key: str, stream_key: str, target_meta: Dict[str, Any], payload: Dict[str, Any], expected_gen: Optional[int] = None) -> None:
         with self._lock:
+            cache_gen = getattr(self, "_cache_gen", None)
+            if cache_gen is None:
+                cache_gen = {}
+                self._cache_gen = cache_gen
+            if expected_gen is not None and expected_gen < cache_gen.get(cache_key, 0):
+                return
             now = time.time()
             if len(self._cache) >= self.max_cache_entries:
                 oldest_key = min(self._cache, key=lambda k: self._cache[k]["ts"])
@@ -305,9 +311,16 @@ class OnlineStreamResolver:
 
         cache_key = self.build_cache_key(clean_title, clean_artist, track_id, direct_url)
         stream_key = self.make_stream_key(cache_key)
+        req_gen = 0
         if force_refresh:
             with self._lock:
                 self._cache.pop(cache_key, None)
+                cache_gen = getattr(self, "_cache_gen", None)
+                if cache_gen is None:
+                    cache_gen = {}
+                    self._cache_gen = cache_gen
+                req_gen = cache_gen.get(cache_key, 0) + 1
+                cache_gen[cache_key] = req_gen
         else:
             hit = self._read_cache(cache_key)
             if hit:
@@ -319,10 +332,15 @@ class OnlineStreamResolver:
             wait_event = None
             own_event = None
             with self._lock:
+                cache_gen = getattr(self, "_cache_gen", None)
+                if cache_gen is None:
+                    cache_gen = {}
+                    self._cache_gen = cache_gen
                 if not force_refresh:
                     cached_again = self._cache.get(cache_key)
                     if cached_again and (time.time() - cached_again["ts"]) < self.cache_ttl_sec:
                         return {**cached_again["payload"], "cached": True}
+                    req_gen = max(req_gen, cache_gen.get(cache_key, 0))
                 if not force_refresh and cache_key in self._inflight:
                     wait_event = self._inflight[cache_key]
                 else:
@@ -353,7 +371,7 @@ class OnlineStreamResolver:
                 ydl_factory=ydl_factory or yt_dlp.YoutubeDL,
             )
             if payload.get("success"):
-                self._write_cache(cache_key, stream_key, target_meta, payload)
+                self._write_cache(cache_key, stream_key, target_meta, payload, expected_gen=req_gen)
                 return {**payload, "cached": False}
             return payload
         finally:

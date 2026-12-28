@@ -404,6 +404,38 @@ class TestEmbedLyricsToMp3(unittest.TestCase):
         with open(os.path.join(self.test_dir, "calibrated.lrc"), encoding="utf-8") as lf:
             self.assertIn("[00:05.00]First verse", lf.read())
 
+    def test_lrclib_variant_penalty_and_raw_title_match(self):
+        acoustic_cand = {
+            "trackName": "Creep (Acoustic)",
+            "artistName": "Radiohead",
+            "albumName": "Pablo Honey",
+            "duration": 238,
+            "plainLyrics": "Acoustic plain",
+            "syncedLyrics": "[00:05.00]When you were here before",
+        }
+        studio_cand = {
+            "trackName": "Creep",
+            "artistName": "Radiohead",
+            "albumName": "Pablo Honey",
+            "duration": 238,
+            "plainLyrics": "Studio plain",
+            "syncedLyrics": "[00:05.00]Studio line",
+        }
+        # Clean studio request penalizes unwanted Acoustic variant (-55.0)
+        score_penalized = LyricsService._score_lrclib_candidate(
+            acoustic_cand, "Creep", "Radiohead", 238, raw_title="Creep"
+        )
+        score_studio = LyricsService._score_lrclib_candidate(
+            studio_cand, "Creep", "Radiohead", 238, raw_title="Creep"
+        )
+        self.assertGreater(score_studio, score_penalized + 40.0)
+
+        # Explicitly requesting Acoustic via raw_title avoids the -55.0 penalty
+        score_acoustic_req = LyricsService._score_lrclib_candidate(
+            acoustic_cand, "Creep", "Radiohead", 238, raw_title="Creep (Acoustic)"
+        )
+        self.assertGreater(score_acoustic_req, score_penalized + 40.0)
+
 
 if __name__ == "__main__":
     unittest.main()

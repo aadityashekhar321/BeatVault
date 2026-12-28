@@ -372,41 +372,47 @@ class DownloadWorker:
                                     self.stats["active_tracks"].remove(track)
                                 self.stats["cancelled"] += 1
                                 cancelled_now = True
+                            elif self._apply_to_all_duplicates and self._remembered_duplicate_decision:
+                                decision = self._remembered_duplicate_decision
+                            elif not self.on_duplicate_detected:
+                                decision = "skip"
                             else:
                                 self._duplicate_decision = None
                                 self._active_prompt_track_key = self._get_track_key(track)
                                 self._active_prompt_track = track
                                 self._duplicate_response_event.clear()
+                                track["status"] = "duplicate_prompt"
+                                track["status_message"] = "Duplicate detected. Awaiting decision..."
 
                         if cancelled_now:
                             self._emit_track_complete(track)
                             return
 
-                        track["status"] = "duplicate_prompt"
-                        track["status_message"] = "Duplicate detected. Awaiting decision..."
-                        if self.on_duplicate_detected:
+                        if decision is None:
                             self.on_duplicate_detected(dict(track), dict(dup_info))
 
-                        while not self._duplicate_response_event.wait(timeout=0.25):
-                            if self._is_cancelled(track):
-                                break
+                            while not self._duplicate_response_event.wait(timeout=0.25):
+                                if self._is_cancelled(track):
+                                    break
 
-                        with self._stats_lock:
-                            self._active_prompt_track_key = None
-                            self._active_prompt_track = None
-                            decision = self._duplicate_decision
-                            self._duplicate_decision = None
-
-                        if self._is_cancelled(track):
-                            track["status"] = "cancelled"
-                            track["status_message"] = "Cancelled by user"
-                            track.pop("destination_file", None)
                             with self._stats_lock:
-                                if track in self.stats["active_tracks"]:
-                                    self.stats["active_tracks"].remove(track)
-                                self.stats["cancelled"] += 1
-                            self._emit_track_complete(track)
-                            return
+                                self._active_prompt_track_key = None
+                                self._active_prompt_track = None
+                                decision = self._duplicate_decision
+                                self._duplicate_decision = None
+
+                                if self._is_cancelled(track):
+                                    track["status"] = "cancelled"
+                                    track["status_message"] = "Cancelled by user"
+                                    track.pop("destination_file", None)
+                                    if track in self.stats["active_tracks"]:
+                                        self.stats["active_tracks"].remove(track)
+                                    self.stats["cancelled"] += 1
+                                    cancelled_now = True
+
+                            if cancelled_now:
+                                self._emit_track_complete(track)
+                                return
 
                 logger.info(f"Duplicate decision for '{track_title}': {decision}")
 
@@ -463,6 +469,7 @@ class DownloadWorker:
                         track_index=track_index,
                         template=self.filename_template,
                         allow_copy=allow_copy,
+                        allow_overwrite=allow_overwrite,
                         existing_names=self._reserved_paths,
                     )
                 reserved_name = os.path.basename(target_path).lower()
@@ -819,6 +826,7 @@ class DownloadWorker:
                     os.remove(replaced_existing_path)
                     with self._detector_lock:
                         self.detector.update_file_in_cache(replaced_existing_path)
+                    track["_replaced_file_final"] = replaced_existing_path
                 except OSError:
                     pass
 

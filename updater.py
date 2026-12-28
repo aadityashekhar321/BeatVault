@@ -9,13 +9,14 @@ import sys
 import re
 import json
 import time
+import socket
 import hashlib
 import logging
 import datetime
 import ipaddress
 import threading
 import webbrowser
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, urljoin
 from typing import Tuple, Optional, Dict, Any, Callable, List
 
 import requests
@@ -217,19 +218,40 @@ def parse_version(v_str: str) -> Tuple[int, ...]:
     return tuple(int(x) for x in matches)
 
 
+def _semver_sort_key(v_str: str) -> Tuple[Tuple[int, ...], int, Tuple[Tuple[int, Any], ...]]:
+    """
+    Returns a strict semver comparison key where prereleases (e.g. '1.8.4-rc1')
+    sort BEFORE the final release ('1.8.4').
+    """
+    if not v_str:
+        return ((0, 0, 0), 1, ())
+    clean = str(v_str).strip().lstrip("vV")
+    no_build = clean.split("+", 1)[0]
+    if "-" in no_build:
+        core_part, pre_part = no_build.split("-", 1)
+        is_release = 0
+    else:
+        core_part, pre_part = no_build, ""
+        is_release = 1
+
+    core_nums = tuple(int(x) for x in re.findall(r"\d+", core_part)) or (0, 0, 0)
+    pre_tokens: List[Tuple[int, Any]] = []
+    for tok in re.split(r"[.\-_]+", pre_part.strip()):
+        if not tok:
+            continue
+        if tok.isdigit():
+            pre_tokens.append((0, int(tok)))
+        else:
+            pre_tokens.append((1, tok.lower()))
+    return (core_nums, is_release, tuple(pre_tokens))
+
+
 def is_newer_version(latest_v: str, current_v: str) -> bool:
     """
     Returns True if latest_v is strictly newer than current_v.
-    Correctly handles different segment counts (e.g. 1.0 vs 1.0.1).
+    Correctly handles different segment counts (e.g. 1.0 vs 1.0.1) and prereleases.
     """
-    latest_tuple = parse_version(latest_v)
-    current_tuple = parse_version(current_v)
-
-    max_len = max(len(latest_tuple), len(current_tuple), 3)
-    lat_padded = latest_tuple + (0,) * (max_len - len(latest_tuple))
-    cur_padded = current_tuple + (0,) * (max_len - len(current_tuple))
-
-    return lat_padded > cur_padded
+    return compare_semver(latest_v, current_v) > 0
 
 
 def compare_semver(v1: str, v2: str) -> int:
@@ -237,16 +259,18 @@ def compare_semver(v1: str, v2: str) -> int:
     Compares two version strings.
     Returns 1 if v1 > v2, 0 if v1 == v2, -1 if v1 < v2.
     """
-    t1 = parse_version(v1)
-    t2 = parse_version(v2)
-    max_len = max(len(t1), len(t2), 3)
-    p1 = t1 + (0,) * (max_len - len(t1))
-    p2 = t2 + (0,) * (max_len - len(t2))
+    c1, rel1, pre1 = _semver_sort_key(v1)
+    c2, rel2, pre2 = _semver_sort_key(v2)
+    max_len = max(len(c1), len(c2), 3)
+    p1 = c1 + (0,) * (max_len - len(c1))
+    p2 = c2 + (0,) * (max_len - len(c2))
 
-    if p1 > p2:
-        return 1
-    elif p1 < p2:
-        return -1
+    if p1 != p2:
+        return 1 if p1 > p2 else -1
+    if rel1 != rel2:
+        return 1 if rel1 > rel2 else -1
+    if pre1 != pre2:
+        return 1 if pre1 > pre2 else -1
     return 0
 
 
@@ -409,7 +433,8 @@ class UpdateChecker:
                     remote_meta = parse_build_marker(body)
                     remote_build_number = int(remote_meta.get("build_number") or 0)
                     remote_build_commit = str(remote_meta.get("commit") or "").strip()
-                    installer_sha256 = installer_sha256 or str(remote_meta.get("sha256") or "")
+                    if install_mode != "portable" and setup_url and installer_download_url == setup_url:
+                        installer_sha256 = installer_sha256 or str(remote_meta.get("sha256") or "")
 
                     has_semver_update = is_newer_version(tag_name, self.current_version)
                     same_version_update = False
@@ -582,12 +607,31 @@ def _is_safe_web_url(url: str) -> bool:
     host = (parsed.hostname or "").strip().lower()
     if not host or host == "localhost" or host.endswith(".local"):
         return False
+    if host.startswith(("0x", "0X")) or host.isdigit():
+        return False
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
             return False
     except ValueError:
-        pass
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            for _fam, _type, _proto, _canon, sockaddr in infos:
+                ip_str = sockaddr[0].split("%", 1)[0]
+                ip_obj = ipaddress.ip_address(ip_str)
+                if (
+                    ip_obj.is_private
+                    or ip_obj.is_loopback
+                    or ip_obj.is_link_local
+                    or ip_obj.is_reserved
+                    or ip_obj.is_multicast
+                    or ip_obj.is_unspecified
+                ):
+                    return False
+        except socket.gaierror:
+            pass
+        except Exception:
+            return False
     return True
 
 
@@ -642,30 +686,49 @@ def download_release_asset(
             expected = expected[len("sha256:"):].strip()
 
     hasher = hashlib.sha256()
+    max_download_bytes = 512 * 1024 * 1024
+    cur_url = download_url
 
     try:
-        with requests.get(download_url, stream=True, timeout=20) as r:
-            r.raise_for_status()
-            ctype = str(r.headers.get("content-type", "") or "").lower()
-            if "text/html" in ctype or not filename.lower().endswith((".exe", ".msi")):
-                return {
-                    "success": False,
-                    "error": "No direct installer binary found; please download the installer from GitHub Releases.",
-                }
-            try:
-                total_size = max(0, int(r.headers.get("content-length") or 0))
-            except (TypeError, ValueError):
-                total_size = 0
-            downloaded = 0
+        for _hop in range(6):
+            if not _is_safe_web_url(cur_url):
+                return {"success": False, "error": "Invalid or disallowed redirect URL"}
+            with requests.get(cur_url, stream=True, timeout=20, allow_redirects=False) as r:
+                code = getattr(r, "status_code", 200)
+                if isinstance(code, int) and code in (301, 302, 303, 307, 308):
+                    loc = r.headers.get("Location") if hasattr(r, "headers") else None
+                    if not loc:
+                        return {"success": False, "error": "Redirect missing Location header"}
+                    cur_url = urljoin(cur_url, loc)
+                    continue
+                r.raise_for_status()
+                ctype = str(r.headers.get("content-type", "") or "").lower()
+                if "text/html" in ctype or not filename.lower().endswith((".exe", ".msi")):
+                    return {
+                        "success": False,
+                        "error": "No direct installer binary found; please download the installer from GitHub Releases.",
+                    }
+                try:
+                    total_size = max(0, int(r.headers.get("content-length") or 0))
+                except (TypeError, ValueError):
+                    total_size = 0
+                if total_size > max_download_bytes:
+                    return {"success": False, "error": "Update installer exceeds maximum safe file size."}
+                downloaded = 0
 
-            with open(target_path, "wb") as f:
-                for chunk in r.iter_content(chunk_size=65536):
-                    if chunk:
-                        f.write(chunk)
-                        hasher.update(chunk)
-                        downloaded += len(chunk)
-                        if progress_callback and total_size > 0:
-                            progress_callback(downloaded, total_size)
+                with open(target_path, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=65536):
+                        if chunk:
+                            downloaded += len(chunk)
+                            if downloaded > max_download_bytes:
+                                return {"success": False, "error": "Update installer exceeded safe download size limit."}
+                            f.write(chunk)
+                            hasher.update(chunk)
+                            if progress_callback and total_size > 0:
+                                progress_callback(downloaded, total_size)
+                break
+        else:
+            return {"success": False, "error": "Too many redirects while downloading update"}
 
         actual_sha256 = hasher.hexdigest().lower()
         if expected and actual_sha256 != expected:

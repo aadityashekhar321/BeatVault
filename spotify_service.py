@@ -221,7 +221,8 @@ class SpotifyService:
         token: str,
         page_url: str,
     ) -> Optional[Dict[str, Any]]:
-        hash_candidates = [self._pf_hashes.get(op_name, "")]
+        with self._pf_lock:
+            hash_candidates = [self._pf_hashes.get(op_name, "")]
         if op_name == "fetchPlaylist":
             hash_candidates.append(self._DEFAULT_PF_HASHES["fetchPlaylistLegacy"])
 
@@ -247,12 +248,18 @@ class SpotifyService:
                             return data
                         errs = json.dumps(data.get("errors", ""))
                         if "PersistedQueryNotFound" in errs and not self._pf_hashes_refreshed:
-                            if self._refresh_pathfinder_hashes(page_url):
-                                hash_candidates.insert(0, self._pf_hashes.get(op_name, ""))
+                            refreshed_ok = self._refresh_pathfinder_hashes(page_url)
+                            with self._pf_lock:
+                                new_h = self._pf_hashes.get(op_name, "")
+                            if new_h and new_h not in tried:
+                                hash_candidates.insert(0, new_h)
+                            if refreshed_ok or (new_h and new_h not in tried):
                                 break
                 except Exception as e:
                     logger.debug(f"Pathfinder {op_name} offset={variables.get('offset')} failed: {e}")
-            if attempt == 0 and not self._pf_hashes_refreshed:
+            with self._pf_lock:
+                still_unrefreshed = not self._pf_hashes_refreshed
+            if attempt == 0 and still_unrefreshed:
                 break
         return None
 

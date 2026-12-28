@@ -155,10 +155,8 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
         def _allowed_origin(self) -> str:
             origin = (self.headers.get("Origin") or "").strip()
-            if not origin:
+            if not origin or origin.lower() == "null":
                 return ""
-            if origin.lower() == "null":
-                return "null"
             try:
                 parsed = urlparse(origin)
                 host = (parsed.hostname or "").lower()
@@ -510,6 +508,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
+                      get_cover_base_url: async () => window.location.origin,
                       get_library_tracks: async (folder_path = '') => {
                         const r = await fetch('/api/get_library_tracks', {
                           method: 'POST',
@@ -659,6 +658,19 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/online_stream":
                 stream_proxy_request(self, app_api, parsed.query, head_only=False)
+
+            elif parsed.path == "/api/cover":
+                qs = parse_qs(parsed.query)
+                raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
+                remote_url = (qs.get("url") or qs.get("remote_url") or [""])[0]
+                status_code, mime_type, body = app_api.cover_proxy_request(raw_path, remote_url=remote_url)
+                self.send_response(status_code)
+                self.send_header("Content-Type", mime_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "public, max-age=3600" if status_code == 200 else "no-store")
+                self.end_headers()
+                self._safe_write_body(body)
 
             elif parsed.path == "/api/get_default_folder":
                 folder = app_api.get_default_folder()
@@ -853,7 +865,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 self._send_json(res)
 
             elif parsed.path == "/api/launch_update_installer":
-                res = app_api.launch_update_installer(payload.get("file_path", ""), close_app=False)
+                res = app_api.launch_update_installer(payload.get("file_path", ""), close_app=True)
                 self._send_json(res)
 
             elif parsed.path == "/api/cancel_track":

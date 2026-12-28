@@ -694,6 +694,78 @@ class TestSpotifyOver100Pagination(unittest.TestCase):
         self.assertEqual(alb_res["total_tracks"], 140)
         self.assertEqual(alb_res["tracks"][139]["title"], "Song 140")
 
+    def test_discover_split_artists_and_apple_shelf_single_track_fixes(self):
+        from discover_service import DiscoverService
+
+        self.assertEqual(
+            DiscoverService._split_artists("Lil Nas X, Billy Ray Cyrus"),
+            ["Lil Nas X", "Billy Ray Cyrus"],
+        )
+        self.assertEqual(
+            DiscoverService._split_artists("Lil Nas X feat. Jack Harlow"),
+            ["Lil Nas X", "Jack Harlow"],
+        )
+
+        # Apple Music: prefers overlapping trackLockup shelf over larger unrelated shelf & honors ?i= songId
+        ps = PlatformService()
+        album_jsonld = json.dumps({
+            "@type": "MusicAlbum",
+            "name": "Target Album",
+            "byArtist": {"name": "Main Artist"},
+            "track": [{"name": "Alpha"}, {"name": "Beta"}],
+            "image": [{"url": "https://is1-ssl.mzstatic.com/{w}x{h}{c}.{f}"}],
+        })
+        server_data = json.dumps({
+            "sections": [
+                {
+                    "itemKind": "trackLockup",
+                    "items": [
+                        {"title": f"Unrelated {i}", "id": f"9{i}", "duration": 120000}
+                        for i in range(5)
+                    ],
+                },
+                {
+                    "itemKind": "trackLockup",
+                    "items": [
+                        {"title": "Alpha", "id": "111", "duration": 180000, "artistName": "Main Artist"},
+                        {"title": "Beta", "id": "222", "duration": 195000, "artistName": "Main Artist"},
+                        {"title": "Gamma", "id": "333", "duration": 210000, "artistName": "Main Artist"},
+                    ],
+                },
+            ]
+        })
+        album_html = (
+            f'<script type="application/ld+json">{album_jsonld}</script>'
+            f'<script>{server_data}</script>'
+        )
+        with patch.object(ps.session, "get", return_value=MagicMock(status_code=200, text=album_html)):
+            res_single_param = ps._fetch_apple_music_metadata(
+                "https://music.apple.com/us/album/target-album/123?i=222"
+            )
+        self.assertEqual(res_single_param["track_count"], 1)
+        self.assertEqual(res_single_param["tracks"][0]["title"], "Beta")
+        self.assertEqual(res_single_param["cover_url"], "https://is1-ssl.mzstatic.com/600x600bb.jpg")
+
+        # Single-track MusicRecording reads inAlbum + resolves list artwork template
+        single_jsonld = json.dumps({
+            "@graph": [
+                {
+                    "@type": "MusicRecording",
+                    "name": "Solo Hit",
+                    "byArtist": {"name": "Star Artist"},
+                    "inAlbum": {"name": "Starboy"},
+                    "duration": "PT3M10S",
+                    "image": [{"template": "https://cdn.example/{w}x{h}.{f}"}],
+                    "audio": {"contentUrl": "https://cdn.example/prev.m4a"},
+                }
+            ]
+        })
+        single_html = f'<script type="application/ld+json">{single_jsonld}</script>'
+        with patch.object(ps.session, "get", return_value=MagicMock(status_code=200, text=single_html)):
+            single_res = ps._fetch_apple_music_metadata("https://music.apple.com/us/song/solo-hit/456")
+        self.assertEqual(single_res["tracks"][0]["album"], "Starboy")
+        self.assertEqual(single_res["tracks"][0]["cover_url"], "https://cdn.example/600x600.jpg")
+
 
 if __name__ == "__main__":
     unittest.main()

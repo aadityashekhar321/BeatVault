@@ -8,6 +8,7 @@ import os
 import sys
 import re
 import json
+import time
 import logging
 import datetime
 import threading
@@ -173,19 +174,40 @@ def parse_version(v_str: str) -> Tuple[int, ...]:
     return tuple(int(x) for x in matches)
 
 
+def _semver_sort_key(v_str: str) -> Tuple[Tuple[int, ...], int, Tuple[Tuple[int, Any], ...]]:
+    """
+    Returns a strict semver comparison key where prereleases (e.g. '1.8.4-rc1')
+    sort BEFORE the final release ('1.8.4').
+    """
+    if not v_str:
+        return ((0, 0, 0), 1, ())
+    clean = str(v_str).strip().lstrip("vV")
+    no_build = clean.split("+", 1)[0]
+    if "-" in no_build:
+        core_part, pre_part = no_build.split("-", 1)
+        is_release = 0
+    else:
+        core_part, pre_part = no_build, ""
+        is_release = 1
+
+    core_nums = tuple(int(x) for x in re.findall(r"\d+", core_part)) or (0, 0, 0)
+    pre_tokens: List[Tuple[int, Any]] = []
+    for tok in re.split(r"[.\-_]+", pre_part.strip()):
+        if not tok:
+            continue
+        if tok.isdigit():
+            pre_tokens.append((0, int(tok)))
+        else:
+            pre_tokens.append((1, tok.lower()))
+    return (core_nums, is_release, tuple(pre_tokens))
+
+
 def is_newer_version(latest_v: str, current_v: str) -> bool:
     """
     Returns True if latest_v is strictly newer than current_v.
-    Correctly handles different segment counts (e.g. 1.0 vs 1.0.1).
+    Correctly handles different segment counts (e.g. 1.0 vs 1.0.1) and prereleases.
     """
-    latest_tuple = parse_version(latest_v)
-    current_tuple = parse_version(current_v)
-
-    max_len = max(len(latest_tuple), len(current_tuple), 3)
-    lat_padded = latest_tuple + (0,) * (max_len - len(latest_tuple))
-    cur_padded = current_tuple + (0,) * (max_len - len(current_tuple))
-
-    return lat_padded > cur_padded
+    return compare_semver(latest_v, current_v) > 0
 
 
 def compare_semver(v1: str, v2: str) -> int:
@@ -193,16 +215,18 @@ def compare_semver(v1: str, v2: str) -> int:
     Compares two version strings.
     Returns 1 if v1 > v2, 0 if v1 == v2, -1 if v1 < v2.
     """
-    t1 = parse_version(v1)
-    t2 = parse_version(v2)
-    max_len = max(len(t1), len(t2), 3)
-    p1 = t1 + (0,) * (max_len - len(t1))
-    p2 = t2 + (0,) * (max_len - len(t2))
+    c1, rel1, pre1 = _semver_sort_key(v1)
+    c2, rel2, pre2 = _semver_sort_key(v2)
+    max_len = max(len(c1), len(c2), 3)
+    p1 = c1 + (0,) * (max_len - len(c1))
+    p2 = c2 + (0,) * (max_len - len(c2))
 
-    if p1 > p2:
-        return 1
-    elif p1 < p2:
-        return -1
+    if p1 != p2:
+        return 1 if p1 > p2 else -1
+    if rel1 != rel2:
+        return 1 if rel1 > rel2 else -1
+    if pre1 != pre2:
+        return 1 if pre1 > pre2 else -1
     return 0
 
 
@@ -229,12 +253,22 @@ class UpdateChecker:
         ).strip()
         self.last_result: Optional[Dict[str, Any]] = None
         self.is_checking: bool = False
+        self._check_lock = threading.Lock()
+        self._last_check_ts: float = 0.0
 
     def check_for_updates(self, manual: bool = False, timeout: int = 6) -> Dict[str, Any]:
         """
         Synchronously queries GitHub Releases API for the latest release.
         Returns a structured dictionary with update information.
         """
+        with self._check_lock:
+            if not manual and self.last_result and self.last_result.get("success") and (time.monotonic() - self._last_check_ts) < 30.0:
+                cached_copy = dict(self.last_result)
+                cached_copy["manual"] = False
+                return cached_copy
+            return self._check_for_updates_locked(manual=manual, timeout=timeout)
+
+    def _check_for_updates_locked(self, manual: bool = False, timeout: int = 6) -> Dict[str, Any]:
         self.is_checking = True
         result: Dict[str, Any] = {
             "success": False,
@@ -308,9 +342,9 @@ class UpdateChecker:
 
                 assets_list: List[Dict[str, Any]] = []
                 apk_download_url = ""
+                fallback_download_url = ""
                 apk_size = 0
                 apk_sha256 = ""
-                fallback_download_url = ""
 
                 for a in raw_assets:
                     asset_info = {
@@ -327,15 +361,19 @@ class UpdateChecker:
                         if not apk_download_url or not is_debug_apk:
                             apk_download_url = asset_info["download_url"]
                             apk_size = int(asset_info.get("size") or 0)
-                            apk_sha256 = asset_info["digest"] or apk_sha256
-                    elif name_lower.endswith(".exe") or "setup" in name_lower:
+                            if not is_debug_apk:
+                                apk_sha256 = asset_info["digest"] or ""
+                            elif not apk_sha256:
+                                apk_sha256 = asset_info["digest"]
+                    elif not fallback_download_url and (
+                        name_lower.endswith(".exe") or "setup" in name_lower
+                    ):
                         fallback_download_url = asset_info["download_url"]
 
+                if not fallback_download_url and assets_list:
+                    fallback_download_url = assets_list[0].get("download_url", "")
+
                 installer_download_url = apk_download_url or fallback_download_url
-                if not installer_download_url and assets_list:
-                    installer_download_url = assets_list[0].get("download_url", html_url)
-                elif not installer_download_url:
-                    installer_download_url = html_url
 
                 clean_latest_v = tag_name.lstrip("vV") if tag_name else self.current_version
                 if clean_latest_v.startswith("android-v"):
@@ -346,7 +384,8 @@ class UpdateChecker:
                 remote_meta = parse_build_marker(body)
                 remote_build_number = int(remote_meta.get("build_number") or 0)
                 remote_build_commit = str(remote_meta.get("commit") or "").strip()
-                apk_sha256 = apk_sha256 or str(remote_meta.get("sha256") or "")
+                if apk_download_url:
+                    apk_sha256 = apk_sha256 or str(remote_meta.get("sha256") or "")
 
                 has_semver_update = is_newer_version(clean_latest_v, self.current_version)
                 same_version_update = False
@@ -477,6 +516,8 @@ class UpdateChecker:
 
         finally:
             self.is_checking = False
+            if result.get("success"):
+                self._last_check_ts = time.monotonic()
             self.last_result = result
 
         return result

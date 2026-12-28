@@ -1003,6 +1003,46 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_status_cancel_and_stale_duplicate_prompt_guards(self):
+        """Verify top-level get_status is_active, cancel_download still_active, and respond_duplicate track_id check."""
+        import threading
+
+        idle = self.api.get_status()
+        self.assertFalse(idle["success"])
+        self.assertFalse(idle["is_active"])
+
+        fake_worker = MagicMock()
+        fake_worker._stats_lock = threading.Lock()
+        fake_worker.stats = {
+            "is_active": True,
+            "active_tracks": [{"id": "trk_active", "title": "Song"}],
+        }
+        fake_worker._active_prompt_track = {"id": "trk_active", "title": "Song"}
+
+        self.api.current_worker = fake_worker
+        try:
+            st = self.api.get_status()
+            self.assertTrue(st["success"])
+            self.assertTrue(st["is_active"])
+            self.assertEqual(len(st["stats"]["active_tracks"]), 1)
+
+            stale = self.api.respond_duplicate(track_id="trk_old", action="skip")
+            self.assertFalse(stale["success"])
+            self.assertIn("Stale duplicate prompt", stale["error"])
+            fake_worker.provide_duplicate_decision.assert_not_called()
+
+            ok = self.api.respond_duplicate("trk_active", "overwrite", True)
+            self.assertTrue(ok["success"])
+            fake_worker.provide_duplicate_decision.assert_called_once_with("replace", True)
+
+            cancel_res = self.api.cancel_download()
+            self.assertTrue(cancel_res["success"])
+            self.assertFalse(cancel_res["still_active"])
+            self.assertFalse(fake_worker.stats["is_active"])
+            self.assertIsNotNone(fake_worker.on_finished)
+        finally:
+            self.api.current_worker = None
+
 
 if __name__ == "__main__":
     unittest.main()

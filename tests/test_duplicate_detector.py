@@ -368,8 +368,9 @@ class TestDestinationFilenameTemplates(unittest.TestCase):
         self.assertIsNone(det.check_duplicate("Raataan Lambiyan", "Jubin Nautiyal"))
         self.assertIsNotNone(det.check_duplicate("Raataan Lambiyan - Slowed & Reverb", "Jubin Nautiyal"))
         self.assertIsNone(det.check_duplicate("Kesariya (Slowed + Reverb)", "Arijit Singh"))
-        # Word-safe 'x' artist split must never break 'Alex' or 'Sixnite'
+        # Word-safe 'x' artist split must never break 'Alex' or 'Sixnite' or 'Lil Nas X'
         self.assertEqual(DuplicateDetector._split_artists("DJ Anemia x Sixnite, Alex"), ["dj anemia", "sixnite", "alex"])
+        self.assertEqual(DuplicateDetector._split_artists("Lil Nas X feat. Jack Harlow"), ["lil nas x", "jack harlow"])
         # Batch speed + persistent ID3 cache
         self.assertTrue(os.path.isfile(cache_file))
         with patch("duplicate_detector.EasyID3") as spy_id3:
@@ -381,6 +382,45 @@ class TestDestinationFilenameTemplates(unittest.TestCase):
             ])
             self.assertIsNotNone(batch_res[0])
             self.assertIsNone(batch_res[1])
+
+    def test_audit_part_intro_short_title_and_overwrite_guards(self):
+        for fn in (
+            "Unforgiven (Part 1) - Metallica.mp3",
+            "(Intro) - Daft Punk.mp3",
+            "Stay - Justin Bieber.mp3",
+        ):
+            with open(os.path.join(self.test_dir, fn), "wb") as f:
+                f.write(b"audio")
+
+        det = DuplicateDetector(self.test_dir)
+        # Distinct Part numbers must NOT collide, while Pt. 1 == Part 1
+        self.assertIsNone(det.check_duplicate("Unforgiven (Part 2)", "Metallica"))
+        self.assertIsNotNone(det.check_duplicate("Unforgiven (Pt. 1)", "Metallica"))
+        # Pure (Intro) vs (Outro) fallback must not collapse to empty string
+        self.assertIsNone(det.check_duplicate("(Outro)", "Daft Punk"))
+        self.assertIsNotNone(det.check_duplicate("(Intro)", "Daft Punk"))
+        # Short title (<= 6 chars) must not cross-match a different artist
+        self.assertIsNone(det.check_duplicate("Stay", "Rihanna"))
+        self.assertIsNotNone(det.check_duplicate("Stay", "Justin Bieber"))
+
+        # Short title filename without artist must still respect artist mismatch when caller supplies one
+        bare_dir = os.path.join(self.test_dir, "bare")
+        os.makedirs(bare_dir, exist_ok=True)
+        with open(os.path.join(bare_dir, "Stay.mp3"), "wb") as f:
+            f.write(b"audio")
+        bare_det = DuplicateDetector(bare_dir)
+        self.assertIsNone(bare_det.check_duplicate("Stay", "Rihanna"))
+        self.assertIsNotNone(bare_det.check_duplicate("Stay", ""))
+
+        # allow_overwrite=False forces collision suffix even when allow_copy=False
+        _, out_name = det.get_destination_filename(
+            "Stay",
+            "Justin Bieber",
+            allow_copy=False,
+            allow_overwrite=False,
+            existing_names={"Stay - Justin Bieber.mp3"},
+        )
+        self.assertEqual(out_name, "Stay - Justin Bieber (1).mp3")
 
 
 if __name__ == "__main__":

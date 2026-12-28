@@ -218,15 +218,13 @@ object StorageHelper {
             val resolver = context.contentResolver
             val mime = overrideMime?.takeIf { it.isNotBlank() } ?: detectMime(srcFile.name)
 
-            // Replace existing file cleanly if present in selected SAF folder
-            findChildDocumentUri(context, treeUri, srcFile.name)?.let { existingUri ->
-                try {
-                    DocumentsContract.deleteDocument(resolver, existingUri)
-                } catch (_: Exception) {
-                }
+            val existingUri = findChildDocumentUri(context, treeUri, srcFile.name)
+            val stageName = if (existingUri != null) {
+                ".bvtmp_${System.currentTimeMillis()}_${srcFile.name}"
+            } else {
+                srcFile.name
             }
-
-            val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, srcFile.name)
+            val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mime, stageName)
                 ?: return null
 
             try {
@@ -245,7 +243,21 @@ object StorageHelper {
                 throw writeErr
             }
 
-            createdUri.toString()
+            var finalUri = createdUri
+            if (existingUri != null) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, existingUri)
+                } catch (_: Exception) {
+                }
+                try {
+                    DocumentsContract.renameDocument(resolver, createdUri, srcFile.name)?.let { renamed ->
+                        finalUri = renamed
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            finalUri.toString()
         } catch (e: Exception) {
             Log.e(TAG, "SAF tree export failed: ${e.message}")
             null
@@ -288,23 +300,6 @@ object StorageHelper {
                 val resolver = context.contentResolver
                 val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-                // Deduplicate/replace any pre-existing MediaStore item with the exact same name & folder
-                try {
-                    val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)"
-                    val selArgs = arrayOf(srcFile.name, relPath, "$relPath/")
-                    resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
-                        val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
-                        while (c.moveToNext()) {
-                            if (idCol >= 0) {
-                                val oldId = c.getLong(idCol)
-                                val oldUri = Uri.withAppendedPath(collection, oldId.toString())
-                                resolver.delete(oldUri, null, null)
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                }
-
                 val uri: Uri = resolver.insert(collection, values) ?: return null
                 try {
                     val out = resolver.openOutputStream(uri)
@@ -318,6 +313,26 @@ object StorageHelper {
                     values.clear()
                     values.put(MediaStore.Audio.Media.IS_PENDING, 0)
                     resolver.update(uri, values, null, null)
+
+                    // Deduplicate/remove any pre-existing MediaStore rows only AFTER new copy succeeds
+                    val newRowId = uri.lastPathSegment?.toLongOrNull() ?: -1L
+                    try {
+                        val sel = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND (${MediaStore.Audio.Media.RELATIVE_PATH} = ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} = ?)"
+                        val selArgs = arrayOf(srcFile.name, relPath, "$relPath/")
+                        resolver.query(collection, arrayOf(MediaStore.Audio.Media._ID), sel, selArgs, null)?.use { c ->
+                            val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                            while (c.moveToNext()) {
+                                if (idCol >= 0) {
+                                    val oldId = c.getLong(idCol)
+                                    if (oldId != newRowId) {
+                                        val oldUri = Uri.withAppendedPath(collection, oldId.toString())
+                                        resolver.delete(oldUri, null, null)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
                     uri.toString()
                 } catch (copyErr: Exception) {
                     try {

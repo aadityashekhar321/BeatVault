@@ -638,6 +638,51 @@ class TestVersionInfo(unittest.TestCase):
             wf_txt = wf.read()
         self.assertIn("actions/attest-build-provenance@v2", wf_txt)
 
+    @patch("updater.requests.get")
+    def test_prerelease_semver_order_and_portable_sha_isolation(self, mock_get):
+        """Verify prereleases rank strictly before final release and portable mode ignores setup SHA256."""
+        from updater import UpdateChecker, compare_semver, is_newer_version
+
+        self.assertTrue(is_newer_version("1.8.4", "1.8.4-rc1"))
+        self.assertFalse(is_newer_version("1.8.4-rc1", "1.8.4"))
+        self.assertEqual(compare_semver("1.8.4-rc1", "1.8.4"), -1)
+        self.assertTrue(is_newer_version("1.8.4-rc2", "1.8.4-rc1"))
+
+        setup_sha = "a" * 64
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = [
+            {
+                "tag_name": "v1.8.5",
+                "name": "BeatVault v1.8.5",
+                "html_url": "https://github.com/aadityashekhar321/BeatVault/releases/tag/v1.8.5",
+                "body": f"<!-- bv-build:version=1.8.5;build_number=55;sha256={setup_sha} -->\n- Release update",
+                "assets": [
+                    {
+                        "name": "BeatVault-Setup.exe",
+                        "browser_download_url": "https://example.com/BeatVault-Setup.exe",
+                        "size": 1000,
+                    },
+                    {
+                        "name": "BeatVault.exe",
+                        "browser_download_url": "https://example.com/BeatVault.exe",
+                        "size": 900,
+                    },
+                ],
+            }
+        ]
+        mock_get.return_value = r
+
+        with patch("updater.detect_windows_install_mode", return_value="portable"):
+            port_info = UpdateChecker(current_version="1.8.4").check_for_updates(manual=True)
+        self.assertEqual(port_info["download_url"], "https://example.com/BeatVault.exe")
+        self.assertEqual(port_info["installer_sha256"], "")
+
+        with patch("updater.detect_windows_install_mode", return_value="installer"):
+            inst_info = UpdateChecker(current_version="1.8.4").check_for_updates(manual=True)
+        self.assertEqual(inst_info["download_url"], "https://example.com/BeatVault-Setup.exe")
+        self.assertEqual(inst_info["installer_sha256"], setup_sha)
+
 
 if __name__ == "__main__":
     unittest.main()

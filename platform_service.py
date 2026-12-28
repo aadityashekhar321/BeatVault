@@ -245,14 +245,16 @@ class PlatformService:
         }
 
     @staticmethod
-    def _extract_apple_lockup_items(html_text: str) -> List[Dict[str, Any]]:
-        """Extracts trackLockup items embedded in Apple Music serialized-server-data scripts."""
-        lockup_items: List[Dict[str, Any]] = []
+    def _extract_apple_lockup_groups(html_text: str) -> List[List[Dict[str, Any]]]:
+        """Extracts individual trackLockup lists embedded in Apple Music serialized-server-data scripts."""
+        groups: List[List[Dict[str, Any]]] = []
 
         def _walk(obj: Any) -> None:
             if isinstance(obj, dict):
                 if obj.get("itemKind") == "trackLockup" and isinstance(obj.get("items"), list):
-                    lockup_items.extend([it for it in obj["items"] if isinstance(it, dict)])
+                    grp = [it for it in obj["items"] if isinstance(it, dict)]
+                    if grp:
+                        groups.append(grp)
                 else:
                     for v in obj.values():
                         _walk(v)
@@ -266,12 +268,43 @@ class PlatformService:
                     _walk(json.loads(s.strip()))
                 except Exception:
                     continue
-        return lockup_items
+        return groups
 
-    @staticmethod
-    def _resolve_apple_artwork_url(artwork: Any, fallback: str = "") -> str:
-        if isinstance(artwork, dict):
-            tpl = artwork.get("template") or artwork.get("url") or ""
+    @classmethod
+    def _extract_apple_lockup_items(
+        cls,
+        html_text: str,
+        raw_tracks: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        groups = cls._extract_apple_lockup_groups(html_text)
+        if not groups:
+            return []
+        if len(groups) == 1:
+            return groups[0]
+        raw_names = {
+            str(r.get("name") or "").strip().lower()
+            for r in (raw_tracks or [])
+            if isinstance(r, dict) and r.get("name")
+        }
+        if raw_names:
+            def _group_score(grp: List[Dict[str, Any]]) -> tuple[int, int]:
+                overlap = sum(
+                    1 for it in grp
+                    if str(it.get("title") or "").strip().lower() in raw_names
+                )
+                return (overlap, len(grp))
+            return max(groups, key=_group_score)
+        return max(groups, key=len)
+
+    @classmethod
+    def _resolve_apple_artwork_url(cls, artwork: Any, fallback: str = "") -> str:
+        if isinstance(artwork, list) and artwork:
+            for item in artwork:
+                resolved = cls._resolve_apple_artwork_url(item, "")
+                if resolved:
+                    return resolved
+        elif isinstance(artwork, dict):
+            tpl = artwork.get("template") or artwork.get("url") or artwork.get("contentUrl") or ""
             if isinstance(tpl, str) and tpl:
                 return (
                     tpl.replace("{w}", "600")
@@ -282,6 +315,21 @@ class PlatformService:
         elif isinstance(artwork, str) and artwork:
             return artwork
         return fallback
+
+    @staticmethod
+    def _iter_jsonld_objects(parsed: Any) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("@graph"), list):
+                out.extend([x for x in parsed["@graph"] if isinstance(x, dict)])
+            out.append(parsed)
+        elif isinstance(parsed, list):
+            for entry in parsed:
+                if isinstance(entry, dict):
+                    if isinstance(entry.get("@graph"), list):
+                        out.extend([x for x in entry["@graph"] if isinstance(x, dict)])
+                    out.append(entry)
+        return out
 
     def _fetch_apple_music_metadata(self, url: str) -> Dict[str, Any]:
         """Extracts metadata from Apple Music playlist, album, or single track via embedded JSON-LD and serialized data."""
@@ -301,18 +349,26 @@ class PlatformService:
         for m in matches:
             try:
                 parsed = json.loads(m.strip())
-                mtype = parsed.get("@type")
-                if mtype in ["MusicAlbum", "MusicPlaylist"]:
-                    collection_data = parsed
-                    break
-                elif mtype in ["MusicRecording", "MusicComposition"]:
-                    single_track_data = parsed
+                for obj in self._iter_jsonld_objects(parsed):
+                    mtype = obj.get("@type")
+                    if mtype in ["MusicAlbum", "MusicPlaylist"]:
+                        collection_data = obj
+                        break
+                    elif mtype in ["MusicRecording", "MusicComposition"]:
+                        single_track_data = obj
+                        break
+                if collection_data or single_track_data:
                     break
             except Exception:
                 continue
 
         if not collection_data and not single_track_data:
             raise ValueError("No playlist, album, or song metadata found on this Apple Music page.")
+
+        try:
+            song_param_id = (parse_qs(urlparse(url).query).get("i") or [""])[0].strip()
+        except Exception:
+            song_param_id = ""
 
         if collection_data:
             title = collection_data.get("name", "Apple Music Collection")
@@ -325,9 +381,9 @@ class PlatformService:
                 owner = str(by_artist) if by_artist else "Apple Music"
 
             raw_tracks = collection_data.get("tracks") or collection_data.get("track") or []
-            cover_url = ""
+            cover_url = self._resolve_apple_artwork_url(collection_data.get("image"), "")
 
-            lockup_items = self._extract_apple_lockup_items(resp.text)
+            lockup_items = self._extract_apple_lockup_items(resp.text, raw_tracks=raw_tracks)
             lockup_map = {}
             for it in lockup_items:
                 t_title = it.get("title")
@@ -336,7 +392,20 @@ class PlatformService:
                     lockup_map[str(t_title).lower().strip()] = t_artist
 
             tracks = []
-            if len(lockup_items) > len(raw_tracks):
+            raw_titles_set = {
+                str(r.get("name") or "").lower().strip()
+                for r in raw_tracks
+                if isinstance(r, dict) and r.get("name")
+            }
+            lockup_overlap = sum(
+                1 for it in lockup_items
+                if str(it.get("title") or "").lower().strip() in raw_titles_set
+            )
+            use_lockup_expansion = (
+                len(lockup_items) > len(raw_tracks)
+                and (not raw_tracks or len(raw_tracks) >= 90 or lockup_overlap >= max(1, min(len(raw_tracks), len(lockup_items)) // 2))
+            )
+            if use_lockup_expansion:
                 for idx, it in enumerate(lockup_items):
                     t_name = it.get("title") or f"Track {idx + 1}"
                     dur_ms = int(it.get("duration") or 0)
@@ -347,9 +416,11 @@ class PlatformService:
                         cover_url = t_cover
                     t_artist = it.get("artistName") or owner
                     preview_url = it.get("previewUrl") or ""
+                    item_id = str(it.get("id") or (it.get("contentDescriptor") or {}).get("identifiers", {}).get("storeAdamID") or "").strip()
                     tracks.append({
                         "index": idx + 1,
-                        "id": f"apple_{idx + 1}",
+                        "id": f"apple_{item_id or (idx + 1)}",
+                        "_apple_adam_id": item_id,
                         "title": t_name,
                         "artist": t_artist,
                         "album": title,
@@ -374,16 +445,23 @@ class PlatformService:
                     dur_ms = dur_sec * 1000
                     dur_fmt = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else "0:00"
 
-                    t_cover = audio_info.get("thumbnailUrl", "")
+                    t_cover = self._resolve_apple_artwork_url(
+                        audio_info.get("thumbnailUrl") or item.get("image") or audio_info.get("image"),
+                        cover_url,
+                    )
                     if not cover_url and t_cover:
                         cover_url = t_cover
 
                     preview_url = audio_info.get("contentUrl", "")
                     t_artist = lockup_map.get(t_name.lower().strip()) or owner
+                    item_url = str(item.get("url") or audio_info.get("url") or "")
+                    id_match = re.search(r"[?&]i=(\d+)|/(\d+)$", item_url)
+                    item_id = (id_match.group(1) or id_match.group(2)) if id_match else ""
 
                     tracks.append({
                         "index": idx + 1,
-                        "id": f"apple_{idx + 1}",
+                        "id": f"apple_{item_id or (idx + 1)}",
+                        "_apple_adam_id": item_id,
                         "title": t_name,
                         "artist": t_artist,
                         "album": title,
@@ -400,6 +478,15 @@ class PlatformService:
                         "duplicate_info": None
                     })
 
+            if song_param_id and tracks:
+                picked = [t for t in tracks if t.get("_apple_adam_id") == song_param_id]
+                if picked:
+                    single = dict(picked[0], index=1)
+                    single.pop("_apple_adam_id", None)
+                    tracks = [single]
+            for tr_clean in tracks:
+                tr_clean.pop("_apple_adam_id", None)
+
             result: Dict[str, Any] = {
                 "platform": "apple_music",
                 "platform_name": "Apple Music",
@@ -411,7 +498,7 @@ class PlatformService:
                 "tracks": tracks
             }
             expected_total = collection_data.get("numTracks")
-            if isinstance(expected_total, int) and expected_total > len(tracks):
+            if isinstance(expected_total, int) and expected_total > len(tracks) and not song_param_id:
                 result["is_truncated"] = True
                 result["truncation_note"] = (
                     f"Loaded {len(tracks)} of {expected_total} Apple Music tracks exposed on the public page."
@@ -432,7 +519,7 @@ class PlatformService:
                 artist = by_artist.get("name", "Unknown Artist")
 
             album = "Single"
-            in_album = audio_sub.get("inAlbum")
+            in_album = single_track_data.get("inAlbum") or audio_sub.get("inAlbum")
             if isinstance(in_album, dict) and in_album.get("name"):
                 album = in_album.get("name")
 
@@ -441,7 +528,8 @@ class PlatformService:
             dur_ms = dur_sec * 1000
             dur_fmt = f"{dur_sec // 60}:{dur_sec % 60:02d}" if dur_sec > 0 else "0:00"
 
-            cover_url = single_track_data.get("image") or audio_sub.get("image") or audio_sub.get("thumbnailUrl") or ""
+            raw_cov = single_track_data.get("image") or audio_sub.get("image") or audio_sub.get("thumbnailUrl") or ""
+            cover_url = self._resolve_apple_artwork_url(raw_cov, "")
             preview_url = audio_sub.get("contentUrl", "")
 
             track = {
@@ -571,21 +659,26 @@ class PlatformService:
         Cleans common YouTube video titles like:
         'The Weeknd - Blinding Lights (Official Video)' -> ('Blinding Lights', 'The Weeknd')
         """
+        clean_artist = re.sub(r"\s*-\s*Topic$", "", str(default_artist or ""), flags=re.IGNORECASE).strip() or default_artist
         if not title:
-            return ("Unknown Title", default_artist)
+            return ("Unknown Title", clean_artist)
 
         # Remove parenthetical tags like (Official Video), [Audio], (Lyrics), etc.
         cleaned = re.sub(r"[\(\[\{]\s*(?:official\s*(?:video|audio|music\s*video|lyric\s*video|visualizer)|lyrics?|hd|4k|audio)\s*[\)\]\}]", "", title, flags=re.IGNORECASE).strip()
 
-        # Check for "Artist - Title" separator
+        # Check for "Artist - Title" separator (skip when right-hand side is an edition/noise suffix)
         if " - " in cleaned:
             parts = cleaned.split(" - ", 1)
             artist_part = parts[0].strip()
             title_part = parts[1].strip()
-            if artist_part and title_part:
+            edition_tail_rx = re.compile(
+                r"^(?:remix|slowed(?:\s*[&+]\s*reverb)?|reverb|sped\s*up|acoustic|unplugged|live(?:\s+at.*)?|instrumental|karaoke|radio\s*edit|extended\s*(?:mix|version)?|official\s*(?:audio|video)|lyric(?:s)?\s*(?:video)?|audio)$",
+                re.IGNORECASE,
+            )
+            if artist_part and title_part and not edition_tail_rx.match(title_part):
                 return (title_part, artist_part)
 
-        return (cleaned or title, default_artist)
+        return (cleaned or title, clean_artist)
 
     @staticmethod
     def _parse_iso8601_duration(dur_str: str) -> int:

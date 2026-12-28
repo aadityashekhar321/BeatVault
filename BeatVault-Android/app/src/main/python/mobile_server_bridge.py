@@ -14,7 +14,8 @@ import mimetypes
 import tempfile
 import threading
 import requests
-from urllib.parse import urlparse, parse_qs
+import socket
+from urllib.parse import urlparse, parse_qs, urljoin
 from typing import Any, Dict, Optional, Tuple
 
 from android_api import AndroidAppAPI
@@ -38,12 +39,31 @@ def _is_safe_remote_cover_url(url: str) -> bool:
     host = (parsed.hostname or "").strip().lower()
     if not host or host == "localhost" or host.endswith(".local"):
         return False
+    if host.startswith(("0x", "0X")) or host.isdigit():
+        return False
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
             return False
     except ValueError:
-        pass
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            for _fam, _type, _proto, _canon, sockaddr in infos:
+                ip_str = sockaddr[0].split("%", 1)[0]
+                ip_obj = ipaddress.ip_address(ip_str)
+                if (
+                    ip_obj.is_private
+                    or ip_obj.is_loopback
+                    or ip_obj.is_link_local
+                    or ip_obj.is_reserved
+                    or ip_obj.is_multicast
+                    or ip_obj.is_unspecified
+                ):
+                    return False
+        except socket.gaierror:
+            pass
+        except Exception:
+            return False
     return True
 
 
@@ -310,6 +330,58 @@ class BeatVaultLocalRouter:
             return (416, 0, -1)
         return (206, start, min(end, file_size - 1))
 
+    @staticmethod
+    def _safe_fetch_remote_image(remote_url: str, timeout: float = 3.5) -> Optional[Tuple[bytes, str]]:
+        max_bytes = 10 * 1024 * 1024
+        cur_url = str(remote_url or "").strip()
+        for _ in range(4):
+            if not _is_safe_remote_cover_url(cur_url):
+                return None
+            r = requests.get(cur_url, timeout=timeout, stream=True, allow_redirects=False)
+            try:
+                code = getattr(r, "status_code", 0)
+                if isinstance(code, int) and code in (301, 302, 303, 307, 308):
+                    loc = r.headers.get("Location") if hasattr(r, "headers") else None
+                    if not loc:
+                        return None
+                    cur_url = urljoin(cur_url, loc)
+                    continue
+                if code != 200:
+                    return None
+                hdrs = getattr(r, "headers", None) or {}
+                ctype = str(hdrs.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                if not ctype.startswith("image/"):
+                    return None
+                try:
+                    cl_val = int(hdrs.get("Content-Length") or 0)
+                except (TypeError, ValueError):
+                    cl_val = 0
+                if cl_val > max_bytes:
+                    return None
+                raw = b""
+                if hasattr(r, "iter_content"):
+                    buf = bytearray()
+                    for chunk in r.iter_content(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        if len(buf) + len(chunk) > max_bytes:
+                            return None
+                        buf.extend(chunk)
+                    raw = bytes(buf)
+                if not raw:
+                    cand = getattr(r, "content", b"")
+                    if isinstance(cand, (bytes, bytearray)) and len(cand) <= max_bytes:
+                        raw = bytes(cand)
+                if not raw:
+                    return None
+                return (raw, ctype)
+            finally:
+                try:
+                    r.close()
+                except Exception:
+                    pass
+        return None
+
     def _find_or_extract_cover(self, raw_path: str, remote_url: str = "") -> Optional[Tuple[bytes, str]]:
         if remote_url and _is_safe_remote_cover_url(remote_url):
             remote_key = f"remote|{remote_url}"
@@ -317,12 +389,10 @@ class BeatVaultLocalRouter:
             if cached_remote:
                 return cached_remote
             try:
-                r = requests.get(remote_url, timeout=3.5)
-                if r.status_code == 200 and r.content and len(r.content) <= 10 * 1024 * 1024:
-                    ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-                    if ctype.startswith("image/"):
-                        self.api.save_cached_cover(remote_key, r.content, ctype)
-                        return (r.content, ctype)
+                fetched = self._safe_fetch_remote_image(remote_url, timeout=3.5)
+                if fetched:
+                    self.api.save_cached_cover(remote_key, fetched[0], fetched[1])
+                    return fetched
             except Exception:
                 pass
             return None

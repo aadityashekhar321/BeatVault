@@ -4790,16 +4790,38 @@
           <div style="font-size:13px;font-weight:700;">Enable 5-Band EQ</div>
           <div id="eqStatusNote" class="subtitle" style="margin:2px 0 0;font-size:11px;">Bypassed (Studio Direct) — Android hardware audio active</div>
         </div>
-        <button type="button" id="eqToggleBtn" class="chip-btn" aria-pressed="false" style="min-block-size:40px;padding:0 14px;font-weight:700;">OFF</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button type="button" id="eqAbCompareBtn" class="chip-btn" aria-pressed="false" style="min-block-size:40px;padding:0 10px;font-weight:700;" title="Temporarily bypass EQ to A/B compare">A/B</button>
+          <button type="button" id="eqToggleBtn" class="chip-btn" aria-pressed="false" style="min-block-size:40px;padding:0 14px;font-weight:700;">OFF</button>
+        </div>
       </div>
 
-      <div class="chip-row" style="margin-bottom:4px;" role="group" aria-label="Equalizer presets">
+      <div class="chip-row" style="margin-bottom:6px;" role="group" aria-label="Equalizer presets">
         <button type="button" class="chip-btn eq-preset-btn" data-preset="flat" aria-pressed="true">Flat</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="bass" aria-pressed="false">Bass Boost</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="vocal" aria-pressed="false">Vocal Clarity</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="treble" aria-pressed="false">Treble Crisp</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="electronic" aria-pressed="false">Electronic</button>
         <button type="button" class="chip-btn eq-preset-btn" data-preset="lofi" aria-pressed="false">Warm Lo-Fi</button>
+        <button type="button" id="btnEqSavePreset" class="chip-btn" aria-expanded="false">+ Save</button>
+      </div>
+      <div id="eqCustomPresetChips" class="chip-row hidden" style="margin-bottom:6px;" role="group" aria-label="Custom Equalizer presets"></div>
+      <div id="eqSavePresetBar" class="hidden" style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+        <input type="text" id="eqCustomPresetNameInput" maxlength="24" placeholder="Preset name..." aria-label="Custom preset name" style="flex:1;min-width:0;min-block-size:38px;padding:0 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg-void);color:var(--text-primary);font-size:12px;">
+        <button type="button" id="eqCommitPresetBtn" class="btn-primary" style="min-block-size:38px;padding:0 12px;font-size:12px;">Save</button>
+        <button type="button" id="eqCancelPresetBtn" class="btn-ghost" style="min-block-size:38px;padding:0 10px;font-size:12px;">Cancel</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding:8px 10px;border-radius:10px;background:var(--bg-void);border:1px solid var(--border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <label for="eqPreampSlider" style="font-size:11px;font-weight:700;color:var(--text-secondary);">Preamp Trim</label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span id="eqHeadroomBadge" class="mono" style="font-size:10px;color:var(--text-muted);">Auto: 0dB</span>
+            <span id="eqPreampVal" class="mono" style="font-size:11px;font-weight:700;color:var(--accent);min-width:44px;text-align:right;">0.0 dB</span>
+            <button type="button" id="eqAutoHeadroomBtn" class="chip-btn" aria-pressed="true" style="min-block-size:28px;padding:0 8px;font-size:10px;">Headroom ON</button>
+          </div>
+        </div>
+        <input type="range" id="eqPreampSlider" min="-12" max="6" step="0.1" value="0" aria-label="Equalizer Preamp Trim" style="width:100%;">
       </div>
 
       <div class="eq-curve-box">
@@ -4820,27 +4842,27 @@
         <div class="eq-grid">
           <div class="eq-band-col">
             <span class="eq-band-db" data-eq-val="0">0 dB</span>
-            <input type="range" class="eq-band-slider" data-eq-band="0" min="-12" max="12" step="1" value="0" aria-label="85 Hz Bass">
+            <input type="range" class="eq-band-slider" data-eq-band="0" min="-12" max="12" step="0.1" value="0" aria-label="85 Hz Bass">
             <span class="eq-band-freq">85Hz</span>
           </div>
           <div class="eq-band-col">
             <span class="eq-band-db" data-eq-val="1">0 dB</span>
-            <input type="range" class="eq-band-slider" data-eq-band="1" min="-12" max="12" step="1" value="0" aria-label="250 Hz Warmth">
+            <input type="range" class="eq-band-slider" data-eq-band="1" min="-12" max="12" step="0.1" value="0" aria-label="250 Hz Warmth">
             <span class="eq-band-freq">250Hz</span>
           </div>
           <div class="eq-band-col">
             <span class="eq-band-db" data-eq-val="2">0 dB</span>
-            <input type="range" class="eq-band-slider" data-eq-band="2" min="-12" max="12" step="1" value="0" aria-label="950 Hz Mid">
+            <input type="range" class="eq-band-slider" data-eq-band="2" min="-12" max="12" step="0.1" value="0" aria-label="950 Hz Mid">
             <span class="eq-band-freq">950Hz</span>
           </div>
           <div class="eq-band-col">
             <span class="eq-band-db" data-eq-val="3">0 dB</span>
-            <input type="range" class="eq-band-slider" data-eq-band="3" min="-12" max="12" step="1" value="0" aria-label="3.5 kHz Presence">
+            <input type="range" class="eq-band-slider" data-eq-band="3" min="-12" max="12" step="0.1" value="0" aria-label="3.5 kHz Presence">
             <span class="eq-band-freq">3.5kHz</span>
           </div>
           <div class="eq-band-col">
             <span class="eq-band-db" data-eq-val="4">0 dB</span>
-            <input type="range" class="eq-band-slider" data-eq-band="4" min="-12" max="12" step="1" value="0" aria-label="10 kHz Brilliance">
+            <input type="range" class="eq-band-slider" data-eq-band="4" min="-12" max="12" step="0.1" value="0" aria-label="10 kHz Brilliance">
             <span class="eq-band-freq">10kHz</span>
           </div>
         </div>
@@ -5109,11 +5131,16 @@
           enabled: false,
           preset: 'flat',
           gains: [0, 0, 0, 0, 0],
+          preamp: 0,
+          autoHeadroom: true,
+          customPresets: {},
+          abBypassed: false,
           ctx: null,
           source: null,
           deckSources: { A: null, B: null },
           deckGains: { A: null, B: null },
           busGain: null,
+          preampNode: null,
           filters: [],
           compressor: null,
           analyser: null,
@@ -5535,8 +5562,19 @@
             if (typeof eqp.preset === 'string') App.eq.preset = eqp.preset;
             if (Array.isArray(eqp.gains) && eqp.gains.length === 5) {
               App.eq.gains = eqp.gains.map(function (v) {
-                return Math.max(-12, Math.min(12, Math.round(Number(v) || 0)));
+                var n = Number(v) || 0;
+                return Math.max(-12, Math.min(12, Math.round(n * 10) / 10));
               });
+            }
+            if ('preamp' in eqp) {
+              var pv = Number(eqp.preamp) || 0;
+              App.eq.preamp = Math.max(-12, Math.min(6, Math.round(pv * 10) / 10));
+            }
+            if ('autoHeadroom' in eqp || 'auto_headroom' in eqp) {
+              App.eq.autoHeadroom = Boolean('autoHeadroom' in eqp ? eqp.autoHeadroom : eqp.auto_headroom);
+            }
+            if (eqp.customPresets && typeof eqp.customPresets === 'object') {
+              App.eq.customPresets = Object.assign({}, eqp.customPresets);
             }
           }
         } catch (_) {}
@@ -7742,6 +7780,49 @@
         }
       }
 
+      function clampMobileEqDb(val, min, max) {
+        var lo = typeof min === 'number' ? min : -12;
+        var hi = typeof max === 'number' ? max : 12;
+        var n = Number(val);
+        if (!Number.isFinite(n)) return 0;
+        var clamped = Math.max(lo, Math.min(hi, Math.round(n * 10) / 10));
+        return Math.abs(clamped) < 0.05 ? 0 : clamped;
+      }
+
+      function formatMobileEqDb(val, decimals) {
+        var clean = clampMobileEqDb(val, -24, 24);
+        var dec = typeof decimals === 'number' ? decimals : (Math.abs(clean % 1) > 0.01 ? 1 : 0);
+        if (clean === 0) return dec > 0 ? ((0).toFixed(dec) + ' dB') : '0 dB';
+        var txt = dec > 0 ? clean.toFixed(dec) : String(Math.round(clean));
+        return (clean > 0 ? '+' : '') + txt + ' dB';
+      }
+
+      function computeMobileAutoHeadroomTrimDb() {
+        if (!App.eq.enabled || App.eq.abBypassed || App.eq.autoHeadroom === false) return 0;
+        var maxBoost = (App.eq.gains || []).reduce(function (mx, g) {
+          return Math.max(mx, clampMobileEqDb(g, -12, 12));
+        }, 0);
+        if (maxBoost <= 0) return 0;
+        return -Math.min(6.0, Math.round(maxBoost * 0.45 * 10) / 10);
+      }
+
+      function computeMobileEffectivePreampDb() {
+        if (!App.eq.enabled || App.eq.abBypassed) return 0;
+        var manual = clampMobileEqDb(App.eq.preamp, -12, 6);
+        return clampMobileEqDb(manual + computeMobileAutoHeadroomTrimDb(), -18, 6);
+      }
+
+      function buildMobileEqStatePayload() {
+        return {
+          enabled: Boolean(App.eq.enabled),
+          preset: String(App.eq.preset || 'flat'),
+          gains: (App.eq.gains || [0, 0, 0, 0, 0]).slice(0, 5).map(function (v) { return clampMobileEqDb(v, -12, 12); }),
+          preamp: clampMobileEqDb(App.eq.preamp, -12, 6),
+          autoHeadroom: App.eq.autoHeadroom !== false,
+          customPresets: (App.eq.customPresets && typeof App.eq.customPresets === 'object') ? Object.assign({}, App.eq.customPresets) : {}
+        };
+      }
+
       function ensureEqBusNodes() {
         if (App.eq.busGain && App.eq.filters.length === 5) return true;
         var Ctor = window.AudioContext || window.webkitAudioContext;
@@ -7752,24 +7833,29 @@
           if (!App.eq.deckGains) App.eq.deckGains = { A: null, B: null };
           var bus = App.eq.ctx.createGain();
           App.eq.busGain = bus;
+          var pre = App.eq.ctx.createGain();
+          pre.gain.value = Math.pow(10, computeMobileEffectivePreampDb() / 20);
+          bus.connect(pre);
+          App.eq.preampNode = pre;
+          var activeDsp = Boolean(App.eq.enabled && !App.eq.abBypassed);
           App.eq.filters = EQ_FREQS.map(function (freq, idx) {
             var biquad = App.eq.ctx.createBiquadFilter();
             biquad.type = idx === 0 ? 'lowshelf' : (idx === 4 ? 'highshelf' : 'peaking');
             biquad.frequency.value = freq;
             biquad.Q.value = (idx === 0 || idx === 4) ? 0.75 : 1.1;
-            biquad.gain.value = 0;
+            biquad.gain.value = activeDsp ? clampMobileEqDb(App.eq.gains[idx], -12, 12) : 0;
             return biquad;
           });
-          var node = bus;
+          var node = pre;
           App.eq.filters.forEach(function (f) {
             node.connect(f);
             node = f;
           });
           if (!App.eq.compressor && typeof App.eq.ctx.createDynamicsCompressor === 'function') {
             var comp = App.eq.ctx.createDynamicsCompressor();
-            comp.threshold.value = App.eq.enabled ? -2 : 0;
+            comp.threshold.value = activeDsp ? -2 : 0;
             comp.knee.value = 6;
-            comp.ratio.value = App.eq.enabled ? 4 : 1;
+            comp.ratio.value = activeDsp ? 4 : 1;
             comp.attack.value = 0.003;
             comp.release.value = 0.15;
             App.eq.compressor = comp;
@@ -7861,9 +7947,22 @@
 
       function applyEqGains() {
         var now = App.eq.ctx ? App.eq.ctx.currentTime : 0;
+        var activeDsp = Boolean(App.eq.enabled && !App.eq.abBypassed);
+        if (App.eq.wired && App.eq.preampNode && App.eq.preampNode.gain) {
+          var preLinear = activeDsp ? Math.pow(10, computeMobileEffectivePreampDb() / 20) : 1;
+          try {
+            if (typeof App.eq.preampNode.gain.setTargetAtTime === 'function') {
+              App.eq.preampNode.gain.setTargetAtTime(preLinear, now, 0.015);
+            } else {
+              App.eq.preampNode.gain.value = preLinear;
+            }
+          } catch (_) {
+            App.eq.preampNode.gain.value = preLinear;
+          }
+        }
         if (App.eq.wired && App.eq.filters.length === 5) {
           App.eq.filters.forEach(function (f, i) {
-            var target = App.eq.enabled ? Math.max(-12, Math.min(12, Number(App.eq.gains[i] || 0))) : 0;
+            var target = activeDsp ? clampMobileEqDb(App.eq.gains[i], -12, 12) : 0;
             try {
               if (typeof f.gain.setTargetAtTime === 'function') {
                 f.gain.setTargetAtTime(target, now, 0.015);
@@ -7878,6 +7977,10 @@
         if (App.eq.wired && App.eq.compressor) {
           var targetRatio = App.eq.enabled ? 4 : 1;
           var targetThreshold = App.eq.enabled ? -2 : 0;
+          if (App.eq.abBypassed) {
+            targetRatio = 1;
+            targetThreshold = 0;
+          }
           try {
             if (typeof App.eq.compressor.ratio.setTargetAtTime === 'function') {
               App.eq.compressor.ratio.setTargetAtTime(targetRatio, now, 0.02);
@@ -7889,11 +7992,7 @@
           } catch (_) {}
         }
         try {
-          localStorage.setItem('bv_eq_v1', JSON.stringify({
-            enabled: App.eq.enabled,
-            preset: App.eq.preset,
-            gains: App.eq.gains
-          }));
+          localStorage.setItem('bv_eq_v1', JSON.stringify(buildMobileEqStatePayload()));
         } catch (_) {}
         syncEqDialogUI();
       }
@@ -7903,11 +8002,7 @@
         window.clearTimeout(_mobileEqSyncTimer);
         _mobileEqSyncTimer = window.setTimeout(function () {
           persistSettings({
-            equalizer: {
-              enabled: Boolean(App.eq.enabled),
-              preset: String(App.eq.preset || 'flat'),
-              gains: (App.eq.gains || [0, 0, 0, 0, 0]).slice(0, 5)
-            }
+            equalizer: buildMobileEqStatePayload()
           });
         }, 280);
       }
@@ -7946,41 +8041,111 @@
           dots + '</g>';
       }
 
+      function renderMobileCustomPresetChips() {
+        var box = el('eqCustomPresetChips');
+        if (!box) return;
+        box.replaceChildren();
+        var map = (App.eq.customPresets && typeof App.eq.customPresets === 'object') ? App.eq.customPresets : {};
+        var names = Object.keys(map);
+        box.classList.toggle('hidden', names.length === 0);
+        names.forEach(function (name) {
+          var wrap = document.createElement('span');
+          wrap.style.cssText = 'display:inline-flex;align-items:center;border-radius:999px;border:1px solid var(--border);background:var(--bg-elevated);overflow:hidden;';
+          var pickBtn = document.createElement('button');
+          pickBtn.type = 'button';
+          pickBtn.className = 'chip-btn';
+          pickBtn.style.cssText = 'border:none;border-radius:0;min-block-size:34px;padding:0 10px;font-size:11px;';
+          pickBtn.setAttribute('aria-pressed', String(App.eq.preset === name));
+          pickBtn.textContent = name;
+          pickBtn.addEventListener('click', function () {
+            var entry = App.eq.customPresets && App.eq.customPresets[name];
+            if (!entry || !Array.isArray(entry.gains)) return;
+            App.eq.preset = name;
+            App.eq.gains = entry.gains.slice(0, 5).map(function (v) { return clampMobileEqDb(v, -12, 12); });
+            if (typeof entry.preamp === 'number') App.eq.preamp = clampMobileEqDb(entry.preamp, -12, 6);
+            App.eq.abBypassed = false;
+            App.eq.enabled = true;
+            activateEqIfAudioReady();
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+          });
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'chip-btn';
+          delBtn.style.cssText = 'border:none;border-left:1px solid var(--border);border-radius:0;min-block-size:34px;padding:0 8px;font-size:11px;';
+          delBtn.setAttribute('aria-label', 'Delete custom preset ' + name);
+          delBtn.textContent = '×';
+          delBtn.addEventListener('click', function () {
+            if (!App.eq.customPresets) return;
+            delete App.eq.customPresets[name];
+            if (App.eq.preset === name) App.eq.preset = 'custom';
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+          });
+          wrap.append(pickBtn, delBtn);
+          box.appendChild(wrap);
+        });
+      }
+
       function syncEqDialogUI() {
         var tog = el('eqToggleBtn');
+        var abBtn = el('eqAbCompareBtn');
         var note = el('eqStatusNote');
         var pill = el('npEqBtn');
-        var isAllFlat = App.eq.gains.every(function (v) { return Math.round(Number(v) || 0) === 0; });
+        var activeDsp = Boolean(App.eq.enabled && !App.eq.abBypassed);
+        var isAllFlat = App.eq.gains.every(function (v) { return Math.abs(clampMobileEqDb(v, -12, 12)) < 0.05; });
         if (tog) {
           tog.textContent = App.eq.enabled ? 'ON' : 'BYPASS';
           tog.setAttribute('aria-pressed', String(App.eq.enabled));
         }
+        if (abBtn) {
+          abBtn.disabled = !App.eq.enabled;
+          abBtn.setAttribute('aria-pressed', String(Boolean(App.eq.abBypassed)));
+          abBtn.textContent = App.eq.abBypassed ? 'Original' : 'A/B';
+        }
         if (note) {
           note.textContent = (App.eq.enabled && App.eq.connectFailed)
             ? 'Direct Web Audio EQ unavailable on current stream — hardware audio active'
-            : (App.eq.enabled
-              ? (isAllFlat ? '5-Band DSP Active — Flat (0 dB unity)' : '5-Band DSP Active — Tuning live audio frequencies')
-              : 'Bypassed (Studio Direct) — Android hardware audio active');
+            : (App.eq.abBypassed
+              ? 'A/B Compare: listening to flat Original signal'
+              : (activeDsp
+                ? (isAllFlat ? '5-Band DSP Active — Flat (0 dB unity)' : '5-Band DSP Active — Tuning live audio frequencies')
+                : 'Bypassed (Studio Direct) — Android hardware audio active'));
         }
         if (pill) {
           pill.setAttribute('aria-pressed', String(App.eq.enabled));
-          pill.textContent = App.eq.enabled ? 'EQ ON' : 'EQ';
+          pill.textContent = App.eq.enabled ? (App.eq.abBypassed ? 'EQ A/B' : 'EQ ON') : 'EQ';
         }
         if (el('settingsEqBadge')) {
           var presetTag = String(App.eq.preset || 'flat').toUpperCase();
           el('settingsEqBadge').textContent = App.eq.enabled ? ('ACTIVE · ' + presetTag) : 'BYPASS (FLAT)';
         }
+        if (el('eqPreampSlider')) {
+          var pre = clampMobileEqDb(App.eq.preamp, -12, 6);
+          el('eqPreampSlider').value = String(pre);
+          if (el('eqPreampVal')) el('eqPreampVal').textContent = formatMobileEqDb(pre, 1);
+        }
+        if (el('eqAutoHeadroomBtn')) {
+          var hrOn = App.eq.autoHeadroom !== false;
+          el('eqAutoHeadroomBtn').setAttribute('aria-pressed', String(hrOn));
+          el('eqAutoHeadroomBtn').textContent = hrOn ? 'Headroom ON' : 'Headroom OFF';
+        }
+        if (el('eqHeadroomBadge')) {
+          var autoTrim = computeMobileAutoHeadroomTrimDb();
+          el('eqHeadroomBadge').textContent = 'Auto: ' + formatMobileEqDb(autoTrim, 1);
+        }
         document.querySelectorAll('.eq-preset-btn').forEach(function (btn) {
           btn.setAttribute('aria-pressed', String(btn.getAttribute('data-preset') === App.eq.preset));
         });
+        renderMobileCustomPresetChips();
         document.querySelectorAll('[data-eq-band]').forEach(function (slider) {
           var idx = Number(slider.getAttribute('data-eq-band'));
-          var val = Math.max(-12, Math.min(12, Number(App.eq.gains[idx] || 0)));
+          var val = clampMobileEqDb(App.eq.gains[idx], -12, 12);
           var pct = Math.max(0, Math.min(100, ((val + 12) / 24) * 100));
           slider.value = String(val);
           slider.style.setProperty('--slider-progress', pct + '%');
           var lbl = document.querySelector('[data-eq-val="' + idx + '"]');
-          if (lbl) lbl.textContent = (val > 0 ? '+' : '') + val + ' dB';
+          if (lbl) lbl.textContent = formatMobileEqDb(val);
         });
         renderEqCurveSvg();
       }
@@ -8779,8 +8944,11 @@
           : (peakHour >= 5 && peakHour <= 11 ? 'Morning Energy' : (peakHour >= 12 && peakHour <= 16 ? 'Afternoon Flow' : (peakHour >= 17 && peakHour <= 21 ? 'Evening Chill' : 'Late Night')));
 
         var totalTracks = events.length + Number(arch.totalPlays || 0);
+        var skips = p === 'all' ? Number(App.insightsSkipped || 0) : 0;
+        var completionDenominator = totalTracks + skips;
         var streaks = computeMobileStreakDays(dayMap);
         var completionRatePct = totalTracks > 0 ? Math.min(100, Math.round((completedPlays / Math.max(1, totalTracks)) * 100)) : 0;
+        var skipRatePct = completionDenominator > 0 ? Math.round((skips / completionDenominator) * 100) : 0;
 
         return {
           period: p,
@@ -8788,6 +8956,7 @@
           totalTracks: totalTracks,
           completedPlays: completedPlays,
           completionRatePct: completionRatePct,
+          skipRatePct: skipRatePct,
           currentStreakDays: streaks.currentStreak,
           longestStreakDays: streaks.longestStreak,
           activeDays: streaks.activeDays,
@@ -8929,7 +9098,7 @@
         [
           { val: String(stats.totalMinutes) + 'm', label: 'Minutes (' + stats.activeDays + ' active days)' },
           { val: String(stats.totalTracks), label: 'Plays (' + stats.completionRatePct + '% finished)' },
-          { val: String(stats.currentStreakDays) + 'd streak', label: 'Best: ' + stats.longestStreakDays + ' days' },
+          { val: String(stats.currentStreakDays) + 'd streak', label: 'Best: ' + stats.longestStreakDays + ' days' + (stats.period === 'all' && stats.skipRatePct > 0 ? (' · ' + stats.skipRatePct + '% quick skips') : '') },
           { val: stats.peakVibe, label: stats.totalTracks ? ('Peak ~' + hr12 + ' · ' + stats.uniqueArtists + ' artists') : 'Listening Vibe' }
         ].forEach(function (kpi) {
           var box = document.createElement('div');
@@ -9791,8 +9960,17 @@
           App.eq.preset = String(s.equalizer.preset || 'flat');
           if (Array.isArray(s.equalizer.gains) && s.equalizer.gains.length === 5) {
             App.eq.gains = s.equalizer.gains.map(function (v) {
-              return Math.max(-12, Math.min(12, Math.round(Number(v) || 0)));
+              return clampMobileEqDb(v, -12, 12);
             });
+          }
+          if ('preamp' in s.equalizer) {
+            App.eq.preamp = clampMobileEqDb(s.equalizer.preamp, -12, 6);
+          }
+          if ('autoHeadroom' in s.equalizer || 'auto_headroom' in s.equalizer) {
+            App.eq.autoHeadroom = Boolean('autoHeadroom' in s.equalizer ? s.equalizer.autoHeadroom : s.equalizer.auto_headroom);
+          }
+          if (s.equalizer.customPresets && typeof s.equalizer.customPresets === 'object') {
+            App.eq.customPresets = Object.assign({}, s.equalizer.customPresets);
           }
           if (App.eq.enabled) activateEqIfAudioReady();
           applyEqGains();
@@ -9857,11 +10035,7 @@
         if ('equalizer' in src && src.equalizer && typeof src.equalizer === 'object') {
           out.equalizer = src.equalizer;
         } else if (App.eq) {
-          out.equalizer = {
-            enabled: Boolean(App.eq.enabled),
-            preset: String(App.eq.preset || 'flat'),
-            gains: (App.eq.gains || [0, 0, 0, 0, 0]).slice(0, 5)
-          };
+          out.equalizer = buildMobileEqStatePayload();
         }
         return out;
       }
@@ -10832,6 +11006,14 @@
             saveQueueHistoryLocal();
           }
           if (data.stats) App.queueStats = getEffectiveQueueStats(data.stats);
+          var openDupDlg = el('duplicateDialog');
+          if (openDupDlg && openDupDlg.open && (status === 'cancelled' || status === 'completed' || status === 'skipped')) {
+            var cKey = ((ctr.id || '') + '|' + (ctr.title || '').trim().toLowerCase());
+            if (!App._activeDupTrackKey || App._activeDupTrackKey === cKey || status === 'cancelled') {
+              duplicateDecisionSent = true;
+              openDupDlg.close();
+            }
+          }
           syncDownloadButtons();
         } else if (name === 'duplicate_detected') {
           openDuplicateModal(data.track || {}, data.duplicate_info || {});
@@ -11139,6 +11321,7 @@
       /* Duplicate Dialog */
       function openDuplicateModal(track, info) {
         duplicateDecisionSent = false;
+        App._activeDupTrackKey = track ? (((track.id || '') + '|' + (track.title || '').trim().toLowerCase())) : '';
         var d = el('duplicateDialog');
         el('dupDetails').textContent = (track.title || 'Track') + ' by ' + (track.artist || 'Artist') +
           ' matches existing file "' + (info.existing_file_name || 'song') + '".';
@@ -11148,6 +11331,7 @@
 
       async function respondDuplicate(decision) {
         duplicateDecisionSent = true;
+        App._activeDupTrackKey = '';
         var applyAll = el('dupApplyAll').checked;
         await apiPost('/api/respond_duplicate', { decision: decision, apply_to_all: applyAll });
         var d = el('duplicateDialog');
@@ -12342,7 +12526,7 @@
         if (!audioEl.getAttribute('src')) {
           if (App.player.loadingTrackKey && (Date.now() - (App.player._loadingStartedAt || 0)) < 15000) return;
           var resumeSec = Math.max(0, Number(App.player._pendingResumeSec || 0));
-          loadAndPlayCurrent({ autoplay: true, resumeTime: resumeSec, skipHistory: true });
+          loadAndPlayCurrent({ autoplay: true, resumeTime: resumeSec, skipHistory: true, preserveResumeDuration: true });
           return;
         }
         App.player._pendingResumeSec = 0;
@@ -13331,6 +13515,7 @@
         var track = App.player.queue[App.player.index];
         if (!track) return;
 
+        var preservedDur = options.preserveResumeDuration ? Math.max(0, Number(App.player._pendingDurationSec || 0)) : 0;
         App.player._pendingResumeSec = 0;
         App.player._pendingDurationSec = 0;
         App.player._standbyPreload = null;
@@ -13358,7 +13543,7 @@
         App.player.loadingTrackKey = getTrackStableKey(track);
         App.player._loadingStartedAt = Date.now();
         syncInspectorRowPlayStates();
-        var initDur = Number(track.duration_sec || App.player._pendingDurationSec || 0);
+        var initDur = Number(track.duration_sec || options.resumeDurationSec || preservedDur || 0);
         var initPct = (options.resumeTime > 0 && initDur > 0) ? Math.min(100, Math.max(0, (Number(options.resumeTime) / initDur) * 100)) : 0;
         el('npSeekSlider').value = String(initPct);
         updateSeekSliderVisual(initPct);
@@ -13543,7 +13728,7 @@
         var needsFill = isExplicitPlaylist
           ? (upcoming <= 5 && App.player.repeat === 'off')
           : (upcoming < targetUpcoming && App.player.repeat === 'off');
-        if (!needsFill && q.length <= 2) needsFill = true;
+        if (!needsFill && App.player.repeat === 'off' && q.length <= 2) needsFill = true;
         if (!needsFill) return false;
         if (App.player._autoVibeLastSeed === seedKey && upcoming > 5) return false;
 
@@ -14633,10 +14818,107 @@
         }
         if (el('eqCloseBtn')) el('eqCloseBtn').addEventListener('click', function () { el('equalizerDialog').close(); });
         if (el('eqDoneBtn')) el('eqDoneBtn').addEventListener('click', function () { el('equalizerDialog').close(); });
+        if (el('equalizerDialog')) {
+          el('equalizerDialog').addEventListener('close', function () {
+            if (App.eq.abBypassed) {
+              App.eq.abBypassed = false;
+              applyEqGains();
+            }
+            if (el('eqSavePresetBar')) el('eqSavePresetBar').classList.add('hidden');
+            if (el('btnEqSavePreset')) el('btnEqSavePreset').setAttribute('aria-expanded', 'false');
+          });
+        }
         if (el('eqToggleBtn')) {
           el('eqToggleBtn').addEventListener('click', function () {
             App.eq.enabled = !App.eq.enabled;
+            App.eq.abBypassed = false;
             if (App.eq.enabled) activateEqIfAudioReady();
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+          });
+        }
+        if (el('eqAbCompareBtn')) {
+          el('eqAbCompareBtn').addEventListener('click', function () {
+            if (!App.eq.enabled) {
+              showToast('Enable 5-Band EQ first to A/B compare');
+              return;
+            }
+            App.eq.abBypassed = !App.eq.abBypassed;
+            applyEqGains();
+          });
+        }
+        if (el('btnEqSavePreset')) {
+          el('btnEqSavePreset').addEventListener('click', function () {
+            var bar = el('eqSavePresetBar');
+            if (!bar) return;
+            var show = bar.classList.contains('hidden');
+            bar.classList.toggle('hidden', !show);
+            el('btnEqSavePreset').setAttribute('aria-expanded', String(show));
+            if (show && el('eqCustomPresetNameInput')) {
+              el('eqCustomPresetNameInput').value = '';
+              el('eqCustomPresetNameInput').focus();
+            }
+          });
+        }
+        if (el('eqCancelPresetBtn')) {
+          el('eqCancelPresetBtn').addEventListener('click', function () {
+            if (el('eqSavePresetBar')) el('eqSavePresetBar').classList.add('hidden');
+            if (el('btnEqSavePreset')) el('btnEqSavePreset').setAttribute('aria-expanded', 'false');
+          });
+        }
+        if (el('eqCommitPresetBtn')) {
+          el('eqCommitPresetBtn').addEventListener('click', function () {
+            var inp = el('eqCustomPresetNameInput');
+            var name = String((inp && inp.value) || '').trim().slice(0, 24);
+            if (!name) {
+              showToast('Enter a name for your custom preset', true);
+              return;
+            }
+            var reserved = { flat: 1, bass: 1, vocal: 1, treble: 1, electronic: 1, lofi: 1, custom: 1 };
+            if (reserved[name.toLowerCase()]) {
+              showToast('Choose a unique custom preset name', true);
+              return;
+            }
+            if (!App.eq.customPresets || typeof App.eq.customPresets !== 'object') App.eq.customPresets = {};
+            if (!App.eq.customPresets[name] && Object.keys(App.eq.customPresets).length >= 8) {
+              showToast('Up to 8 custom presets saved — delete one first', true);
+              return;
+            }
+            App.eq.customPresets[name] = {
+              gains: (App.eq.gains || [0, 0, 0, 0, 0]).slice(0, 5).map(function (v) { return clampMobileEqDb(v, -12, 12); }),
+              preamp: clampMobileEqDb(App.eq.preamp, -12, 6)
+            };
+            App.eq.preset = name;
+            App.eq.abBypassed = false;
+            if (!App.eq.enabled) {
+              App.eq.enabled = true;
+              activateEqIfAudioReady();
+            }
+            if (el('eqSavePresetBar')) el('eqSavePresetBar').classList.add('hidden');
+            if (el('btnEqSavePreset')) el('btnEqSavePreset').setAttribute('aria-expanded', 'false');
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+            showToast('Saved EQ preset "' + name + '"');
+          });
+        }
+        if (el('eqPreampSlider')) {
+          el('eqPreampSlider').addEventListener('input', function () {
+            App.eq.preamp = clampMobileEqDb(el('eqPreampSlider').value, -12, 6);
+            App.eq.abBypassed = false;
+            if (!App.eq.enabled) App.eq.enabled = true;
+            activateEqIfAudioReady();
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+          });
+          el('eqPreampSlider').addEventListener('dblclick', function () {
+            App.eq.preamp = 0;
+            applyEqGains();
+            scheduleMobileEqBackendSync();
+          });
+        }
+        if (el('eqAutoHeadroomBtn')) {
+          el('eqAutoHeadroomBtn').addEventListener('click', function () {
+            App.eq.autoHeadroom = !(App.eq.autoHeadroom !== false);
             applyEqGains();
             scheduleMobileEqBackendSync();
           });
@@ -14647,6 +14929,7 @@
             var gains = EQ_PRESETS[preset] || [0, 0, 0, 0, 0];
             App.eq.preset = preset;
             App.eq.gains = gains.slice();
+            App.eq.abBypassed = false;
             if (preset !== 'flat') App.eq.enabled = true;
             if (App.eq.enabled) activateEqIfAudioReady();
             applyEqGains();
@@ -14656,8 +14939,9 @@
         document.querySelectorAll('[data-eq-band]').forEach(function (slider) {
           slider.addEventListener('input', function () {
             var idx = Number(slider.getAttribute('data-eq-band'));
-            App.eq.gains[idx] = Math.max(-12, Math.min(12, Math.round(Number(slider.value) || 0)));
+            App.eq.gains[idx] = clampMobileEqDb(slider.value, -12, 12);
             App.eq.preset = 'custom';
+            App.eq.abBypassed = false;
             if (!App.eq.enabled) App.eq.enabled = true;
             activateEqIfAudioReady();
             applyEqGains();
@@ -14666,7 +14950,7 @@
           slider.addEventListener('dblclick', function () {
             var idx = Number(slider.getAttribute('data-eq-band'));
             App.eq.gains[idx] = 0;
-            App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+            App.eq.preset = App.eq.gains.every(function (v) { return Math.abs(v) < 0.05; }) ? 'flat' : 'custom';
             applyEqGains();
             scheduleMobileEqBackendSync();
           });
@@ -14680,8 +14964,9 @@
               if (slider) {
                 var idx = Number(slider.getAttribute('data-eq-band'));
                 App.eq.gains[idx] = 0;
-                App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+                App.eq.preset = App.eq.gains.every(function (v) { return Math.abs(v) < 0.05; }) ? 'flat' : 'custom';
                 applyEqGains();
+                scheduleMobileEqBackendSync();
               }
               lastTap = 0;
             } else {
@@ -14695,8 +14980,9 @@
               if (!slider) return;
               var idx = Number(slider.getAttribute('data-eq-band'));
               App.eq.gains[idx] = 0;
-              App.eq.preset = App.eq.gains.every(function (v) { return v === 0; }) ? 'flat' : 'custom';
+              App.eq.preset = App.eq.gains.every(function (v) { return Math.abs(v) < 0.05; }) ? 'flat' : 'custom';
               applyEqGains();
+              scheduleMobileEqBackendSync();
             });
           }
         });
@@ -14705,6 +14991,8 @@
             App.eq.connectFailed = false;
             App.eq.preset = 'flat';
             App.eq.gains = [0, 0, 0, 0, 0];
+            App.eq.preamp = 0;
+            App.eq.abBypassed = false;
             applyEqGains();
             scheduleMobileEqBackendSync();
             showToast('Equalizer bands flattened to 0 dB');
@@ -15567,7 +15855,8 @@
 
         function startBrowserApkUpdate() {
           var info = (App.latestUpdate && App.latestUpdate.update_available) ? App.latestUpdate : App.latestReleaseInfo;
-          var apkUrl = (info && (info.apk_download_url || info.download_url || info.html_url)) || App.latestApkUrl;
+          var dlCand = (info && info.download_url && /\.apk(?:$|[?#])/i.test(info.download_url)) ? info.download_url : '';
+          var apkUrl = (info && (info.apk_download_url || dlCand || info.html_url)) || App.latestApkUrl;
           if (!apkUrl) {
             showToast('APK release link unavailable right now.', true);
             return;
@@ -15749,7 +16038,8 @@
             try {
               var res = await apiPost('/api/check_for_updates', { manual: Boolean(isManual) });
               App.hasCheckedUpdates = true;
-              var apkUrl = (res && (res.apk_download_url || res.download_url || res.html_url)) || '';
+              var resDlCand = (res && res.download_url && /\.apk(?:$|[?#])/i.test(res.download_url)) ? res.download_url : '';
+              var apkUrl = (res && (res.apk_download_url || resDlCand || res.html_url)) || '';
               App.latestApkUrl = apkUrl;
               if (res && res.success !== false) App.latestReleaseInfo = res;
 
@@ -16048,8 +16338,23 @@
               App.player.rawSyncedLyrics = res.synced;
               App.player.lyricOffsetSec = 0;
               if (res.new_file_path && curTrack) {
-                curTrack.file_path = res.new_file_path;
-                App.player.lyricsTrackFilePath = res.new_file_path;
+                var oldFp = curTrack.file_path || '';
+                var newFp = res.new_file_path;
+                var newStreamUrl = '/api/stream?path=' + encodeURIComponent(newFp);
+                var newCoverUrl = '/api/cover?path=' + encodeURIComponent(newFp);
+                curTrack.file_path = newFp;
+                curTrack.stream_url = newStreamUrl;
+                curTrack.cover_url = newCoverUrl;
+                App.player.lyricsTrackFilePath = newFp;
+                if (Array.isArray(App.libraryTracks)) {
+                  App.libraryTracks.forEach(function (lt) {
+                    if (lt && ((oldFp && lt.file_path === oldFp) || lt.file_path === newFp)) {
+                      lt.file_path = newFp;
+                      lt.stream_url = newStreamUrl;
+                      lt.cover_url = newCoverUrl;
+                    }
+                  });
+                }
               }
               var parsed = parseLRC(res.synced, '');
               App.player.lyricsLines = parsed.lines;
@@ -16268,7 +16573,7 @@
           var q = App.player.queue || [];
           var nextIdx = (App.player.index || 0) + 1;
           if (nextIdx >= q.length) {
-            if (App.player.repeat === 'all' && q.length > 0) nextIdx = 0;
+            if (App.player.repeat === 'all' && q.length > 1) nextIdx = 0;
             else return null;
           }
           return { source: 'context', track: q[nextIdx], nextIndex: nextIdx };
@@ -16839,6 +17144,10 @@
         for (var i = 0; i < dialogs.length; i++) {
           var d = el(dialogs[i]);
           if (d && d.open) {
+            if (dialogs[i] === 'nowPlayingDialog' && App.player.queueOpen) {
+              closeNpQueueSheet();
+              return true;
+            }
             d.close();
             return true;
           }

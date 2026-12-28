@@ -4,6 +4,7 @@ Used cleanly by both BeatVault Desktop (api.py) and BeatVault Android (android_a
 with zero external API keys required.
 """
 
+import copy
 import json
 import logging
 import os
@@ -172,7 +173,11 @@ class DiscoverService:
         s = str(raw_artist or "").strip()
         if not s or s.lower() in ("unknown artist", "unknown"):
             return []
-        parts = re.split(r"\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*", s, flags=re.IGNORECASE)
+        parts = re.split(
+            r"\s*(?:,|&|\bfeat(?:\.(?!\w)|\b)|\bft(?:\.(?!\w)|\b)|\bfeaturing\b)\s*|\s+(?-i:x)\s+",
+            s,
+            flags=re.IGNORECASE,
+        )
         clean: List[str] = []
         seen = set()
         for p in parts:
@@ -1249,7 +1254,7 @@ class DiscoverService:
                 if len(self._radio_cache) >= 32:
                     oldest_key = min(self._radio_cache.items(), key=lambda kv: kv[1][0])[0]
                     self._radio_cache.pop(oldest_key, None)
-                self._radio_cache[cache_key] = (time.monotonic(), res)
+                self._radio_cache[cache_key] = (time.monotonic(), copy.deepcopy(res))
         return res
 
 

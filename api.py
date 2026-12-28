@@ -7,6 +7,7 @@ import json
 import glob
 import time
 import shutil
+import socket
 import base64
 import hashlib
 import subprocess
@@ -114,13 +115,85 @@ class AppAPI:
         host = (parsed.hostname or "").strip().lower()
         if not host or host == "localhost" or host.endswith(".local"):
             return False
+        if host.startswith(("0x", "0X")) or host.isdigit():
+            return False
         try:
             ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
                 return False
         except ValueError:
-            pass
+            try:
+                infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+                for _fam, _type, _proto, _canon, sockaddr in infos:
+                    ip_str = sockaddr[0].split("%", 1)[0]
+                    ip_obj = ipaddress.ip_address(ip_str)
+                    if (
+                        ip_obj.is_private
+                        or ip_obj.is_loopback
+                        or ip_obj.is_link_local
+                        or ip_obj.is_reserved
+                        or ip_obj.is_multicast
+                        or ip_obj.is_unspecified
+                    ):
+                        return False
+            except socket.gaierror:
+                pass
+            except Exception:
+                return False
         return True
+
+    def _safe_fetch_remote_image(self, remote_url: str, timeout: float = 4.0) -> Optional[Tuple[bytes, str]]:
+        """Fetches remote cover art safely with redirect validation and a 10 MB size cap."""
+        from urllib.parse import urljoin
+        max_bytes = 10 * 1024 * 1024
+        cur_url = str(remote_url or "").strip()
+        for _ in range(4):
+            if not self._is_safe_remote_cover_url(cur_url):
+                return None
+            resp = requests.get(cur_url, timeout=timeout, stream=True, allow_redirects=False)
+            try:
+                code = getattr(resp, "status_code", 0)
+                if isinstance(code, int) and code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("Location") if hasattr(resp, "headers") else None
+                    if not loc:
+                        return None
+                    cur_url = urljoin(cur_url, loc)
+                    continue
+                if code != 200:
+                    return None
+                hdrs = getattr(resp, "headers", None) or {}
+                ctype = str(hdrs.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                if not ctype.startswith("image/"):
+                    return None
+                try:
+                    cl_val = int(hdrs.get("Content-Length") or 0)
+                except (TypeError, ValueError):
+                    cl_val = 0
+                if cl_val > max_bytes:
+                    return None
+                raw = b""
+                if hasattr(resp, "iter_content"):
+                    buf = bytearray()
+                    for chunk in resp.iter_content(chunk_size=65536):
+                        if not chunk:
+                            continue
+                        if len(buf) + len(chunk) > max_bytes:
+                            return None
+                        buf.extend(chunk)
+                    raw = bytes(buf)
+                if not raw:
+                    cand = getattr(resp, "content", b"")
+                    if isinstance(cand, (bytes, bytearray)) and len(cand) <= max_bytes:
+                        raw = bytes(cand)
+                if not raw:
+                    return None
+                return self._normalize_cover_thumbnail(raw, ctype)
+            finally:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+        return None
 
     @staticmethod
     def _normalize_cover_thumbnail(img_bytes: bytes, mime: str, max_dim: int = 360) -> Tuple[bytes, str]:
@@ -300,17 +373,15 @@ class AppAPI:
                     self._cover_mem_cache[remote_digest] = disk_hit
                 return 200, disk_hit[1], disk_hit[0]
             try:
-                resp = requests.get(remote_url, timeout=4.0)
-                if resp.status_code == 200 and resp.content and len(resp.content) <= 10 * 1024 * 1024:
-                    ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-                    if ctype.startswith("image/"):
-                        norm_bytes, norm_mime = self._normalize_cover_thumbnail(resp.content, ctype)
-                        self._write_cached_cover_bytes(remote_digest, norm_bytes, norm_mime)
-                        with self._cover_cache_lock:
-                            if len(self._cover_mem_cache) >= 128:
-                                self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                            self._cover_mem_cache[remote_digest] = (norm_bytes, norm_mime)
-                        return 200, norm_mime, norm_bytes
+                fetched = self._safe_fetch_remote_image(remote_url, timeout=4.0)
+                if fetched is not None:
+                    norm_bytes, norm_mime = fetched
+                    self._write_cached_cover_bytes(remote_digest, norm_bytes, norm_mime)
+                    with self._cover_cache_lock:
+                        if len(self._cover_mem_cache) >= 128:
+                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                        self._cover_mem_cache[remote_digest] = (norm_bytes, norm_mime)
+                    return 200, norm_mime, norm_bytes
             except Exception:
                 pass
             return 404, "application/json", b'{"found":false}'
@@ -352,17 +423,15 @@ class AppAPI:
 
         if remote_url and self._is_safe_remote_cover_url(remote_url):
             try:
-                resp = requests.get(remote_url, timeout=3.0)
-                if resp.status_code == 200 and resp.content:
-                    ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-                    if ctype.startswith("image/"):
-                        norm_bytes, norm_mime = self._normalize_cover_thumbnail(resp.content, ctype)
-                        self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
-                        with self._cover_cache_lock:
-                            if len(self._cover_mem_cache) >= 128:
-                                self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                            self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
-                        return 200, norm_mime, norm_bytes
+                fetched = self._safe_fetch_remote_image(remote_url, timeout=3.0)
+                if fetched is not None:
+                    norm_bytes, norm_mime = fetched
+                    self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+                    with self._cover_cache_lock:
+                        if len(self._cover_mem_cache) >= 128:
+                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                        self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+                    return 200, norm_mime, norm_bytes
             except Exception:
                 pass
 
@@ -1452,10 +1521,14 @@ class AppAPI:
 
         def on_track_complete(payload):
             tr = payload.get("track") if isinstance(payload, dict) else None
-            if isinstance(tr, dict) and tr.get("status") == "completed" and tr.get("destination_file"):
+            if isinstance(tr, dict):
+                replaced_fp = str(tr.pop("_replaced_file_final", "") or tr.get("_replaced_existing_path") or "")
                 with self._detector_cache_lock:
                     if self._cached_detector is not None:
-                        self._cached_detector.update_file_in_cache(str(tr["destination_file"]))
+                        if tr.get("status") == "completed" and tr.get("destination_file"):
+                            self._cached_detector.update_file_in_cache(str(tr["destination_file"]))
+                        if replaced_fp and replaced_fp != tr.get("destination_file"):
+                            self._cached_detector.update_file_in_cache(replaced_fp)
             self._send_event_to_frontend("track_complete", payload)
 
         def on_duplicate_detected(track, dup_info):
@@ -1538,11 +1611,13 @@ class AppAPI:
             if not self.current_worker:
                 return {"success": False, "error": "No active worker"}
 
+            req_track_id = str(kwargs.get("track_id") or "")
             decision = "skip"
             apply_to_all = False
 
             if len(args) >= 3:
                 # (track_id, action, apply_to_all)
+                req_track_id = str(args[0] or "")
                 decision = str(args[1])
                 apply_to_all = bool(args[2])
             elif len(args) == 2:
@@ -1560,6 +1635,12 @@ class AppAPI:
                 apply_to_all = bool(kwargs["apply_to_all"])
             elif "applyToAll" in kwargs:
                 apply_to_all = bool(kwargs["applyToAll"])
+
+            if req_track_id:
+                active_tr = getattr(self.current_worker, "_active_prompt_track", None)
+                active_id = str(active_tr.get("id") or "") if isinstance(active_tr, dict) else ""
+                if active_id and req_track_id != active_id:
+                    return {"success": False, "error": "Stale duplicate prompt"}
 
             if decision == "overwrite":
                 decision = "replace"
@@ -1599,11 +1680,19 @@ class AppAPI:
                     worker.on_progress = None
                     worker.on_track_complete = None
                     worker.on_duplicate_detected = None
-                    worker.on_finished = None
-                    if not (self._worker_thread and self._worker_thread.is_alive()):
+
+                    def _cleanup_after_cancel(_stats):
+                        with self._detector_cache_lock:
+                            self._cached_detector = None
+
+                    worker.on_finished = _cleanup_after_cancel
+                    still_active = bool(self._worker_thread and self._worker_thread.is_alive())
+                    if not still_active:
+                        with self._detector_cache_lock:
+                            self._cached_detector = None
                         if hasattr(worker, "stats") and isinstance(worker.stats, dict):
                             worker.stats["is_active"] = False
-                    return {"success": True}
+                    return {"success": True, "still_active": still_active}
             return {"success": False, "error": "No active download"}
         except Exception as e:
             logger.error(f"Error cancelling download: {e}")
@@ -1660,8 +1749,8 @@ class AppAPI:
                     snap["active_tracks"] = [dict(t) for t in self.current_worker.stats.get("active_tracks", [])]
             else:
                 snap = dict(self.current_worker.stats)
-            return {"success": True, "stats": snap}
-        return {"success": False, "message": "Idle"}
+            return {"success": True, "is_active": bool(snap.get("is_active")), "stats": snap}
+        return {"success": False, "is_active": False, "message": "Idle"}
 
     def _send_event_to_frontend(self, event_name: str, data: Any):
         """Dispatches event to Javascript inside the webview."""
@@ -1859,8 +1948,29 @@ class AppAPI:
 
             def _shutdown():
                 try:
+                    with self._download_lock:
+                        worker = self.current_worker
+                        wthread = self._worker_thread
+                        if worker:
+                            worker.cancel()
+                    if wthread and wthread.is_alive():
+                        wthread.join(timeout=1.5)
+                except Exception:
+                    pass
+                try:
+                    if getattr(self, "_media_key_service", None):
+                        self._media_key_service.stop()
+                except Exception:
+                    pass
+                try:
                     if self._tray_service:
                         self._tray_service.stop()
+                except Exception:
+                    pass
+                try:
+                    if self._stream_server:
+                        self._stream_server.shutdown()
+                        self._stream_server.server_close()
                 except Exception:
                     pass
                 try:
@@ -2700,7 +2810,9 @@ class AppAPI:
                         except Exception as inner_err:
                             logger.error(f"toggle_pip_mode UI apply error: {inner_err}")
 
-                    self._winforms_dispatch(view, _apply_pip_ui, wait_timeout=1.8)
+                    ok = self._winforms_dispatch(view, _apply_pip_ui, wait_timeout=1.8)
+                    if not ok:
+                        return {"success": False, "pip_active": current, "error": "Window UI dispatch unavailable"}
                     self._pip_active = target
                     if not target:
                         threading.Timer(0.14, self.nudge_window_repaint).start()
