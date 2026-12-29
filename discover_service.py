@@ -139,6 +139,10 @@ class DiscoverService:
         self._cache: Dict[Tuple[str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
         self._chart_cache: Dict[Tuple[str, int], Tuple[float, List[Dict[str, Any]]]] = {}
         self._radio_cache: Dict[Tuple[str, str, str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
+        self._daily_mix_cache: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+        self._radar_cache: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+        self._mood_cache: Dict[Tuple[Any, ...], Tuple[float, Dict[str, Any]]] = {}
+        self._artist_hub_cache: Dict[Tuple[str, str, int], Tuple[float, Dict[str, Any]]] = {}
         self._http = requests.Session()
         adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16)
         self._http.mount("https://", adapter)
@@ -625,11 +629,12 @@ class DiscoverService:
         variation: int = 0,
         _extra_queries: Optional[List[Dict[str, Any]]] = None,
         _max_per_artist: int = 2,
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         High-accuracy personalized mix combining weighted listening seeds (plays, favorites,
         playlists, vault library), collaborator expansion, canonical fuzzy deduplication,
-        anti-noise studio filtering, and regional chart taste intersection.
+        anti-noise studio filtering, skip/hide suppression, and regional chart intersection.
         """
         try:
             limit_val = max(1, min(60, int(limit or 18)))
@@ -653,13 +658,20 @@ class DiscoverService:
                 return [str(x).strip() for x in val if str(x).strip()]
             return []
 
+        avoid_artists_lower = set()
+        for raw_av in _coerce_str_list(avoid_artists):
+            avoid_artists_lower.add(raw_av.lower())
+            for part in self._split_artists(raw_av):
+                if part:
+                    avoid_artists_lower.add(part.lower())
+
         raw_artists = _coerce_str_list(seed_artists)
         artists: List[str] = []
         seen_art = set()
         for raw_a in raw_artists:
             for part in self._split_artists(raw_a):
                 pl = part.lower()
-                if pl not in seen_art and pl not in ("various artists", "unknown", "unknown artist"):
+                if pl not in seen_art and pl not in avoid_artists_lower and pl not in ("various artists", "unknown", "unknown artist"):
                     seen_art.add(pl)
                     artists.append(part)
                 if len(artists) >= 6:
@@ -767,9 +779,15 @@ class DiscoverService:
                 return
             if _NOISE_VARIANT_RE.search(title):
                 return
+            split_parts = self._split_artists(artist)
+            if avoid_artists_lower and (
+                artist.lower() in avoid_artists_lower
+                or any(p.lower() in avoid_artists_lower for p in split_parts)
+            ):
+                return
 
             canon_t = self._canonical_title(title)
-            primary_a = (self._split_artists(artist) or [artist])[0].lower()
+            primary_a = (split_parts or [artist])[0].lower()
             key = f"{primary_a}|{canon_t or title.lower()}"
             if key in seen_keys:
                 return
@@ -802,7 +820,8 @@ class DiscoverService:
                 score += 2.5
                 match_tags.append(f"Because you listen to {matched_seed_art}")
                 for co in self._split_artists(artist):
-                    if co.lower() not in seed_artists_lower:
+                    cl = co.lower()
+                    if cl not in seed_artists_lower and cl not in avoid_artists_lower:
                         discovered_collabs[co] = discovered_collabs.get(co, 0) + 1
 
             genre_low = genre.lower()
@@ -1126,6 +1145,7 @@ class DiscoverService:
         region: str = "us",
         variation: int = 0,
         hour: Optional[int] = None,
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Builds a context-aware Morning, Afternoon, Evening, or Late-Night vibe mix."""
         clean_region = self.normalize_region(region)
@@ -1142,6 +1162,7 @@ class DiscoverService:
             variation=variation,
             _extra_queries=vibe_queries,
             _max_per_artist=2,
+            avoid_artists=avoid_artists,
         )
         res["mix_key"] = slot
         res["mix_title"] = title
@@ -1157,6 +1178,7 @@ class DiscoverService:
         limit: int = 45,
         region: str = "us",
         mode: str = "song",
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Generates a fast 40-50 track continuous vibe/artist/time-of-day queue inspired by a seed track."""
         try:
@@ -1179,6 +1201,13 @@ class DiscoverService:
             excludes.extend([str(x).strip() for x in exclude_titles if str(x).strip()])
         excluded_raw = {x.lower() for x in excludes}
         excluded_canon = {self._canonical_title(x) for x in excludes if self._canonical_title(x)}
+        avoid_set = set()
+        for raw_av in (avoid_artists or []):
+            s_av = str(raw_av or "").strip()
+            if s_av:
+                avoid_set.add(s_av.lower())
+                for part in self._split_artists(s_av):
+                    avoid_set.add(part.lower())
 
         artist_parts = self._split_artists(clean_artist) if clean_artist else []
         primary_artist = artist_parts[0] if artist_parts else clean_artist
@@ -1206,9 +1235,15 @@ class DiscoverService:
                 filtered_cached = []
                 for tr in cached[1].get("tracks", []):
                     t_title = str(tr.get("title") or "").strip()
+                    t_art = str(tr.get("artist") or "").strip()
                     tl = t_title.lower()
                     tc = self._canonical_title(t_title)
                     if tl in excluded_raw or (tc and tc in excluded_canon):
+                        continue
+                    if avoid_set and (
+                        t_art.lower() in avoid_set
+                        or any(p.lower() in avoid_set for p in self._split_artists(t_art))
+                    ):
                         continue
                     filtered_cached.append(dict(tr, index=len(filtered_cached) + 1))
                 if len(filtered_cached) >= min(10, limit_val):
@@ -1222,10 +1257,11 @@ class DiscoverService:
             extra_q.append({"term": f"{search_title} {primary_artist}", "weight": 4, "kind": "seed"})
         elif search_title and clean_mode == "song":
             extra_q.append({"term": search_title, "weight": 4, "kind": "seed"})
-        if primary_artist:
+        if primary_artist and primary_artist.lower() not in avoid_set:
             extra_q.append({"term": f"{primary_artist} top", "weight": 6, "kind": "artist"})
         for co in artist_parts[1:3]:
-            extra_q.append({"term": co, "weight": 5, "kind": "collab"})
+            if co.lower() not in avoid_set:
+                extra_q.append({"term": co, "weight": 5, "kind": "collab"})
         if not extra_q and clean_genre:
             extra_q.append({"term": f"{clean_genre} hits", "weight": 4, "kind": "genre"})
         if limit_val >= 25 and time_terms:
@@ -1234,7 +1270,7 @@ class DiscoverService:
 
         seed_genres_arg = [clean_genre] if (clean_genre and clean_genre.lower() not in _GENERIC_GENRES) else []
         res = self.get_recommendations(
-            seed_artists=artist_parts[:2] or ([primary_artist] if primary_artist else []),
+            seed_artists=[a for a in (artist_parts[:2] or ([primary_artist] if primary_artist else [])) if a.lower() not in avoid_set],
             seed_genres=seed_genres_arg,
             exclude_titles=excludes,
             limit=limit_val,
@@ -1242,6 +1278,7 @@ class DiscoverService:
             variation=1 if clean_mode == "song" else 0,
             _extra_queries=extra_q or None,
             _max_per_artist=5 if limit_val >= 35 else 3,
+            avoid_artists=avoid_artists,
         )
         res["radio_title"] = label
         res["seed_title"] = clean_title
@@ -1256,6 +1293,865 @@ class DiscoverService:
                     self._radio_cache.pop(oldest_key, None)
                 self._radio_cache[cache_key] = (time.monotonic(), copy.deepcopy(res))
         return res
+
+    def get_daily_mixes(
+        self,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit_per_mix: int = 12,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds 3 distinct artist/vibe-clustered Daily Mixes (Daily Mix 1, 2, 3) without duplicate songs."""
+        try:
+            lim = max(4, min(25, int(limit_per_mix or 12)))
+        except (TypeError, ValueError):
+            lim = 12
+        try:
+            var_idx = max(0, int(variation or 0))
+        except (TypeError, ValueError):
+            var_idx = 0
+        clean_region = self.normalize_region(region)
+
+        avoid_set = set()
+        for raw_av in (avoid_artists or []):
+            s_av = str(raw_av or "").strip()
+            if s_av:
+                avoid_set.add(s_av.lower())
+                for part in self._split_artists(s_av):
+                    avoid_set.add(part.lower())
+
+        base_excludes: List[str] = [str(x).strip() for x in (exclude_titles or []) if str(x).strip()]
+        excluded_raw = {x.lower() for x in base_excludes}
+        excluded_canon = {self._canonical_title(x) for x in base_excludes if self._canonical_title(x)}
+
+        profiles_norm: List[Dict[str, Any]] = []
+        seen_prof = set()
+        for entry in (artist_profiles or []):
+            if isinstance(entry, str):
+                raw_a, raw_g, raw_w = entry, "", 2.0
+            elif isinstance(entry, dict):
+                raw_a = str(entry.get("artist") or entry.get("name") or "").strip()
+                raw_g = str(entry.get("genre") or "").strip()
+                try:
+                    raw_w = float(entry.get("score") or entry.get("weight") or 2.0)
+                except (TypeError, ValueError):
+                    raw_w = 2.0
+            else:
+                continue
+            for part in self._split_artists(raw_a):
+                pl = part.lower()
+                if pl in seen_prof or pl in avoid_set or pl in ("unknown", "unknown artist", "various artists"):
+                    continue
+                seen_prof.add(pl)
+                profiles_norm.append({"artist": part, "genre": raw_g, "score": max(0.5, raw_w)})
+                if len(profiles_norm) >= 18:
+                    break
+            if len(profiles_norm) >= 18:
+                break
+
+        profiles_norm.sort(key=lambda x: x["score"], reverse=True)
+        prof_sig = tuple((p["artist"].lower(), p["genre"].lower()) for p in profiles_norm[:12])
+        cache_key = (prof_sig, clean_region, lim, var_idx)
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._daily_mix_cache.get(cache_key)
+            if cached and (now_mono - cached[0]) < 300.0 and requests.get is _DEFAULT_REQUESTS_GET:
+                filtered_mixes = []
+                for m in cached[1].get("mixes", []):
+                    kept = []
+                    for tr in m.get("tracks", []):
+                        tt = str(tr.get("title") or "").strip()
+                        ta = str(tr.get("artist") or "").strip()
+                        tl = tt.lower()
+                        tc = self._canonical_title(tt)
+                        if tl in excluded_raw or (tc and tc in excluded_canon):
+                            continue
+                        if avoid_set and (ta.lower() in avoid_set or any(p.lower() in avoid_set for p in self._split_artists(ta))):
+                            continue
+                        kept.append(dict(tr, index=len(kept) + 1))
+                    if kept:
+                        m_copy = dict(m)
+                        m_copy["tracks"] = kept
+                        filtered_mixes.append(m_copy)
+                if filtered_mixes:
+                    return {"success": True, "mixes": filtered_mixes, "region": clean_region, "cached": True}
+
+        cluster_defs = [
+            ("hindi", "Hindi & Bollywood", "#10b981", ("hindi", "bollywood", "filmi", "sufi", "ghazal", "arijit", "pritam", "shreya", "atif", "jubin", "mithoon", "mohit", "darshan", "armaan", "sonu nigam", "vishal")),
+            ("punjabi", "Punjabi & Desi Beats", "#f59e0b", ("punjabi", "bhangra", "desi hip", "indian hip", "ap dhillon", "diljit", "karan aujla", "shubh", "sidhu", "talwinder", "guru randhawa", "badshah", "divine")),
+            ("hiphop", "Hip-Hop & R&B", "#ec4899", ("hip-hop", "hip hop", "rap", "trap", "r&b", "soul", "drake", "weeknd", "kendrick", "kanye", "travis", "sza", "frank ocean", "future", "eminem")),
+            ("asian", "K-Pop, J-Pop & OST", "#38bdf8", ("k-pop", "korean", "k-indie", "k-rock", "j-pop", "japanese", "anime", "j-rock", "city pop", "bts", "blackpink", "newjeans", "yoasobi", "kenshi", "radwimps", "tk")),
+            ("chill", "Acoustic, Indie & Lo-Fi", "#a855f7", ("lofi", "lo-fi", "chill", "acoustic", "indie", "folk", "singer/songwriter", "ambient", "downtempo", "anuv jain", "prateek kuhad", "surfaces", "jvke", "billie")),
+            ("pop", "Pop & Dance Hits", "#06b6d4", ("pop", "dance", "electronic", "edm", "house", "synth", "ed sheeran", "taylor swift", "dua lipa", "justin", "ariana", "coldplay", "imagine dragons")),
+            ("rock", "Rock & Alternative", "#ef4444", ("rock", "metal", "punk", "alternative", "grunge", "linkin park", "queen", "arctic", "radiohead")),
+        ]
+
+        buckets: Dict[str, Dict[str, Any]] = {}
+        for p in profiles_norm:
+            hay = f"{p['artist']} {p['genre']}".lower()
+            matched_cid = ""
+            matched_label = ""
+            matched_acc = "#10b981"
+            for cid, clabel, cacc, kws in cluster_defs:
+                if any(kw in hay for kw in kws):
+                    matched_cid, matched_label, matched_acc = cid, clabel, cacc
+                    break
+            if not matched_cid:
+                g_clean = p["genre"].strip()
+                if g_clean and g_clean.lower() not in _GENERIC_GENRES:
+                    matched_cid = f"genre:{g_clean.lower()}"
+                    matched_label = g_clean
+                    matched_acc = "#38bdf8"
+                else:
+                    matched_cid = "signature"
+                    matched_label = "Artist Blend"
+                    matched_acc = "#10b981"
+            if matched_cid not in buckets:
+                buckets[matched_cid] = {
+                    "id": matched_cid,
+                    "label": matched_label,
+                    "accent": matched_acc,
+                    "artists": [],
+                    "genres": [],
+                    "score": 0.0,
+                }
+            b = buckets[matched_cid]
+            b["score"] += p["score"]
+            if len(b["artists"]) < 4:
+                b["artists"].append(p["artist"])
+            if p["genre"] and p["genre"].lower() not in _GENERIC_GENRES and p["genre"] not in b["genres"] and len(b["genres"]) < 2:
+                b["genres"].append(p["genre"])
+
+        ordered_clusters = sorted(buckets.values(), key=lambda x: x["score"], reverse=True)
+        selected_specs: List[Dict[str, Any]] = ordered_clusters[:3]
+
+        regional_defaults: Dict[str, List[Dict[str, Any]]] = {
+            "in": [
+                {"id": "fb_in_1", "cluster_id": "hindi", "label": "Bollywood & Romantic", "accent": "#10b981", "artists": [], "genres": ["Bollywood"], "extra": [{"term": "hindi romantic hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_in_2", "cluster_id": "punjabi", "label": "Punjabi & Desi Beats", "accent": "#f59e0b", "artists": [], "genres": ["Punjabi Pop"], "extra": [{"term": "punjabi top hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_in_3", "cluster_id": "chill", "label": "Acoustic, Indie & Lo-Fi", "accent": "#a855f7", "artists": [], "genres": ["Indian Indie"], "extra": [{"term": "indian indie chill", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_in_4", "cluster_id": "pop", "label": "Global Pop Spotlight", "accent": "#06b6d4", "artists": [], "genres": ["Pop"], "extra": [{"term": "today top pop hits", "weight": 5, "kind": "vibe"}]},
+            ],
+            "kr": [
+                {"id": "fb_kr_1", "cluster_id": "asian", "label": "K-Pop Spotlight", "accent": "#38bdf8", "artists": [], "genres": ["K-Pop"], "extra": [{"term": "k-pop top hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_kr_2", "cluster_id": "hiphop", "label": "Korean R&B & Soul", "accent": "#ec4899", "artists": [], "genres": ["R&B/Soul"], "extra": [{"term": "korean r&b chill", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_kr_3", "cluster_id": "chill", "label": "K-Indie Acoustic", "accent": "#a855f7", "artists": [], "genres": ["Indie"], "extra": [{"term": "korean indie acoustic", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_kr_4", "cluster_id": "pop", "label": "Pop & Dance Hits", "accent": "#06b6d4", "artists": [], "genres": ["Pop"], "extra": [{"term": "modern dance pop", "weight": 5, "kind": "vibe"}]},
+            ],
+            "jp": [
+                {"id": "fb_jp_1", "cluster_id": "asian", "label": "J-Pop & Chart Hits", "accent": "#38bdf8", "artists": [], "genres": ["J-Pop"], "extra": [{"term": "j-pop top hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_jp_2", "cluster_id": "rock", "label": "Anime & J-Rock", "accent": "#ef4444", "artists": [], "genres": ["J-Rock"], "extra": [{"term": "anime rock hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_jp_3", "cluster_id": "chill", "label": "Midnight City Pop", "accent": "#a855f7", "artists": [], "genres": ["City Pop"], "extra": [{"term": "japanese city pop chill", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_jp_4", "cluster_id": "pop", "label": "Electronic & Dance", "accent": "#06b6d4", "artists": [], "genres": ["Electronic"], "extra": [{"term": "japanese electronic pop", "weight": 5, "kind": "vibe"}]},
+            ],
+            "gb": [
+                {"id": "fb_gb_1", "cluster_id": "pop", "label": "UK Top Charts", "accent": "#06b6d4", "artists": [], "genres": ["Pop"], "extra": [{"term": "uk top pop hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_gb_2", "cluster_id": "hiphop", "label": "UK Rap & R&B", "accent": "#ec4899", "artists": [], "genres": ["Hip-Hop/Rap"], "extra": [{"term": "uk rap r&b", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_gb_3", "cluster_id": "chill", "label": "British Indie", "accent": "#a855f7", "artists": [], "genres": ["Indie"], "extra": [{"term": "uk indie alternative", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_gb_4", "cluster_id": "rock", "label": "UK Rock & Alt", "accent": "#ef4444", "artists": [], "genres": ["Rock"], "extra": [{"term": "british rock classics", "weight": 5, "kind": "vibe"}]},
+            ],
+            "us": [
+                {"id": "fb_us_1", "cluster_id": "pop", "label": "Pop & Modern Hits", "accent": "#06b6d4", "artists": [], "genres": ["Pop"], "extra": [{"term": "today top pop hits", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_us_2", "cluster_id": "hiphop", "label": "Hip-Hop & R&B Blend", "accent": "#ec4899", "artists": [], "genres": ["Hip-Hop/Rap"], "extra": [{"term": "modern r&b hip hop", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_us_3", "cluster_id": "chill", "label": "Chill Indie & Lo-Fi", "accent": "#a855f7", "artists": [], "genres": ["Alternative"], "extra": [{"term": "indie chill lofi", "weight": 5, "kind": "vibe"}]},
+                {"id": "fb_us_4", "cluster_id": "rock", "label": "Alt & Classic Rock", "accent": "#ef4444", "artists": [], "genres": ["Rock"], "extra": [{"term": "modern alt rock", "weight": 5, "kind": "vibe"}]},
+            ],
+        }
+        fb_pool = regional_defaults.get(clean_region, regional_defaults["us"])
+        used_ids = {s.get("id") for s in selected_specs}
+        for fb in fb_pool:
+            if len(selected_specs) >= 3:
+                break
+            cid = fb.get("cluster_id") or fb["id"]
+            if fb["id"] not in used_ids and cid not in used_ids:
+                selected_specs.append(fb)
+                used_ids.add(fb["id"])
+                used_ids.add(cid)
+
+        rolling_excludes = list(base_excludes)
+        mixes_out: List[Dict[str, Any]] = []
+        failed_all = True
+        last_err = ""
+
+        for idx, spec in enumerate(selected_specs[:3], start=1):
+            m_res = self.get_recommendations(
+                seed_artists=spec.get("artists") or [],
+                seed_genres=spec.get("genres") or [],
+                exclude_titles=rolling_excludes,
+                limit=lim,
+                region=clean_region,
+                variation=var_idx + idx - 1,
+                _extra_queries=spec.get("extra"),
+                _max_per_artist=2,
+                avoid_artists=avoid_artists,
+            )
+            tracks = (m_res.get("tracks") or []) if m_res.get("success") else []
+            if tracks:
+                failed_all = False
+                for tr in tracks:
+                    if tr.get("title"):
+                        rolling_excludes.append(tr["title"])
+                seeds = spec.get("artists") or []
+                sub = f"{', '.join(seeds[:2])}{' & more' if len(seeds) >= 2 else ''}" if seeds else spec.get("label", "")
+                mixes_out.append({
+                    "id": f"daily_mix_{idx}",
+                    "number": idx,
+                    "title": f"Daily Mix {idx}",
+                    "vibe_label": spec.get("label", f"Mix {idx}"),
+                    "subtitle": sub,
+                    "accent": spec.get("accent", "#10b981"),
+                    "seed_artists": seeds[:3],
+                    "tracks": tracks,
+                })
+            elif m_res.get("error"):
+                last_err = m_res.get("error", "")
+
+        if not mixes_out and failed_all:
+            return {
+                "success": False,
+                "error": last_err or "Could not build Daily Mixes while offline or disconnected.",
+                "mixes": [],
+                "region": clean_region,
+            }
+
+        result = {"success": True, "mixes": mixes_out, "region": clean_region}
+        if mixes_out:
+            with self._cache_lock:
+                if len(self._daily_mix_cache) >= 16:
+                    oldest_key = min(self._daily_mix_cache.items(), key=lambda kv: kv[1][0])[0]
+                    self._daily_mix_cache.pop(oldest_key, None)
+                self._daily_mix_cache[cache_key] = (time.monotonic(), copy.deepcopy(result))
+        return result
+
+    def get_fresh_radar(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        played_keys: Optional[List[str]] = None,
+        vault_keys: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 12,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds a zero-repeat Fresh For You radar plus a dynamic 'Because You Listened To [Artist]' shelf."""
+        try:
+            lim = max(4, min(25, int(limit or 12)))
+        except (TypeError, ValueError):
+            lim = 12
+        try:
+            var_idx = max(0, int(variation or 0))
+        except (TypeError, ValueError):
+            var_idx = 0
+        clean_region = self.normalize_region(region)
+
+        avoid_set = set()
+        for raw_av in (avoid_artists or []):
+            s_av = str(raw_av or "").strip()
+            if s_av:
+                avoid_set.add(s_av.lower())
+                for part in self._split_artists(s_av):
+                    avoid_set.add(part.lower())
+
+        clean_seeds: List[str] = []
+        seen_seed = set()
+        for raw_a in (seed_artists or []):
+            for part in self._split_artists(str(raw_a or "").strip()):
+                pl = part.lower()
+                if pl and pl not in seen_seed and pl not in avoid_set and pl not in ("unknown", "unknown artist", "various artists"):
+                    seen_seed.add(pl)
+                    clean_seeds.append(part)
+                    if len(clean_seeds) >= 6:
+                        break
+            if len(clean_seeds) >= 6:
+                break
+
+        clean_genres = [str(g).strip() for g in (seed_genres or []) if str(g).strip() and str(g).strip().lower() not in _GENERIC_GENRES][:4]
+
+        excluded_raw = {str(x).strip().lower() for x in (exclude_titles or []) if str(x).strip()}
+        excluded_canon = {self._canonical_title(x) for x in (exclude_titles or []) if self._canonical_title(x)}
+
+        strict_keys = set()
+        strict_titles = set(excluded_canon)
+        for pk in (played_keys or []) + (vault_keys or []):
+            s = str(pk or "").strip().lower()
+            if not s:
+                continue
+            strict_keys.add(s)
+            t_part = s.split("|", 1)[0].strip()
+            if len(t_part) >= 4:
+                strict_titles.add(t_part)
+
+        cache_key = (
+            tuple(a.lower() for a in clean_seeds[:4]),
+            tuple(g.lower() for g in clean_genres[:2]),
+            clean_region,
+            lim,
+            var_idx,
+        )
+        now_mono = time.monotonic()
+
+        def _is_avoided(artist_str: str) -> bool:
+            if not avoid_set:
+                return False
+            al = artist_str.lower()
+            if al in avoid_set:
+                return True
+            return any(p.lower() in avoid_set for p in self._split_artists(artist_str))
+
+        def _is_already_known(title_str: str, artist_str: str) -> bool:
+            tl = title_str.strip().lower()
+            tc = self._canonical_title(title_str)
+            if tl in excluded_raw or (tc and tc in strict_titles):
+                return True
+            main_a = (self._split_artists(artist_str)[0] if self._split_artists(artist_str) else artist_str).strip().lower()
+            if tc and main_a and f"{tc}|{main_a}" in strict_keys:
+                return True
+            return False
+
+        with self._cache_lock:
+            cached = self._radar_cache.get(cache_key)
+            if cached and (now_mono - cached[0]) < 300.0 and requests.get is _DEFAULT_REQUESTS_GET:
+                raw_data = cached[1]
+                rf_tracks = [
+                    dict(tr, index=i + 1)
+                    for i, tr in enumerate(
+                        [
+                            t for t in raw_data.get("fresh_tracks", [])
+                            if not _is_avoided(str(t.get("artist") or ""))
+                            and not _is_already_known(str(t.get("title") or ""), str(t.get("artist") or ""))
+                        ][:lim]
+                    )
+                ]
+                bs = raw_data.get("because_shelf") or {}
+                b_tracks = [
+                    dict(tr, index=i + 1)
+                    for i, tr in enumerate(
+                        [
+                            t for t in (bs.get("tracks") or [])
+                            if not _is_avoided(str(t.get("artist") or ""))
+                            and str(t.get("title") or "").strip().lower() not in excluded_raw
+                            and (self._canonical_title(str(t.get("title") or "")) not in excluded_canon)
+                        ][:lim]
+                    )
+                ]
+                if rf_tracks or b_tracks:
+                    bs_copy = dict(bs)
+                    bs_copy["tracks"] = b_tracks
+                    return {
+                        "success": True,
+                        "fresh_tracks": rf_tracks,
+                        "because_shelf": bs_copy,
+                        "region": clean_region,
+                        "cached": True,
+                    }
+
+        # 1. Build Fresh Radar queries (zero-repeat against Vault + Played + Exclude)
+        fresh_queries: List[Tuple[str, float, str]] = []
+        for idx_a, art in enumerate(clean_seeds[:3]):
+            fresh_queries.append((f"{art} new", 3.5 - idx_a * 0.4, f"Fresh pick near {art}"))
+        for idx_g, g in enumerate(clean_genres[:2]):
+            fresh_queries.append((f"new {g} hits", 2.8 - idx_g * 0.4, f"New in {g}"))
+        if not fresh_queries:
+            reg_term = "new hindi bollywood hits" if clean_region == "in" else ("new k-pop hits" if clean_region == "kr" else ("new j-pop hits" if clean_region == "jp" else "new pop releases"))
+            fresh_queries.append((reg_term, 3.0, "Fresh regional drops"))
+
+        fresh_candidates: Dict[str, Dict[str, Any]] = {}
+        try:
+            chart = self._fetch_rss_trending(clean_region, 30, force_refresh=False)
+            for idx_c, ct in enumerate(chart[:20]):
+                t_title = str(ct.get("title") or "").strip()
+                t_art = str(ct.get("artist") or "").strip()
+                if not t_title or _is_avoided(t_art) or _is_already_known(t_title, t_art):
+                    continue
+                canon = self._canonical_title(t_title) or t_title.lower()
+                if canon not in fresh_candidates:
+                    copy_t = dict(ct)
+                    copy_t["match_reason"] = "Fresh chart release"
+                    copy_t["_score"] = max(1.0, 2.8 - idx_c * 0.08)
+                    fresh_candidates[canon] = copy_t
+        except Exception:
+            pass
+
+        last_err = ""
+        for term, base_w, reason_lbl in fresh_queries[:5]:
+            try:
+                resp = self._http_get(
+                    "https://itunes.apple.com/search",
+                    params={
+                        "term": term,
+                        "media": "music",
+                        "entity": "song",
+                        "country": clean_region,
+                        "limit": 20,
+                    },
+                    timeout=9,
+                )
+                if resp.status_code != 200:
+                    continue
+                for rank_i, item in enumerate(resp.json().get("results", []) or []):
+                    tr_title = str(item.get("trackName") or "").strip()
+                    tr_art = str(item.get("artistName") or "Unknown Artist").strip()
+                    if not tr_title or _is_avoided(tr_art) or _is_already_known(tr_title, tr_art):
+                        continue
+                    canon = self._canonical_title(tr_title) or tr_title.lower()
+                    dur_ms, dur_fmt = self._format_duration(item.get("trackTimeMillis", 0))
+                    artwork = self._upgrade_artwork(item.get("artworkUrl100", ""))
+                    if not artwork:
+                        continue
+                    rel_date = str(item.get("releaseDate") or "")[:4]
+                    recency_bonus = 0.9 if rel_date >= "2025" else (0.35 if rel_date >= "2022" else 0.0)
+                    sc = base_w + recency_bonus + max(0.0, 1.4 - rank_i * 0.07)
+                    if canon in fresh_candidates:
+                        fresh_candidates[canon]["_score"] += sc * 0.45
+                    else:
+                        fresh_candidates[canon] = {
+                            "index": 0,
+                            "id": str(item.get("trackId") or f"fr_{abs(hash(canon)) % 999999}"),
+                            "title": tr_title,
+                            "artist": tr_art,
+                            "album": str(item.get("collectionName") or "Single"),
+                            "genre": str(item.get("primaryGenreName") or "Music"),
+                            "duration_ms": dur_ms,
+                            "duration_formatted": dur_fmt,
+                            "cover_url": artwork,
+                            "audio_preview": str(item.get("previewUrl") or ""),
+                            "url": str(item.get("trackViewUrl") or f"ytsearch1:{tr_art} - {tr_title}"),
+                            "match_reason": reason_lbl,
+                            "release_date": str(item.get("releaseDate") or "")[:10],
+                            "_score": sc,
+                        }
+            except Exception as e:
+                last_err = str(e)
+
+        fresh_ranked = sorted(fresh_candidates.values(), key=lambda x: x.get("_score", 0.0), reverse=True)
+        if var_idx > 0 and len(fresh_ranked) > 3:
+            shift = (var_idx * 3) % max(1, len(fresh_ranked) // 2)
+            fresh_ranked = fresh_ranked[shift:] + fresh_ranked[:shift]
+
+        fresh_out: List[Dict[str, Any]] = []
+        artist_caps: Dict[str, int] = {}
+        for c in fresh_ranked:
+            main_a = (self._split_artists(c.get("artist", ""))[0] if self._split_artists(c.get("artist", "")) else c.get("artist", "")).lower()
+            if artist_caps.get(main_a, 0) >= 2:
+                continue
+            artist_caps[main_a] = artist_caps.get(main_a, 0) + 1
+            clean_c = {k: v for k, v in c.items() if not k.startswith("_")}
+            clean_c["index"] = len(fresh_out) + 1
+            fresh_out.append(clean_c)
+            if len(fresh_out) >= lim:
+                break
+
+        # 2. Build dynamic "Because You Listened To [Artist]" shelf
+        spotlight_artist = clean_seeds[var_idx % len(clean_seeds)] if clean_seeds else ""
+        because_tracks: List[Dict[str, Any]] = []
+        if not spotlight_artist and fresh_out:
+            spotlight_artist = self._split_artists(fresh_out[0].get("artist", ""))[0] if fresh_out[0].get("artist") else ""
+
+        if spotlight_artist:
+            fresh_title_set = {self._canonical_title(t.get("title", "")) for t in fresh_out}
+            radio_res = self.get_song_radio(
+                seed_title="",
+                seed_artist=spotlight_artist,
+                seed_genre=clean_genres[0] if clean_genres else "",
+                exclude_titles=list(exclude_titles or []) + [t.get("title", "") for t in fresh_out],
+                limit=lim,
+                region=clean_region,
+                mode="artist",
+                avoid_artists=avoid_artists,
+            )
+            if radio_res.get("success") and radio_res.get("tracks"):
+                for tr in radio_res["tracks"]:
+                    tc = self._canonical_title(tr.get("title", ""))
+                    if tc and tc in fresh_title_set:
+                        continue
+                    copy_tr = dict(tr)
+                    copy_tr["match_reason"] = f"Inspired by {spotlight_artist}"
+                    copy_tr["index"] = len(because_tracks) + 1
+                    because_tracks.append(copy_tr)
+                    if len(because_tracks) >= lim:
+                        break
+
+        because_shelf = {
+            "artist": spotlight_artist,
+            "title": f"Because You Listened To {spotlight_artist}" if spotlight_artist else "Artist Spotlight",
+            "subtitle": f"Similar artists & deeper cuts from {spotlight_artist}" if spotlight_artist else "Inspired by your taste",
+            "tracks": because_tracks,
+        }
+
+        if not fresh_out and not because_tracks:
+            return {
+                "success": False,
+                "error": last_err or "Could not reach Fresh Radar while offline.",
+                "fresh_tracks": [],
+                "because_shelf": because_shelf,
+                "region": clean_region,
+            }
+
+        res_payload = {
+            "success": True,
+            "fresh_tracks": fresh_out,
+            "because_shelf": because_shelf,
+            "region": clean_region,
+        }
+        with self._cache_lock:
+            if len(self._radar_cache) >= 20:
+                oldest_k = min(self._radar_cache.items(), key=lambda kv: kv[1][0])[0]
+                self._radar_cache.pop(oldest_k, None)
+            self._radar_cache[cache_key] = (time.monotonic(), copy.deepcopy(res_payload))
+        return res_payload
+
+    def get_mood_mix(
+        self,
+        mood_key: str = "chill",
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 14,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds an instant mood-aligned playlist for Focus, Chill, Workout, Acoustic, Party, or Sleep capsules."""
+        clean_mood = str(mood_key or "chill").strip().lower()
+        clean_region = self.normalize_region(region)
+        try:
+            lim = max(4, min(25, int(limit or 14)))
+        except (TypeError, ValueError):
+            lim = 14
+        try:
+            var_idx = max(0, int(variation or 0))
+        except (TypeError, ValueError):
+            var_idx = 0
+
+        mood_catalog: Dict[str, Dict[str, Any]] = {
+            "focus": {
+                "title": "Morning Focus",
+                "subtitle": "Clean instrumentals & steady rhythms to lock in",
+                "accent": "#38bdf8",
+                "genres": ["Instrumental", "Electronic", "Lo-Fi"],
+                "queries": ["lofi beats study instrumental", "ambient focus music", "soft piano concentration"],
+                "in_queries": ["hindi lofi chill beats", "indian instrumental calm"],
+            },
+            "chill": {
+                "title": "Late Night Chill",
+                "subtitle": "Warm, mellow downtempo vibes to unwind",
+                "accent": "#a855f7",
+                "genres": ["R&B/Soul", "Indie", "Lo-Fi"],
+                "queries": ["late night chill r&b", "mellow indie soul", "midnight downtempo pop"],
+                "in_queries": ["hindi midnight chill", "indian indie calm"],
+            },
+            "workout": {
+                "title": "Workout & Gym",
+                "subtitle": "High-tempo beats and heavy drops to keep pushing",
+                "accent": "#ef4444",
+                "genres": ["Hip-Hop/Rap", "Electronic", "Dance"],
+                "queries": ["workout pump up hits", "high energy gym hip hop", "running cardio dance edm"],
+                "in_queries": ["punjabi gym workout hits", "bollywood high energy dance"],
+            },
+            "acoustic": {
+                "title": "Rainy Acoustic",
+                "subtitle": "Unplugged vocals, warm strings & heartfelt ballads",
+                "accent": "#10b981",
+                "genres": ["Singer/Songwriter", "Acoustic", "Folk"],
+                "queries": ["acoustic unplugged coffeehouse", "rainy day acoustic indie", "warm guitar ballad"],
+                "in_queries": ["hindi unplugged acoustic", "bollywood soulful acoustic"],
+            },
+            "party": {
+                "title": "Party & Desi",
+                "subtitle": "Upbeat floorfillers & celebratory anthems",
+                "accent": "#f59e0b",
+                "genres": ["Dance", "Pop", "Punjabi Pop"],
+                "queries": ["party dance club hits", "feel good upbeat pop", "saturday night dance hits"],
+                "in_queries": ["bollywood party hits", "punjabi bhangra dance hits"],
+            },
+            "sleep": {
+                "title": "Sleep & Ambient",
+                "subtitle": "Peaceful soundscapes & gentle notes for rest",
+                "accent": "#6366f1",
+                "genres": ["Ambient", "Classical", "New Age"],
+                "queries": ["peaceful ambient sleep", "soft piano lullaby calm", "deep sleep relaxing ambient"],
+                "in_queries": ["indian flute meditation calm", "peaceful ambient sleep"],
+            },
+        }
+        meta = mood_catalog.get(clean_mood, mood_catalog["chill"])
+        queries = list(meta["in_queries"] + meta["queries"][:2]) if clean_region == "in" else list(meta["queries"])
+        extra_q = [{"term": q, "weight": 4.2 - i * 0.5, "kind": "vibe"} for i, q in enumerate(queries[:4])]
+
+        # Only lightly blend top 2 artists for melodic/chill/party moods so Focus/Sleep remain tranquil
+        use_artists = (seed_artists or [])[:2] if clean_mood not in ("focus", "sleep") else []
+        rec_res = self.get_recommendations(
+            seed_artists=use_artists,
+            seed_genres=meta["genres"],
+            exclude_titles=exclude_titles,
+            limit=lim,
+            region=clean_region,
+            variation=var_idx,
+            _extra_queries=extra_q,
+            _max_per_artist=2,
+            avoid_artists=avoid_artists,
+        )
+        if not rec_res.get("success"):
+            return {
+                "success": False,
+                "error": rec_res.get("error") or f"Could not load {meta['title']} right now.",
+                "mood_key": clean_mood,
+                "mood_title": meta["title"],
+                "mood_subtitle": meta["subtitle"],
+                "accent": meta["accent"],
+                "tracks": [],
+                "region": clean_region,
+            }
+        tracks = []
+        for idx_t, tr in enumerate(rec_res.get("tracks") or [], start=1):
+            c = dict(tr)
+            c["index"] = idx_t
+            c["match_reason"] = meta["title"]
+            tracks.append(c)
+        return {
+            "success": True,
+            "mood_key": clean_mood,
+            "mood_title": meta["title"],
+            "mood_subtitle": meta["subtitle"],
+            "accent": meta["accent"],
+            "tracks": tracks,
+            "region": clean_region,
+        }
+
+    def get_artist_hub(
+        self,
+        artist_name: str = "",
+        region: str = "us",
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 18,
+    ) -> Dict[str, Any]:
+        """Fetches top songs, albums, genres, and similar/collaborating artists for Artist Hub."""
+        raw_artist = str(artist_name or "").strip()
+        parts = self._split_artists(raw_artist)
+        clean_artist = parts[0] if parts else raw_artist
+        if not clean_artist or clean_artist.lower() in ("unknown", "unknown artist", "various artists"):
+            return {"success": False, "error": "Select a valid artist name to open Artist Hub."}
+
+        clean_region = self.normalize_region(region)
+        try:
+            lim = max(5, min(30, int(limit or 18)))
+        except (TypeError, ValueError):
+            lim = 18
+
+        avoid_set = set()
+        for raw_av in (avoid_artists or []):
+            s_av = str(raw_av or "").strip()
+            if s_av:
+                avoid_set.add(s_av.lower())
+                for sp in self._split_artists(s_av):
+                    avoid_set.add(sp.lower())
+
+        cache_key = (clean_artist.lower(), clean_region, lim)
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._artist_hub_cache.get(cache_key)
+            if cached and (now_mono - cached[0]) < 300.0 and requests.get is _DEFAULT_REQUESTS_GET:
+                out_c = copy.deepcopy(cached[1])
+                if avoid_set:
+                    out_c["similar_artists"] = [
+                        sa for sa in (out_c.get("similar_artists") or [])
+                        if str(sa.get("name") or "").lower() not in avoid_set
+                    ]
+                out_c["cached"] = True
+                return out_c
+
+        target_low = clean_artist.lower()
+        top_tracks: List[Dict[str, Any]] = []
+        seen_titles = set()
+        albums_map: Dict[str, Dict[str, Any]] = {}
+        genres: List[str] = []
+        seen_genres = set()
+        sim_map: Dict[str, Dict[str, Any]] = {}
+        hero_cover = ""
+        last_err = ""
+
+        try:
+            s_resp = self._http_get(
+                "https://itunes.apple.com/search",
+                params={
+                    "term": clean_artist,
+                    "media": "music",
+                    "entity": "song",
+                    "attribute": "artistTerm",
+                    "country": clean_region,
+                    "limit": 35,
+                },
+                timeout=9,
+            )
+            if s_resp.status_code == 200:
+                items = s_resp.json().get("results", []) or []
+                for item in items:
+                    tr_title = str(item.get("trackName") or "").strip()
+                    tr_art = str(item.get("artistName") or "").strip()
+                    if not tr_title or not tr_art:
+                        continue
+                    art_parts = self._split_artists(tr_art)
+                    art_lows = {p.lower() for p in art_parts} | {tr_art.lower()}
+                    is_exact = target_low in art_lows or any(target_low in al for al in art_lows)
+                    if not is_exact:
+                        continue
+                    canon = self._canonical_title(tr_title) or tr_title.lower()
+                    if canon in seen_titles:
+                        continue
+                    seen_titles.add(canon)
+
+                    artwork = self._upgrade_artwork(item.get("artworkUrl100", ""))
+                    if not hero_cover and artwork and "icon" not in artwork:
+                        hero_cover = artwork
+                    dur_ms, dur_fmt = self._format_duration(item.get("trackTimeMillis", 0))
+                    g_str = str(item.get("primaryGenreName") or "").strip()
+                    if g_str and g_str.lower() not in _GENERIC_GENRES and g_str.lower() not in seen_genres:
+                        seen_genres.add(g_str.lower())
+                        genres.append(g_str)
+
+                    col_name = str(item.get("collectionName") or "").strip()
+                    if col_name and "single" not in col_name.lower() and col_name.lower() not in albums_map and artwork:
+                        albums_map[col_name.lower()] = {
+                            "id": str(item.get("collectionId") or f"alb_{len(albums_map) + 1}"),
+                            "title": col_name,
+                            "artist": clean_artist,
+                            "cover_url": artwork,
+                            "year": str(item.get("releaseDate") or "")[:4],
+                            "genre": g_str or "Music",
+                            "track_count": int(item.get("trackCount") or 0),
+                            "url": str(item.get("collectionViewUrl") or ""),
+                        }
+
+                    for co in art_parts:
+                        cl = co.lower()
+                        if cl != target_low and cl not in avoid_set and cl not in ("unknown", "various artists"):
+                            if cl not in sim_map:
+                                sim_map[cl] = {"name": co, "cover_url": artwork, "relation": "Collaborator"}
+
+                    top_tracks.append({
+                        "index": len(top_tracks) + 1,
+                        "id": str(item.get("trackId") or f"ah_{len(top_tracks) + 1}"),
+                        "title": tr_title,
+                        "artist": tr_art,
+                        "album": col_name or "Single",
+                        "genre": g_str or "Music",
+                        "duration_ms": dur_ms,
+                        "duration_formatted": dur_fmt,
+                        "cover_url": artwork,
+                        "audio_preview": str(item.get("previewUrl") or ""),
+                        "url": str(item.get("trackViewUrl") or f"ytsearch1:{tr_art} - {tr_title}"),
+                        "release_date": str(item.get("releaseDate") or "")[:10],
+                    })
+                    if len(top_tracks) >= lim + 6:
+                        break
+        except Exception as e:
+            last_err = str(e)
+
+        # Fetch official albums to enrich Albums row when sparse
+        if len(albums_map) < 6:
+            try:
+                a_resp = self._http_get(
+                    "https://itunes.apple.com/search",
+                    params={
+                        "term": clean_artist,
+                        "media": "music",
+                        "entity": "album",
+                        "attribute": "artistTerm",
+                        "country": clean_region,
+                        "limit": 12,
+                    },
+                    timeout=8,
+                )
+                if a_resp.status_code == 200:
+                    for al_it in (a_resp.json().get("results", []) or []):
+                        c_name = str(al_it.get("collectionName") or "").strip()
+                        c_art = str(al_it.get("artistName") or "").strip()
+                        if not c_name or target_low not in c_art.lower():
+                            continue
+                        ck = c_name.lower()
+                        artwork = self._upgrade_artwork(al_it.get("artworkUrl100", ""))
+                        if not artwork:
+                            continue
+                        if not hero_cover:
+                            hero_cover = artwork
+                        if ck not in albums_map:
+                            albums_map[ck] = {
+                                "id": str(al_it.get("collectionId") or f"alb_{len(albums_map) + 1}"),
+                                "title": c_name,
+                                "artist": c_art,
+                                "cover_url": artwork,
+                                "year": str(al_it.get("releaseDate") or "")[:4],
+                                "genre": str(al_it.get("primaryGenreName") or "Music"),
+                                "track_count": int(al_it.get("trackCount") or 0),
+                                "url": str(al_it.get("collectionViewUrl") or ""),
+                            }
+            except Exception:
+                pass
+
+        # Enrich Similar Artists using top genre or sibling artists
+        if len(sim_map) < 6 and genres:
+            try:
+                g_resp = self._http_get(
+                    "https://itunes.apple.com/search",
+                    params={
+                        "term": f"{genres[0]} hits",
+                        "media": "music",
+                        "entity": "song",
+                        "country": clean_region,
+                        "limit": 24,
+                    },
+                    timeout=8,
+                )
+                if g_resp.status_code == 200:
+                    for git in (g_resp.json().get("results", []) or []):
+                        g_art = str(git.get("artistName") or "").strip()
+                        artwork = self._upgrade_artwork(git.get("artworkUrl100", ""))
+                        for sp in self._split_artists(g_art):
+                            sl = sp.lower()
+                            if sl and sl != target_low and sl not in avoid_set and sl not in ("unknown", "various artists") and sl not in sim_map:
+                                sim_map[sl] = {"name": sp, "cover_url": artwork, "relation": genres[0]}
+                                if len(sim_map) >= 10:
+                                    break
+                        if len(sim_map) >= 10:
+                            break
+            except Exception:
+                pass
+
+        albums = sorted(albums_map.values(), key=lambda x: str(x.get("year") or "0"), reverse=True)[:10]
+        similar_artists = list(sim_map.values())[:8]
+
+        if not top_tracks and not albums:
+            return {
+                "success": False,
+                "error": last_err or f"Could not load catalog for {clean_artist} right now.",
+                "artist": clean_artist,
+                "cover_url": "",
+                "genres": [],
+                "top_tracks": [],
+                "albums": [],
+                "similar_artists": [],
+                "region": clean_region,
+            }
+
+        res_hub = {
+            "success": True,
+            "artist": clean_artist,
+            "cover_url": hero_cover,
+            "genres": genres[:4],
+            "top_tracks": top_tracks[:lim],
+            "albums": albums,
+            "similar_artists": similar_artists,
+            "region": clean_region,
+        }
+        with self._cache_lock:
+            if len(self._artist_hub_cache) >= 24:
+                oldest_k = min(self._artist_hub_cache.items(), key=lambda kv: kv[1][0])[0]
+                self._artist_hub_cache.pop(oldest_k, None)
+            self._artist_hub_cache[cache_key] = (time.monotonic(), copy.deepcopy(res_hub))
+        return res_hub
 
 
 class UserPlaylistStore:

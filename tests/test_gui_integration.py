@@ -437,14 +437,14 @@ class TestAudioWorkstationAndGUILogicEnhancements(unittest.TestCase):
     def test_unified_version_synchronization(self):
         """Verify unified version across backend and Desktop GUI files."""
         from version import __version__, BUILD_ID
-        self.assertEqual(__version__, "1.8.4")
+        self.assertEqual(__version__, "1.8.5")
         self.assertEqual(BUILD_ID, "2026.12-STABLE")
 
         # Desktop GUI
-        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.4-STABLE</span>', self.gui_html)
-        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.4</span>', self.gui_html)
-        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.4</span>', self.gui_html)
-        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.4</span>', self.gui_html)
+        self.assertIn('id="settingsVersionBadge" class="text-on-surface-variant text-xs font-mono">v1.8.5-STABLE</span>', self.gui_html)
+        self.assertIn('id="appBuildBadge" class="px-2 py-0.2 rounded bg-surface-container-highest text-secondary text-[10px] font-mono">v1.8.5</span>', self.gui_html)
+        self.assertIn('id="modalCurrentVersion" class="font-mono text-on-surface">v1.8.5</span>', self.gui_html)
+        self.assertIn('id="sidebarVersionBadge" class="text-secondary font-mono text-[10px] font-bold">v1.8.5</span>', self.gui_html)
         self.assertIn('loading="lazy" decoding="async"', self.gui_html)
         self.assertIn("res.data.truncation_note", self.gui_html)
 
@@ -877,7 +877,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "xl:block",
             "_checkManualRequested",
             "list.replaceChildren();",
-            "v1.8.4",
+            "v1.8.5",
             "tailwind.bundle.css",
             'id="btnApplyDestFolder"',
             'id="settingsTempCacheSizeBadge"',
@@ -951,7 +951,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             ".bv-match-pill",
             "--slider-progress",
             "_recVariation",
-            "v1.8.4",
+            "v1.8.5",
         ):
             self.assertIn(token, gui_html, f"Expected Desktop v1.8.4 UI token missing: {token}")
 
@@ -1709,6 +1709,365 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         ):
             self.assertIn(tok, gui_html, f"Expected Desktop Home Spotify-upgrade token missing: {tok}")
         self.assertNotIn("plSecEl.style.order = '1'", gui_html)
+
+    def test_v185_phase1_daily_mixes_skip_learning_and_repeat_rotations(self):
+        """Verify Phase 1: DiscoverService Daily Mix clustering, avoid_artists enforcement, and Desktop UI hooks."""
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        svc = DiscoverService()
+
+        def fake_itunes_get(url, params=None, timeout=10):
+            resp = MagicMock(status_code=200)
+            term = str((params or {}).get("term", "")).lower()
+            if "arijit" in term:
+                results = [
+                    {"trackId": 101, "trackName": "Tum Hi Ho", "artistName": "Arijit Singh", "primaryGenreName": "Bollywood", "trackTimeMillis": 260000, "artworkUrl100": "https://ex/1.jpg"},
+                    {"trackId": 102, "trackName": "Blocked Melody", "artistName": "Blocked Artist", "primaryGenreName": "Bollywood", "trackTimeMillis": 210000, "artworkUrl100": "https://ex/2.jpg"},
+                    {"trackId": 103, "trackName": "Channa Mereya", "artistName": "Arijit Singh & Pritam", "primaryGenreName": "Romantic", "trackTimeMillis": 240000, "artworkUrl100": "https://ex/3.jpg"},
+                ]
+            elif "taylor" in term:
+                results = [
+                    {"trackId": 201, "trackName": "Cruel Summer", "artistName": "Taylor Swift", "primaryGenreName": "Pop", "trackTimeMillis": 178000, "artworkUrl100": "https://ex/4.jpg"},
+                    {"trackId": 202, "trackName": "Anti-Hero", "artistName": "Taylor Swift", "primaryGenreName": "Pop", "trackTimeMillis": 200000, "artworkUrl100": "https://ex/5.jpg"},
+                ]
+            elif "daft" in term:
+                results = [
+                    {"trackId": 301, "trackName": "One More Time", "artistName": "Daft Punk", "primaryGenreName": "Electronic", "trackTimeMillis": 320000, "artworkUrl100": "https://ex/6.jpg"},
+                ]
+            else:
+                results = [
+                    {"trackId": 401, "trackName": "Blocked Hit", "artistName": "Blocked Artist", "primaryGenreName": "Pop", "trackTimeMillis": 180000, "artworkUrl100": "https://ex/7.jpg"},
+                    {"trackId": 402, "trackName": "Neutral Track", "artistName": "Badshah", "primaryGenreName": "Hip-Hop", "trackTimeMillis": 190000, "artworkUrl100": "https://ex/8.jpg"},
+                ]
+            resp.json.return_value = {"results": results}
+            return resp
+
+        profiles = [
+            {"artist": "Arijit Singh", "genre": "Bollywood", "score": 12.0},
+            {"artist": "Taylor Swift", "genre": "Pop", "score": 9.5},
+            {"artist": "Daft Punk", "genre": "Electronic", "score": 7.0},
+        ]
+        with patch("discover_service.requests.get", side_effect=fake_itunes_get):
+            dm = svc.get_daily_mixes(
+                artist_profiles=profiles,
+                avoid_artists=["Blocked Artist"],
+                limit_per_mix=10,
+                region="in",
+                variation=0,
+            )
+            self.assertTrue(dm.get("success"), dm)
+            mixes = dm.get("mixes") or []
+            self.assertGreaterEqual(len(mixes), 2)
+            for mix in mixes:
+                for tr in mix.get("tracks") or []:
+                    self.assertNotIn("blocked artist", tr.get("artist", "").lower())
+                    self.assertNotEqual(tr.get("title"), "Blocked Melody")
+
+            rec = svc.get_recommendations(
+                seed_artists=["Arijit Singh", "Blocked Artist"],
+                seed_genres=["Bollywood"],
+                avoid_artists=["Blocked Artist"],
+                limit=10,
+                region="in",
+            )
+            self.assertTrue(rec.get("success"))
+            for tr in rec.get("tracks") or []:
+                self.assertNotIn("blocked artist", tr.get("artist", "").lower())
+
+            radio = svc.get_song_radio(
+                seed_title="Tum Hi Ho",
+                seed_artist="Arijit Singh",
+                avoid_artists=["Blocked Artist"],
+                limit=10,
+                region="in",
+            )
+            self.assertTrue(radio.get("success"))
+            for tr in radio.get("tracks") or []:
+                self.assertNotIn("blocked artist", tr.get("artist", "").lower())
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for tok in (
+            'id="homeDailyMixesSection"',
+            'id="homeRepeatSection"',
+            'id="autoMixModal"',
+            "dialog.bv-dialog.bv-dialog--lg",
+            "App.taste",
+            "getOnRepeatTracks",
+            "getRepeatRewindTracks",
+            "Not Interested (Hide Song)",
+            "unhideAll()",
+            "v1.8.5",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 1 Desktop token missing: {tok}")
+
+    def test_v185_phase2_fresh_radar_moods_smart_vault_canvas_and_pins(self):
+        """Verify Phase 2: zero-repeat Fresh Radar, Because You Listened To, Mood Capsules, Smart Vault, Canvas Art & Pins."""
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        svc = DiscoverService()
+
+        def fake_get(url, params=None, timeout=10):
+            resp = MagicMock(status_code=200)
+            term = str((params or {}).get("term", "")).lower()
+            if "arijit" in term:
+                results = [
+                    {"trackId": 1001, "trackName": "Already Owned Track", "artistName": "Arijit Singh", "primaryGenreName": "Bollywood", "trackTimeMillis": 240000, "artworkUrl100": "https://ex/a1.jpg", "releaseDate": "2024-05-01"},
+                    {"trackId": 1002, "trackName": "Recently Played Track", "artistName": "Arijit Singh", "primaryGenreName": "Bollywood", "trackTimeMillis": 230000, "artworkUrl100": "https://ex/a2.jpg", "releaseDate": "2025-02-01"},
+                    {"trackId": 1003, "trackName": "Brand New Duet", "artistName": "Arijit Singh & Shreya Ghoshal", "primaryGenreName": "Bollywood", "trackTimeMillis": 225000, "artworkUrl100": "https://ex/a3.jpg", "releaseDate": "2026-01-15"},
+                    {"trackId": 1004, "trackName": "Muted Singer Track", "artistName": "Blocked Artist", "primaryGenreName": "Bollywood", "trackTimeMillis": 210000, "artworkUrl100": "https://ex/a4.jpg"},
+                ]
+            elif "workout" in term or "gym" in term:
+                results = [
+                    {"trackId": 2001, "trackName": "Iron Rep", "artistName": "Karan Aujla", "primaryGenreName": "Punjabi Pop", "trackTimeMillis": 185000, "artworkUrl100": "https://ex/w1.jpg"},
+                    {"trackId": 2002, "trackName": "Muted Workout", "artistName": "Blocked Artist", "primaryGenreName": "Hip-Hop", "trackTimeMillis": 190000, "artworkUrl100": "https://ex/w2.jpg"},
+                ]
+            else:
+                results = [
+                    {"trackId": 3001, "trackName": "Fresh Unheard Gem", "artistName": "Pritam", "primaryGenreName": "Bollywood", "trackTimeMillis": 205000, "artworkUrl100": "https://ex/f1.jpg", "releaseDate": "2026-02-10"},
+                ]
+            resp.json.return_value = {"results": results}
+            return resp
+
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            fr = svc.get_fresh_radar(
+                seed_artists=["Arijit Singh", "Pritam"],
+                seed_genres=["Bollywood"],
+                played_keys=["recently played track|arijit singh"],
+                vault_keys=["already owned track|arijit singh"],
+                avoid_artists=["Blocked Artist"],
+                limit=10,
+                region="in",
+            )
+            self.assertTrue(fr.get("success"), fr)
+            fresh_titles = [t.get("title") for t in (fr.get("fresh_tracks") or [])]
+            self.assertIn("Brand New Duet", fresh_titles)
+            self.assertNotIn("Already Owned Track", fresh_titles)
+            self.assertNotIn("Recently Played Track", fresh_titles)
+            self.assertNotIn("Muted Singer Track", fresh_titles)
+            because = fr.get("because_shelf") or {}
+            self.assertEqual(because.get("artist"), "Arijit Singh")
+            self.assertIn("Arijit Singh", because.get("title", ""))
+
+            mood = svc.get_mood_mix(
+                mood_key="workout",
+                seed_artists=["Karan Aujla"],
+                avoid_artists=["Blocked Artist"],
+                limit=8,
+                region="in",
+            )
+            self.assertTrue(mood.get("success"), mood)
+            self.assertEqual(mood.get("mood_key"), "workout")
+            for mt in mood.get("tracks") or []:
+                self.assertNotIn("blocked artist", mt.get("artist", "").lower())
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for tok in (
+            'id="homeMoodSection"',
+            'id="homeFreshRadarSection"',
+            'id="homeBecauseSection"',
+            'id="homeSmartVaultSection"',
+            'id="btnPlaylistPinHome"',
+            'id="btnAutoMixPinHome"',
+            "BeatVaultMixArt",
+            "App.pins",
+            "getSmartVaultTracks(",
+            "loadFreshRadar(",
+            "loadMoodMix(",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 2 Desktop token missing: {tok}")
+
+    def test_v185_phase3_artist_hub_safe_preview_and_smart_shuffle(self):
+        """Verify Phase 3: Artist Hub backend + modal, queue-safe 30s preview + hold, and Smart Shuffle."""
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        svc = DiscoverService()
+
+        bad = svc.get_artist_hub("Unknown Artist", region="in")
+        self.assertFalse(bad.get("success"))
+
+        def fake_get(url, params=None, timeout=10):
+            resp = MagicMock(status_code=200)
+            p = params or {}
+            entity = str(p.get("entity", "")).lower()
+            term = str(p.get("term", "")).lower()
+            if entity == "album":
+                results = [
+                    {
+                        "collectionId": 901,
+                        "collectionName": "Arijit Classic Collection",
+                        "artistName": "Arijit Singh",
+                        "primaryGenreName": "Bollywood",
+                        "artworkUrl100": "https://ex/alb901.jpg",
+                        "releaseDate": "2023-08-12",
+                        "trackCount": 10,
+                    }
+                ]
+            elif "hits" in term:
+                results = [
+                    {"trackId": 801, "trackName": "Genre Peer", "artistName": "Jubin Nautiyal", "primaryGenreName": "Bollywood", "artworkUrl100": "https://ex/jn.jpg"},
+                    {"trackId": 802, "trackName": "Blocked Peer", "artistName": "Blocked Artist", "primaryGenreName": "Bollywood", "artworkUrl100": "https://ex/ba.jpg"},
+                ]
+            else:
+                results = [
+                    {
+                        "trackId": 701,
+                        "trackName": "Tum Hi Ho",
+                        "artistName": "Arijit Singh",
+                        "collectionName": "Aashiqui 2",
+                        "primaryGenreName": "Bollywood",
+                        "trackTimeMillis": 262000,
+                        "artworkUrl100": "https://ex/thh.jpg",
+                        "previewUrl": "https://ex/thh_prev.m4a",
+                        "releaseDate": "2013-04-01",
+                    },
+                    {
+                        "trackId": 702,
+                        "trackName": "Duet Song",
+                        "artistName": "Arijit Singh & Shreya Ghoshal",
+                        "collectionName": "Duet Album",
+                        "primaryGenreName": "Bollywood",
+                        "trackTimeMillis": 240000,
+                        "artworkUrl100": "https://ex/duet.jpg",
+                        "previewUrl": "https://ex/duet_prev.m4a",
+                    },
+                    {
+                        "trackId": 703,
+                        "trackName": "Muted Collab",
+                        "artistName": "Arijit Singh & Blocked Artist",
+                        "collectionName": "Single",
+                        "primaryGenreName": "Bollywood",
+                        "trackTimeMillis": 200000,
+                        "artworkUrl100": "https://ex/mc.jpg",
+                    },
+                    {
+                        "trackId": 704,
+                        "trackName": "Unrelated Track",
+                        "artistName": "Random Singer",
+                        "collectionName": "Other",
+                        "primaryGenreName": "Pop",
+                        "artworkUrl100": "https://ex/rs.jpg",
+                    },
+                ]
+            resp.json.return_value = {"results": results}
+            return resp
+
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            hub = svc.get_artist_hub("Arijit Singh", region="in", avoid_artists=["Blocked Artist"], limit=12)
+            self.assertTrue(hub.get("success"), hub)
+            self.assertEqual(hub.get("artist"), "Arijit Singh")
+            titles = [t.get("title") for t in (hub.get("top_tracks") or [])]
+            self.assertIn("Tum Hi Ho", titles)
+            self.assertNotIn("Unrelated Track", titles)
+            self.assertTrue(all(t.get("duration_formatted") for t in (hub.get("top_tracks") or [])))
+            album_titles = [a.get("title") for a in (hub.get("albums") or [])]
+            self.assertIn("Arijit Classic Collection", album_titles)
+            sim_names = [s.get("name") for s in (hub.get("similar_artists") or [])]
+            self.assertIn("Shreya Ghoshal", sim_names)
+            self.assertIn("Jubin Nautiyal", sim_names)
+            self.assertNotIn("Blocked Artist", sim_names)
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for tok in (
+            'id="bvPreviewAudio"',
+            'id="bvPreviewPill"',
+            'id="artistHubModal"',
+            'id="btnPlaylistSmartShuffle"',
+            "App.preview =",
+            "App.artistHub =",
+            "smartShuffleActive(",
+            "quickAddSmartInject(",
+            "bv-smart-chip",
+            "duration_formatted",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 3 Desktop token missing: {tok}")
+
+    def test_v185_phase4_lyrics_search_offline_lrclib_and_desktop_ui(self):
+        """Verify Phase 4: Search by Lyrics (offline Vault .lrc + keyless LRCLIB /api/search) & Desktop UI."""
+        import tempfile
+        import shutil
+        from unittest.mock import MagicMock, patch
+        from lyrics_service import LyricsService
+
+        bad = LyricsService.search_lyrics("a")
+        self.assertFalse(bad.get("success"))
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_p4_dt_")
+        try:
+            mp3_path = os.path.join(tmp_dir, "Bohemian_Test.mp3")
+            lrc_path = os.path.join(tmp_dir, "Bohemian_Test.lrc")
+            with open(mp3_path, "wb") as f:
+                f.write(b"ID3" + b"\x00" * 64)
+            with open(lrc_path, "w", encoding="utf-8") as f:
+                f.write("[00:12.50]I see a little silhouetto of a man\n[00:16.00]Scaramouche Scaramouche\n")
+
+            local_tracks = [
+                {
+                    "id": "loc_1",
+                    "title": "Bohemian Rhapsody",
+                    "artist": "Queen",
+                    "album": "A Night at the Opera",
+                    "duration": "5:55",
+                    "duration_sec": 355,
+                    "file_path": mp3_path,
+                }
+            ]
+
+            def fake_lrclib(url, params=None, headers=None, timeout=8):
+                resp = MagicMock(status_code=200)
+                resp.json.return_value = [
+                    {
+                        "id": 9901,
+                        "trackName": "Bohemian Rhapsody",
+                        "artistName": "Queen",
+                        "albumName": "Online Duplicate",
+                        "duration": 355,
+                        "syncedLyrics": "[00:12.50]I see a little silhouetto of a man\n",
+                        "plainLyrics": "I see a little silhouetto of a man",
+                    },
+                    {
+                        "id": 9902,
+                        "trackName": "Blinding Lights",
+                        "artistName": "The Weeknd",
+                        "albumName": "After Hours",
+                        "duration": 200,
+                        "syncedLyrics": "[00:25.00]No I can't sleep until I feel your touch\n[00:30.00]I see a little silhouetto glow in dark\n",
+                        "plainLyrics": "I see a little silhouetto glow in dark",
+                    },
+                ]
+                return resp
+
+            with patch("lyrics_service.requests.get", side_effect=fake_lrclib):
+                res = LyricsService.search_lyrics("silhouetto", local_tracks=local_tracks, limit=10)
+            self.assertTrue(res.get("success"), res)
+            self.assertEqual(res.get("local_count"), 1)
+            self.assertEqual(res.get("online_count"), 1)
+            tracks = res.get("tracks") or []
+            self.assertEqual(len(tracks), 2)
+            self.assertEqual(tracks[0].get("match_source"), "Vault Lyrics")
+            self.assertIn("silhouetto", tracks[0].get("matched_line", "").lower())
+            self.assertAlmostEqual(tracks[0].get("match_time_sec"), 12.5, places=1)
+            self.assertEqual(tracks[1].get("match_source"), "Online Lyrics")
+            self.assertEqual(tracks[1].get("title"), "Blinding Lights")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for tok in (
+            'id="btnDiscoverModeSongs"',
+            'id="btnDiscoverModeLyrics"',
+            "search_lyrics",
+            "matched_line",
+            "Search by Lyrics:",
+            "setSearchMode(",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 4 Desktop token missing: {tok}")
 
 
 if __name__ == "__main__":

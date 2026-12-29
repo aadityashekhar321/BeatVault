@@ -1047,6 +1047,11 @@ class MainActivity : AppCompatActivity() {
             val cleanRoute = path.substringBefore('?')
             val isSlowBg = cleanRoute == "/api/discover_music" ||
                 cleanRoute == "/api/get_recommendations" ||
+                cleanRoute == "/api/get_daily_mixes" ||
+                cleanRoute == "/api/get_fresh_radar" ||
+                cleanRoute == "/api/get_mood_mix" ||
+                cleanRoute == "/api/get_artist_hub" ||
+                cleanRoute == "/api/search_lyrics" ||
                 cleanRoute == "/api/get_time_of_day_mix" ||
                 cleanRoute == "/api/get_song_radio" ||
                 cleanRoute == "/api/load_playlist" ||

@@ -2165,6 +2165,7 @@ class AppAPI:
         limit: int = 18,
         region: str = "us",
         variation: int = 0,
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Builds personalized taste-weighted mixes diversified across artists."""
         try:
@@ -2175,10 +2176,127 @@ class AppAPI:
                 limit=limit,
                 region=region,
                 variation=variation,
+                avoid_artists=avoid_artists,
             )
         except Exception as e:
             logger.error(f"Recommendations failed: {e}")
             return {"success": False, "error": str(e)}
+
+    def get_daily_mixes(
+        self,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit_per_mix: int = 12,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds 3 distinct artist/vibe-clustered Daily Mixes (Daily Mix 1, 2, 3)."""
+        try:
+            return self._discover_service.get_daily_mixes(
+                artist_profiles=artist_profiles,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                limit_per_mix=limit_per_mix,
+                region=region,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Daily mixes failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_fresh_radar(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        played_keys: Optional[List[str]] = None,
+        vault_keys: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 12,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds a zero-repeat Fresh For You radar plus a dynamic 'Because You Listened To [Artist]' shelf."""
+        try:
+            return self._discover_service.get_fresh_radar(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                played_keys=played_keys,
+                vault_keys=vault_keys,
+                avoid_artists=avoid_artists,
+                limit=limit,
+                region=region,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Fresh radar failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_mood_mix(
+        self,
+        mood_key: str = "chill",
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 14,
+        region: str = "us",
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds an instant mood-aligned playlist for Mood Capsules."""
+        try:
+            return self._discover_service.get_mood_mix(
+                mood_key=mood_key,
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                limit=limit,
+                region=region,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Mood mix failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def get_artist_hub(
+        self,
+        artist_name: str = "",
+        region: str = "us",
+        avoid_artists: Optional[List[str]] = None,
+        limit: int = 18,
+    ) -> Dict[str, Any]:
+        """Fetches top songs, albums, genres & similar artists for Artist Hub."""
+        try:
+            return self._discover_service.get_artist_hub(
+                artist_name=artist_name,
+                region=region,
+                avoid_artists=avoid_artists,
+                limit=limit,
+            )
+        except Exception as e:
+            logger.error(f"Artist hub failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    def search_lyrics(
+        self,
+        query: str = "",
+        limit: int = 16,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Searches songs by lyric phrase across local Vault files/tags & online LRCLIB."""
+        try:
+            from lyrics_service import LyricsService
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return LyricsService.search_lyrics(query=query, local_tracks=tracks_pool, limit=limit)
+        except Exception as e:
+            logger.error(f"Lyrics search failed: {e}")
+            return {"success": False, "error": str(e), "tracks": []}
 
     def get_time_of_day_mix(
         self,
@@ -2189,6 +2307,7 @@ class AppAPI:
         region: str = "us",
         variation: int = 0,
         hour: Optional[int] = None,
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Builds a context-aware Morning, Afternoon, Evening, or Late-Night mix."""
         try:
@@ -2200,6 +2319,7 @@ class AppAPI:
                 region=region,
                 variation=variation,
                 hour=hour,
+                avoid_artists=avoid_artists,
             )
         except Exception as e:
             logger.error(f"Time-of-day mix failed: {e}")
@@ -2214,6 +2334,7 @@ class AppAPI:
         limit: int = 45,
         region: str = "us",
         mode: str = "song",
+        avoid_artists: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Builds a continuous Song or Artist Radio queue seeded from a track."""
         try:
@@ -2225,6 +2346,7 @@ class AppAPI:
                 limit=limit,
                 region=region,
                 mode=mode,
+                avoid_artists=avoid_artists,
             )
         except Exception as e:
             logger.error(f"Song radio failed: {e}")

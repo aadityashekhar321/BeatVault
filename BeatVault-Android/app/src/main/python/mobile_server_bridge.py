@@ -588,6 +588,67 @@ class BeatVaultLocalRouter:
                         payload.get("limit", 18),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
+                        payload.get("avoid_artists", []),
+                    ),
+                )
+            if route == "/api/get_daily_mixes":
+                return (
+                    200,
+                    api.get_daily_mixes(
+                        payload.get("artist_profiles", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("limit_per_mix", 12),
+                        payload.get("region", "us"),
+                        payload.get("variation", 0),
+                    ),
+                )
+            if route == "/api/get_fresh_radar":
+                return (
+                    200,
+                    api.get_fresh_radar(
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("played_keys", []),
+                        payload.get("vault_keys", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("limit", 12),
+                        payload.get("region", "us"),
+                        payload.get("variation", 0),
+                    ),
+                )
+            if route == "/api/get_mood_mix":
+                return (
+                    200,
+                    api.get_mood_mix(
+                        payload.get("mood_key", "chill"),
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("limit", 14),
+                        payload.get("region", "us"),
+                        payload.get("variation", 0),
+                    ),
+                )
+            if route == "/api/get_artist_hub":
+                return (
+                    200,
+                    api.get_artist_hub(
+                        payload.get("artist_name", ""),
+                        payload.get("region", "us"),
+                        payload.get("avoid_artists", []),
+                        payload.get("limit", 18),
+                    ),
+                )
+            if route == "/api/search_lyrics":
+                return (
+                    200,
+                    api.search_lyrics(
+                        payload.get("query", ""),
+                        payload.get("limit", 16),
+                        payload.get("local_tracks", None),
                     ),
                 )
             if route == "/api/get_time_of_day_mix":
@@ -601,6 +662,7 @@ class BeatVaultLocalRouter:
                         payload.get("region", "us"),
                         payload.get("variation", 0),
                         payload.get("hour", None),
+                        payload.get("avoid_artists", []),
                     ),
                 )
             if route == "/api/get_song_radio":
@@ -614,6 +676,7 @@ class BeatVaultLocalRouter:
                         payload.get("limit", 45),
                         payload.get("region", "us"),
                         payload.get("mode", "song"),
+                        payload.get("avoid_artists", []),
                     ),
                 )
             if route == "/api/get_user_playlists":

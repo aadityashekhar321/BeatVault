@@ -180,7 +180,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         api1 = AndroidAppAPI(app_files_dir=self.files_dir, default_music_dir=self.music_dir)
         initial = api1.get_settings()
         self.assertTrue(initial["success"])
-        self.assertEqual(initial["app_version"], "1.8.4")
+        self.assertEqual(initial["app_version"], "1.8.5")
         self.assertEqual(initial["settings"]["target_quality"], "mp3")
         self.assertEqual(initial["settings"]["audio_quality"], "192")
         self.assertTrue(initial["settings"]["save_lrc_file"])
@@ -349,7 +349,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(health["ok"])
-                self.assertEqual(health["version"], "1.8.4")
+                self.assertEqual(health["version"], "1.8.5")
 
             with urllib.request.urlopen(f"{base}/index.html") as resp:
                 self.assertEqual(resp.status, 200)
@@ -1234,7 +1234,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "storageModePublicCard",
             "storageModeSafCard",
             "storageModePrivateCard",
-            "ANDROID v1.8.4",
+            "ANDROID v1.8.5",
         ):
             self.assertIn(v178_setting, ui_html)
 
@@ -2071,7 +2071,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
                 ".btn-compact",
                 "BeatVaultAndroid.setStorageMode",
                 "_libLoadPromise",
-                "1.8.4",
+                "1.8.5",
             ):
                 self.assertIn(token, ui_html, f"Expected Android v1.8.4 UI token missing: {token}")
 
@@ -2089,7 +2089,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android v1.7.10+ Settings UI fixes (collapsed inactive SAF, .is-dimmed, confirmResetDialog, /api/get_storage_stats)."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.4")
+        self.assertEqual(__version__, "1.8.5")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v1710_")
         try:
@@ -2129,7 +2129,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         """Verify Android routes online audio cleanly through in-process HTTPS proxy."""
         from version import __version__
         import mobile_server_bridge
-        self.assertEqual(__version__, "1.8.4")
+        self.assertEqual(__version__, "1.8.5")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_stream_")
         try:
@@ -2520,7 +2520,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         from version import __version__
 
-        self.assertEqual(__version__, "1.8.4")
+        self.assertEqual(__version__, "1.8.5")
 
         tmp_dir = tempfile.mkdtemp(prefix="bv_android_v181_")
         try:
@@ -2612,8 +2612,8 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         gradle_path = os.path.join(ANDROID_DIR, "app", "build.gradle.kts")
         with open(gradle_path, encoding="utf-8") as gf:
             gradle_src = gf.read()
-        self.assertIn("versionCode = 191", gradle_src)
-        self.assertIn('versionName = "1.8.4"', gradle_src)
+        self.assertIn("versionCode = 192", gradle_src)
+        self.assertIn('versionName = "1.8.5"', gradle_src)
 
         # 4. Android mobile UI tokens (Home, Discover spotlight, Playlists mosaic, 5-band EQ curve, variation, zero window.prompt)
         with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
@@ -2642,7 +2642,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             ".media-tile-reason",
             "--slider-progress",
             "upNextQueue",
-            "ANDROID v1.8.4",
+            "ANDROID v1.8.5",
         ):
             self.assertIn(token, mob_html, f"Expected Android v1.8.4 token missing: {token}")
 
@@ -3413,6 +3413,361 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
         ):
             self.assertIn(tok, mob_html, f"Expected Mobile Home Spotify-upgrade token missing: {tok}")
         self.assertNotIn("playTrackList(vaultSlice, i);", mob_html)
+
+    def test_v185_phase1_daily_mixes_bridge_avoid_artists_and_mobile_ui(self):
+        """Verify Phase 1 Android /api/get_daily_mixes bridge, MainActivity routing, version 1.8.5/192, and Mobile UI tokens."""
+        from unittest.mock import MagicMock, patch
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v185_p1_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            def fake_get(url, params=None, timeout=10):
+                resp = MagicMock(status_code=200)
+                term = str((params or {}).get("term", "")).lower()
+                if "pritam" in term or "bollywood" in term or "hindi" in term:
+                    results = [
+                        {"trackId": 911, "trackName": "Kesariya", "artistName": "Pritam & Arijit Singh", "primaryGenreName": "Bollywood", "trackTimeMillis": 268000, "artworkUrl100": "https://ex/k.jpg"},
+                        {"trackId": 913, "trackName": "Shayad", "artistName": "Pritam", "primaryGenreName": "Bollywood", "trackTimeMillis": 248000, "artworkUrl100": "https://ex/sh.jpg"},
+                        {"trackId": 912, "trackName": "Skip Me", "artistName": "Muted Singer", "primaryGenreName": "Bollywood", "trackTimeMillis": 190000, "artworkUrl100": "https://ex/s.jpg"},
+                    ]
+                elif "weeknd" in term or "pop" in term:
+                    results = [
+                        {"trackId": 921, "trackName": "Blinding Lights", "artistName": "The Weeknd", "primaryGenreName": "Pop", "trackTimeMillis": 200000, "artworkUrl100": "https://ex/b.jpg"},
+                        {"trackId": 922, "trackName": "Save Your Tears", "artistName": "The Weeknd", "primaryGenreName": "Pop", "trackTimeMillis": 215000, "artworkUrl100": "https://ex/st.jpg"},
+                    ]
+                else:
+                    results = [
+                        {"trackId": 931, "trackName": "Excuses", "artistName": "AP Dhillon", "primaryGenreName": "Punjabi Pop", "trackTimeMillis": 176000, "artworkUrl100": "https://ex/ex.jpg"},
+                        {"trackId": 932, "trackName": "Softly", "artistName": "Karan Aujla", "primaryGenreName": "Punjabi Pop", "trackTimeMillis": 155000, "artworkUrl100": "https://ex/so.jpg"},
+                    ]
+                resp.json.return_value = {"results": results}
+                return resp
+
+            with patch("discover_service.requests.get", side_effect=fake_get):
+                st, res = router.dispatch_api(
+                    "POST",
+                    "/api/get_daily_mixes",
+                    json.dumps({
+                        "artist_profiles": [
+                            {"artist": "Pritam", "genre": "Bollywood", "score": 10},
+                            {"artist": "The Weeknd", "genre": "Pop", "score": 8},
+                        ],
+                        "avoid_artists": ["Muted Singer"],
+                        "limit_per_mix": 8,
+                        "region": "in",
+                    }),
+                )
+            self.assertEqual(st, 200)
+            self.assertTrue(res.get("success"), res)
+            self.assertGreaterEqual(len(res.get("mixes") or []), 2)
+            for mix in res.get("mixes") or []:
+                for tr in mix.get("tracks") or []:
+                    self.assertNotIn("muted singer", tr.get("artist", "").lower())
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('cleanRoute == "/api/get_daily_mixes"', kt_src)
+
+        with open(os.path.join(ANDROID_DIR, "app", "build.gradle.kts"), encoding="utf-8") as gf:
+            gradle_src = gf.read()
+        self.assertIn("versionCode = 192", gradle_src)
+        self.assertIn('versionName = "1.8.5"', gradle_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for tok in (
+            'id="homeDailyMixesSection"',
+            'id="homeRepeatSection"',
+            'id="autoMixDialog"',
+            'id="tmHideTrackBtn"',
+            'id="tmMuteArtistBtn"',
+            ".mob-dm-card",
+            "loadMobileTasteEngine()",
+            "getMobileOnRepeatTracks(",
+            "getMobileRepeatRewindTracks(",
+            "saveMobileRepeatAsPlaylist",
+            "v1.8.5",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Phase 1 Mobile token missing: {tok}")
+
+    def test_v185_phase2_fresh_radar_mood_bridge_canvas_smart_vault_and_pins(self):
+        """Verify Phase 2 Android /api/get_fresh_radar and /api/get_mood_mix routes, Kotlin routing, and Mobile UI."""
+        from unittest.mock import MagicMock, patch
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v185_p2_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            def fake_get(url, params=None, timeout=10):
+                resp = MagicMock(status_code=200)
+                term = str((params or {}).get("term", "")).lower()
+                if "focus" in term or "lofi" in term or "calm" in term:
+                    results = [
+                        {"trackId": 501, "trackName": "Deep Focus Tape", "artistName": "Nujabes", "primaryGenreName": "Instrumental", "trackTimeMillis": 210000, "artworkUrl100": "https://ex/f501.jpg"},
+                        {"trackId": 502, "trackName": "Muted Focus", "artistName": "Muted Artist", "primaryGenreName": "Instrumental", "trackTimeMillis": 180000, "artworkUrl100": "https://ex/f502.jpg"},
+                    ]
+                else:
+                    results = [
+                        {"trackId": 601, "trackName": "Owned Song", "artistName": "AP Dhillon", "primaryGenreName": "Punjabi Pop", "trackTimeMillis": 190000, "artworkUrl100": "https://ex/o601.jpg"},
+                        {"trackId": 602, "trackName": "New Punjabi Single", "artistName": "AP Dhillon", "primaryGenreName": "Punjabi Pop", "trackTimeMillis": 175000, "artworkUrl100": "https://ex/n602.jpg", "releaseDate": "2026-03-01"},
+                    ]
+                resp.json.return_value = {"results": results}
+                return resp
+
+            with patch("discover_service.requests.get", side_effect=fake_get):
+                st_fr, res_fr = router.dispatch_api(
+                    "POST",
+                    "/api/get_fresh_radar",
+                    json.dumps({
+                        "seed_artists": ["AP Dhillon"],
+                        "vault_keys": ["owned song|ap dhillon"],
+                        "avoid_artists": ["Muted Artist"],
+                        "limit": 8,
+                        "region": "in",
+                    }),
+                )
+                self.assertEqual(st_fr, 200)
+                self.assertTrue(res_fr.get("success"), res_fr)
+                fr_titles = [t.get("title") for t in (res_fr.get("fresh_tracks") or [])]
+                self.assertIn("New Punjabi Single", fr_titles)
+                self.assertNotIn("Owned Song", fr_titles)
+
+                st_md, res_md = router.dispatch_api(
+                    "POST",
+                    "/api/get_mood_mix",
+                    json.dumps({
+                        "mood_key": "focus",
+                        "avoid_artists": ["Muted Artist"],
+                        "limit": 8,
+                        "region": "in",
+                    }),
+                )
+                self.assertEqual(st_md, 200)
+                self.assertTrue(res_md.get("success"), res_md)
+                self.assertEqual(res_md.get("mood_key"), "focus")
+                for mt in res_md.get("tracks") or []:
+                    self.assertNotIn("muted artist", mt.get("artist", "").lower())
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('cleanRoute == "/api/get_fresh_radar"', kt_src)
+        self.assertIn('cleanRoute == "/api/get_mood_mix"', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for tok in (
+            'id="homeMoodSection"',
+            'id="homeFreshRadarSection"',
+            'id="homeBecauseSection"',
+            'id="homeSmartVaultSection"',
+            'id="plPinHomeBtn"',
+            'id="mobMixDlgPinBtn"',
+            "BeatVaultMixArt",
+            "toggleMobilePin(",
+            "getMobileSmartVaultTracks(",
+            "loadMobileFreshRadar(",
+            "loadMobileMoodMix(",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Phase 2 Mobile token missing: {tok}")
+
+    def test_v185_phase3_artist_hub_bridge_preview_and_mobile_smart_shuffle(self):
+        """Verify Phase 3 Android: /api/get_artist_hub bridge, isSlowBg, safe 30s preview, Artist Hub & Smart Shuffle."""
+        from unittest.mock import MagicMock, patch
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_v185_p3_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            def fake_get(url, params=None, timeout=10):
+                resp = MagicMock(status_code=200)
+                entity = str((params or {}).get("entity", "")).lower()
+                if entity == "album":
+                    results = [
+                        {
+                            "collectionId": 41,
+                            "collectionName": "Shreya Unplugged",
+                            "artistName": "Shreya Ghoshal",
+                            "primaryGenreName": "Bollywood",
+                            "artworkUrl100": "https://ex/sg_alb.jpg",
+                            "releaseDate": "2024-09-01",
+                            "trackCount": 8,
+                        }
+                    ]
+                else:
+                    results = [
+                        {
+                            "trackId": 51,
+                            "trackName": "Deewani Mastani",
+                            "artistName": "Shreya Ghoshal",
+                            "collectionName": "Bajirao Mastani",
+                            "primaryGenreName": "Bollywood",
+                            "trackTimeMillis": 340000,
+                            "artworkUrl100": "https://ex/dm.jpg",
+                            "previewUrl": "https://ex/dm_prev.m4a",
+                        },
+                        {
+                            "trackId": 52,
+                            "trackName": "Muted Feature",
+                            "artistName": "Shreya Ghoshal & Muted Artist",
+                            "collectionName": "Mix",
+                            "primaryGenreName": "Bollywood",
+                            "trackTimeMillis": 210000,
+                            "artworkUrl100": "https://ex/mf.jpg",
+                        },
+                    ]
+                resp.json.return_value = {"results": results}
+                return resp
+
+            with patch("discover_service.requests.get", side_effect=fake_get):
+                st_bad, res_bad = router.dispatch_api(
+                    "POST",
+                    "/api/get_artist_hub",
+                    json.dumps({"artist_name": "Unknown Artist", "region": "in"}),
+                )
+                self.assertEqual(st_bad, 200)
+                self.assertFalse(res_bad.get("success"))
+
+                st_ok, res_ok = router.dispatch_api(
+                    "POST",
+                    "/api/get_artist_hub",
+                    json.dumps({"artist_name": "Shreya Ghoshal", "region": "in", "avoid_artists": ["Muted Artist"], "limit": 12}),
+                )
+                self.assertEqual(st_ok, 200)
+                self.assertTrue(res_ok.get("success"), res_ok)
+                self.assertEqual(res_ok.get("artist"), "Shreya Ghoshal")
+                self.assertIn("Deewani Mastani", [t.get("title") for t in (res_ok.get("top_tracks") or [])])
+                self.assertIn("Shreya Unplugged", [a.get("title") for a in (res_ok.get("albums") or [])])
+                sim_names = [s.get("name") for s in (res_ok.get("similar_artists") or [])]
+                self.assertNotIn("Muted Artist", sim_names)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('cleanRoute == "/api/get_artist_hub"', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for tok in (
+            'id="bvMobilePreviewAudio"',
+            'id="bvMobilePreviewPill"',
+            'id="artistHubDialog"',
+            'id="plSmartShuffleBtn"',
+            'id="tmPreviewBtn"',
+            'id="tmArtistHubBtn"',
+            "openMobileArtistHub(",
+            "startMobilePreview(",
+            "smartShuffleActivePlaylist(",
+            "quickAddMobileSmartInject(",
+            "'artistHubDialog'",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Phase 3 Mobile token missing: {tok}")
+
+    def test_v185_phase4_lyrics_search_bridge_kotlin_and_mobile_ui(self):
+        """Verify Phase 4 Android: /api/search_lyrics bridge, MainActivity isSlowBg, Vault+LRCLIB & Mobile UI."""
+        from unittest.mock import MagicMock, patch
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_v185_p4_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            mp3_path = os.path.join(music_dir, "Night_Vibe.mp3")
+            lrc_path = os.path.join(music_dir, "Night_Vibe.lrc")
+            with open(mp3_path, "wb") as f:
+                f.write(b"ID3" + b"\x00" * 64)
+            with open(lrc_path, "w", encoding="utf-8") as f:
+                f.write("[00:18.00]Walking down the neon avenue tonight\n")
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            def fake_lrclib(url, params=None, headers=None, timeout=8):
+                resp = MagicMock(status_code=200)
+                resp.json.return_value = [
+                    {
+                        "id": 771,
+                        "trackName": "Neon Midnight",
+                        "artistName": "Synth Wave",
+                        "albumName": "Drive",
+                        "duration": 215,
+                        "syncedLyrics": "[00:44.00]Neon avenue lights never fade away\n",
+                        "plainLyrics": "Neon avenue lights never fade away",
+                    }
+                ]
+                return resp
+
+            with patch("lyrics_service.requests.get", side_effect=fake_lrclib):
+                st, res = router.dispatch_api(
+                    "POST",
+                    "/api/search_lyrics",
+                    json.dumps({
+                        "query": "neon avenue",
+                        "limit": 10,
+                        "local_tracks": [
+                            {
+                                "id": "mob_loc_1",
+                                "title": "Night Vibe",
+                                "artist": "Local Singer",
+                                "album": "Saved",
+                                "duration": "3:10",
+                                "duration_sec": 190,
+                                "file_path": mp3_path,
+                            }
+                        ],
+                    }),
+                )
+            self.assertEqual(st, 200)
+            self.assertTrue(res.get("success"), res)
+            self.assertEqual(res.get("local_count"), 1)
+            self.assertEqual(res.get("online_count"), 1)
+            trks = res.get("tracks") or []
+            self.assertEqual(trks[0].get("match_source"), "Vault Lyrics")
+            self.assertEqual(trks[1].get("match_source"), "Online Lyrics")
+            self.assertIn("neon avenue", trks[1].get("matched_line", "").lower())
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('cleanRoute == "/api/search_lyrics"', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for tok in (
+            'id="discModeSongsBtn"',
+            'id="discModeLyricsBtn"',
+            "/api/search_lyrics",
+            "setMobileDiscoverSearchMode(",
+            "matched_line",
+            "Search by Lyrics:",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Phase 4 Mobile token missing: {tok}")
 
 
 if __name__ == "__main__":

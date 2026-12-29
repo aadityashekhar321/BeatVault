@@ -801,5 +801,230 @@ class LyricsService:
 
         return calibrated
 
+    @classmethod
+    def _match_lyrics_snippet(
+        cls,
+        q_norm: str,
+        q_tokens: List[str],
+        synced_raw: str = "",
+        plain_raw: str = "",
+    ) -> Tuple[float, str, Optional[float]]:
+        """Scores synced/plain lyrics against query and returns (score, matched_line, time_sec)."""
+        if not q_norm:
+            return 0.0, "", None
+
+        synced_entries: List[Dict[str, Any]] = []
+        if synced_raw:
+            try:
+                synced_entries = cls.parse_lrc(synced_raw) or []
+            except Exception:
+                synced_entries = []
+
+        plain_lines = [ln.strip() for ln in str(plain_raw or "").splitlines() if ln.strip()]
+        candidates: List[Tuple[str, Optional[float]]] = []
+        for idx, ent in enumerate(synced_entries):
+            txt = str(ent.get("text") or "").strip()
+            if not txt:
+                continue
+            t_sec = ent.get("time")
+            candidates.append((txt, float(t_sec) if isinstance(t_sec, (int, float)) else None))
+            if idx + 1 < len(synced_entries):
+                nxt = str(synced_entries[idx + 1].get("text") or "").strip()
+                if nxt:
+                    candidates.append((f"{txt} / {nxt}", float(t_sec) if isinstance(t_sec, (int, float)) else None))
+
+        if not candidates and plain_lines:
+            for idx, ln in enumerate(plain_lines):
+                candidates.append((ln, None))
+                if idx + 1 < len(plain_lines):
+                    candidates.append((f"{ln} / {plain_lines[idx + 1]}", None))
+
+        best_score = 0.0
+        best_line = ""
+        best_time: Optional[float] = None
+
+        for raw_line, t_sec in candidates:
+            line_norm = cls._normalize_compare_text(raw_line)
+            if not line_norm:
+                continue
+            sc = 0.0
+            if q_norm in line_norm:
+                sc = 120.0 + (20.0 if "/" not in raw_line else 0.0)
+            elif q_tokens:
+                hits = sum(1 for tok in q_tokens if tok in line_norm)
+                if hits == len(q_tokens):
+                    sc = 75.0 + min(20.0, hits * 4.0)
+                elif hits >= max(2, len(q_tokens) - 1) and len(q_tokens) >= 3:
+                    sc = 45.0 * (hits / len(q_tokens))
+            if sc > best_score:
+                best_score = sc
+                best_line = raw_line[:115]
+                best_time = t_sec
+
+        if best_score == 0.0 and plain_lines:
+            full_norm = cls._normalize_compare_text(" ".join(plain_lines))
+            if q_norm in full_norm:
+                best_score = 65.0
+                best_line = plain_lines[0][:115]
+            elif q_tokens and all(tok in full_norm for tok in q_tokens):
+                best_score = 40.0
+                for raw_line, t_sec in candidates:
+                    ln = cls._normalize_compare_text(raw_line)
+                    if any(tok in ln for tok in q_tokens):
+                        best_line = raw_line[:115]
+                        best_time = t_sec
+                        break
+
+        if best_score > 0.0 and synced_entries:
+            best_score += 12.0
+        return best_score, best_line, best_time
+
+    @classmethod
+    def search_lyrics(
+        cls,
+        query: str,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        limit: int = 16,
+    ) -> Dict[str, Any]:
+        """Searches songs by lyric phrase across local Vault files/tags and online keyless LRCLIB."""
+        raw_q = re.sub(r"\s+", " ", str(query or "").strip())
+        q_norm = cls._normalize_compare_text(raw_q)
+        if not q_norm or len(q_norm) < 2:
+            return {"success": False, "error": "Enter at least 2 characters of lyrics to search.", "tracks": []}
+
+        try:
+            lim = max(4, min(30, int(limit or 16)))
+        except (TypeError, ValueError):
+            lim = 16
+
+        q_tokens = [tok for tok in q_norm.split() if len(tok) >= 2] or q_norm.split()
+        matches: List[Tuple[float, Dict[str, Any]]] = []
+        seen_keys = set()
+
+        def _fmt_dur(sec_val: Any) -> str:
+            try:
+                sec_i = max(0, int(round(float(sec_val or 0))))
+            except (TypeError, ValueError):
+                sec_i = 0
+            return f"{sec_i // 60}:{sec_i % 60:02d}" if sec_i > 0 else ""
+
+        for tr in (local_tracks or [])[:300]:
+            if not isinstance(tr, dict):
+                continue
+            fp = str(tr.get("file_path") or tr.get("filePath") or "").strip()
+            synced = str(tr.get("synced_lyrics") or "").strip()
+            plain = str(tr.get("plain_lyrics") or "").strip()
+            if not synced and not plain and fp:
+                lrc_side = f"{os.path.splitext(fp)[0]}.lrc"
+                if os.path.isfile(lrc_side) or os.path.isfile(fp):
+                    loc = cls.load_local_lyrics(fp)
+                    if loc:
+                        synced = loc.get("synced") or ""
+                        plain = loc.get("plain") or ""
+            if not synced and not plain:
+                continue
+
+            sc, line_hit, hit_sec = cls._match_lyrics_snippet(q_norm, q_tokens, synced, plain)
+            if sc <= 0.0:
+                continue
+            title = str(tr.get("title") or "Unknown").strip()
+            artist = str(tr.get("artist") or "Unknown Artist").strip()
+            dedupe_key = f"{cls._normalize_compare_text(cls.clean_text(title))}::{cls._normalize_compare_text(cls.clean_text(artist))}"
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            dur_sec = cls._parse_duration_seconds(tr.get("duration_sec") or tr.get("duration")) or 0
+            dur_str = str(tr.get("duration") or "") or _fmt_dur(dur_sec)
+            entry = {
+                **tr,
+                "title": title,
+                "artist": artist,
+                "album": str(tr.get("album") or "Offline Vault"),
+                "duration": dur_str,
+                "duration_formatted": dur_str,
+                "duration_sec": dur_sec,
+                "matched_line": line_hit,
+                "match_time_sec": hit_sec,
+                "match_source": "Vault Lyrics",
+                "is_lyrics_match": True,
+                "synced_lyrics": synced,
+                "plain_lyrics": plain,
+            }
+            matches.append((sc + 50.0, entry))
+
+        local_count = len(matches)
+
+        online_hits = 0
+        try:
+            resp = requests.get(
+                f"{cls.BASE_URL}/search",
+                params={"q": raw_q},
+                headers={"User-Agent": "BeatVault/1.8.5 (Lyrics Search)"},
+                timeout=8,
+            )
+            if resp.status_code == 200:
+                items = resp.json()
+                if isinstance(items, list):
+                    for idx, item in enumerate(items[:24]):
+                        if not isinstance(item, dict):
+                            continue
+                        t_name = str(item.get("trackName") or "").strip()
+                        a_name = str(item.get("artistName") or "").strip()
+                        if not t_name or not a_name:
+                            continue
+                        synced = str(item.get("syncedLyrics") or "").strip()
+                        plain = str(item.get("plainLyrics") or "").strip()
+                        if not synced and not plain:
+                            continue
+                        dedupe_key = f"{cls._normalize_compare_text(cls.clean_text(t_name))}::{cls._normalize_compare_text(cls.clean_text(a_name))}"
+                        if dedupe_key in seen_keys:
+                            continue
+                        sc, line_hit, hit_sec = cls._match_lyrics_snippet(q_norm, q_tokens, synced, plain)
+                        if sc <= 0.0:
+                            title_norm = cls._normalize_compare_text(f"{t_name} {a_name}")
+                            if q_norm in title_norm or all(tok in title_norm for tok in q_tokens):
+                                sc = 30.0
+                                first_l = (plain.splitlines()[0] if plain else "").strip()
+                                line_hit = first_l[:115]
+                            else:
+                                continue
+                        seen_keys.add(dedupe_key)
+                        dur_sec = cls._parse_duration_seconds(item.get("duration")) or 0
+                        dur_str = _fmt_dur(dur_sec)
+                        online_hits += 1
+                        matches.append((
+                            sc - (idx * 0.25),
+                            {
+                                "id": f"lrclib_{item.get('id') or idx}",
+                                "title": t_name,
+                                "artist": a_name,
+                                "album": str(item.get("albumName") or "LRCLIB Lyrics"),
+                                "duration": dur_str,
+                                "duration_formatted": dur_str,
+                                "duration_ms": dur_sec * 1000,
+                                "duration_sec": dur_sec,
+                                "cover_url": "",
+                                "url": f"ytsearch1:{a_name} - {t_name}",
+                                "matched_line": line_hit,
+                                "match_time_sec": hit_sec,
+                                "match_source": "Online Lyrics",
+                                "is_lyrics_match": True,
+                                "synced_lyrics": synced,
+                                "plain_lyrics": plain,
+                            },
+                        ))
+        except Exception as e:
+            logger.debug(f"Online LRCLIB lyrics search skipped: {e}")
+
+        matches.sort(key=lambda pair: pair[0], reverse=True)
+        out_tracks = [pair[1] for pair in matches[:lim]]
+        return {
+            "success": True,
+            "query": raw_q,
+            "local_count": local_count,
+            "online_count": online_hits,
+            "tracks": out_tracks,
+        }
+
 
 _ORIGINAL_FETCH_LYRICS = LyricsService.fetch_lyrics.__func__
