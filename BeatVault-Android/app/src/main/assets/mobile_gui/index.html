@@ -53,7 +53,6 @@
       --bv-skel-base: rgba(255, 255, 255, 0.05);
       --np-art-rgb: 16, 185, 129;
       --np-art-rgb2: 6, 182, 212;
-      --np-halo-energy: 0;
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --safe-top: env(safe-area-inset-top, 0px);
@@ -1652,19 +1651,6 @@
       transition: opacity 0.45s ease, background 0.55s ease;
     }
 
-    .vinyl-halo-ring {
-      position: absolute;
-      width: min(218px, 55vw);
-      height: min(218px, 55vw);
-      border-radius: 999px;
-      border: 2px solid rgba(var(--np-art-rgb, 16, 185, 129), 0.45);
-      box-shadow: 0 0 26px rgba(var(--np-art-rgb, 16, 185, 129), 0.42), inset 0 0 16px rgba(var(--np-art-rgb2, 56, 189, 248), 0.25);
-      pointer-events: none;
-      opacity: calc(0.18 + var(--np-halo-energy, 0) * 0.62);
-      transform: scale(calc(0.95 + var(--np-halo-energy, 0) * 0.13));
-      transition: transform 0.08s linear, opacity 0.1s linear, border-color 0.45s ease;
-    }
-
     @media (prefers-reduced-motion: no-preference) {
       .vinyl-showcase.is-playing .vinyl-aura {
         opacity: 0.72;
@@ -1797,7 +1783,7 @@
         width: min(220px, 60vw);
         height: min(156px, 40vw);
       }
-      .album-sleeve, .vinyl-aura, .vinyl-halo-ring {
+      .album-sleeve, .vinyl-aura {
         width: min(156px, 40vw);
         height: min(156px, 40vw);
       }
@@ -3281,7 +3267,6 @@
       .btn-primary,
       .btn-ghost,
       .np-pill-btn,
-      .vinyl-halo-ring,
       .vinyl-platter,
       .album-sleeve,
       .np-inner,
@@ -3298,8 +3283,7 @@
       .np-seek-slider:active::-webkit-slider-thumb,
       .lyrics-scroll.spotlight .lyric-line:not(.active),
       .lyrics-scroll.spotlight .lyric-line.active,
-      .lyric-line.active,
-      .vinyl-halo-ring {
+      .lyric-line.active {
         transform: none;
         filter: none;
       }
@@ -4707,7 +4691,6 @@
         <div class="np-hero-card">
           <div id="npVinylShowcase" class="vinyl-showcase" data-art-mode="vinyl">
             <div class="vinyl-aura" aria-hidden="true"></div>
-            <div class="vinyl-halo-ring" aria-hidden="true"></div>
             <div id="npVinylPlatter" class="vinyl-platter paused" aria-hidden="true">
               <img id="npVinylCenterImg" src="assets/icon-192.png" alt="" class="vinyl-center-label">
               <div class="vinyl-spindle"></div>
@@ -12878,10 +12861,6 @@
           }
         }
         ctx.globalAlpha = 1;
-        if (dlgEl) {
-          var haloEnergy = App.player.playing ? Math.min(1, Math.max(0.08, (bassEnergy / 6) * 1.48)) : 0;
-          dlgEl.style.setProperty('--np-halo-energy', haloEnergy.toFixed(3));
-        }
 
         if (App.player.playing) {
           App.rafId = window.requestAnimationFrame(drawSpectrumFrame);

@@ -1218,13 +1218,12 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "initNowPlayingSwipeDismiss",
             "--slider-progress",
             "np-hero-card",
-            "vinyl-halo-ring",
             "extractCoverColors",
             "SPECTRUM_CAPS",
             "readClipboardText",
         ):
             self.assertIn(expected, ui_html)
-        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES"):
+        for removed in ("npVolumeSlider", "npMuteBtn", "syncMuteButtonUI", "legacyCleanupDialog", "legacyCleanupCard", "npSpeedBtn", "PLAYBACK_RATES", "vinyl-halo-ring"):
             self.assertNotIn(removed, ui_html)
         for v178_setting in (
             "setSaveLrcFile",
