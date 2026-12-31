@@ -4690,6 +4690,87 @@ async function apiPost(_ep, body) {
         self.assertEqual(parsed["afterT1"], ["Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6"])
         self.assertEqual(parsed["afterT4"], ["Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6", "Track 7", "Track 8"])
 
+    def test_v185_android_always_on_playlist_thumbnails_and_cover_proxy(self):
+        """Verify Android always-on BeatVaultMixArt v2, /api/cover proxy fallback, local artist avatar retention, and mood prewarm."""
+        import hashlib
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+
+        desktop_disc = os.path.abspath(os.path.join(ANDROID_DIR, "..", "discover_service.py"))
+        android_disc = os.path.join(ANDROID_DIR, "app", "src", "main", "python", "discover_service.py")
+        with open(desktop_disc, "rb") as df, open(android_disc, "rb") as af:
+            self.assertEqual(hashlib.sha256(df.read()).hexdigest(), hashlib.sha256(af.read()).hexdigest())
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "python", "mobile_server_bridge.py"), encoding="utf-8") as bf:
+            bridge_src = bf.read()
+        self.assertIn('"User-Agent": "Mozilla/5.0 (Linux; Android 14)', bridge_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            "function applyMobileCoverFallback(",
+            "_collectCandidates:",
+            "_loadImgWithProxy:",
+            "_drawCoverCrop:",
+            "function getMobileMoodCoverPool(",
+            "async function prewarmAllMobileMoodCovers(",
+            "/api/cover?remote=",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Android thumbnail token missing: {tok}")
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js required to validate Android BeatVaultMixArt v2")
+
+        start = mob_html.index("window.BeatVaultMixArt = {")
+        next_marker = mob_html.index("hydrateEl:", start)
+        block_end = mob_html.index("};", next_marker) + 2
+        mix_art_src = mob_html[start:block_end].replace("window.BeatVaultMixArt =", "var BeatVaultMixArt =", 1)
+
+        js_harness = """
+var drawCalls = 0;
+var document = {
+  createElement: function () {
+    return {
+      width: 0,
+      height: 0,
+      getContext: function () {
+        var grad = { addColorStop: function () {} };
+        return {
+          createLinearGradient: function () { return grad; },
+          createRadialGradient: function () { return grad; },
+          measureText: function (s) { return { width: String(s || '').length * 8 }; },
+          fillRect: function () {}, beginPath: function () {}, moveTo: function () {}, lineTo: function () {},
+          arc: function () {},
+          arcTo: function (x1, y1, x2, y2, r) { if (!(r >= 0)) throw new Error('Negative arcTo radius: ' + r); },
+          closePath: function () {}, fill: function () {},
+          stroke: function () {}, save: function () {}, restore: function () {}, fillText: function () {}, drawImage: function () {}
+        };
+      },
+      toDataURL: function () { drawCalls++; return 'data:image/jpeg;base64,TU9CX0FSVF8=' + drawCalls; }
+    };
+  }
+};
+""" + mix_art_src + """
+var u1 = BeatVaultMixArt.getSyncCoverUrl({ badge: 'MOOD', title: 'Chill', accent: '#10b981', covers: ['https://a/1.jpg'] });
+var u2 = BeatVaultMixArt.getSyncCoverUrl({ badge: 'MOOD', title: 'Chill', accent: '#10b981', covers: ['https://a/2.jpg'] });
+var uClean = BeatVaultMixArt.getSyncCoverUrl({ badge: 'PLAYLIST', title: 'Chill', accent: '#10b981', showLabel: false });
+var uMade = BeatVaultMixArt.getSyncCoverUrl({ badge: 'MIX', title: 'Made For You', accent: '#10b981', size: 110, showLabel: false });
+var cands = BeatVaultMixArt._collectCandidates({ tracks: [{ title: 'Kesariya', artist: 'Arijit' }] });
+console.log(JSON.stringify({ distinctCacheKeys: u1 !== u2 && u1 !== uClean && Boolean(uMade), candsUrl: cands[0] && cands[0].url }));
+"""
+        with tempfile.TemporaryDirectory(prefix="bv_mob_art_") as td:
+            jp = os.path.join(td, "mob_art.js")
+            with open(jp, "w", encoding="utf-8") as jf:
+                jf.write(js_harness)
+            res = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+        parsed = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertTrue(parsed["distinctCacheKeys"], parsed)
+        self.assertIn("/api/cover?title=Kesariya&artist=Arijit&fallback=1", parsed["candsUrl"])
+
 
 if __name__ == "__main__":
     unittest.main()

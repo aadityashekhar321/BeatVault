@@ -149,10 +149,11 @@ class AppAPI:
         from urllib.parse import urljoin
         max_bytes = 10 * 1024 * 1024
         cur_url = str(remote_url or "").strip()
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"}
         for _ in range(4):
             if not self._is_safe_remote_cover_url(cur_url):
                 return None
-            resp = requests.get(cur_url, timeout=timeout, stream=True, allow_redirects=False)
+            resp = requests.get(cur_url, timeout=timeout, stream=True, allow_redirects=False, headers=headers)
             try:
                 code = getattr(resp, "status_code", 0)
                 if isinstance(code, int) and code in (301, 302, 303, 307, 308):

@@ -3134,8 +3134,9 @@ class DiscoverService:
                 local_by_artist.setdefault(pl, []).append(lt)
                 prev_name, prev_cnt, prev_cov = local_artist_counts.get(pl, (part, 0, ""))
                 cov_cand = str(lt.get("cover_url") or "")
-                if not prev_cov and cov_cand and "icon_" not in cov_cand and not cov_cand.startswith("/api/cover"):
-                    prev_cov = cov_cand
+                if cov_cand and "icon_" not in cov_cand:
+                    if not prev_cov or (prev_cov.startswith("/api/cover") and not cov_cand.startswith("/api/cover")):
+                        prev_cov = cov_cand
                 local_artist_counts[pl] = (prev_name, prev_cnt + 1, prev_cov)
 
         cache_key = (

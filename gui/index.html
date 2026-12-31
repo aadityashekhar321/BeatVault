@@ -7184,6 +7184,9 @@
             this.loadFreshRadar(Boolean(forceRefresh)),
             this.loadHomePlaylists(Boolean(forceRefresh)),
           ]);
+          if (typeof this._prewarmAllMoodCovers === 'function') {
+            setTimeout(() => { try { this._prewarmAllMoodCovers(); } catch (_) {} }, 450);
+          }
         } finally {
           if (refBtn) {
             refBtn.disabled = false;
@@ -7297,7 +7300,9 @@
           const prev = map.get(lower);
           if (prev) {
             prev.score += weight;
-            if (!prev.cover_url && coverUrl) prev.cover_url = coverUrl;
+            if (coverUrl && (!prev.cover_url || (prev.cover_url.includes('/api/cover') && !coverUrl.includes('/api/cover')))) {
+              prev.cover_url = coverUrl;
+            }
             if (!prev.genre && genre) prev.genre = genre;
           } else {
             map.set(lower, { name: clean, cover_url: coverUrl || '', genre: genre || '', subtitle: genre || 'Artist Hub', score: weight });
@@ -7485,14 +7490,14 @@
         const accent = /^#[0-9a-f]{3,8}$/i.test(String(opts.accent || '')) ? opts.accent : '#10b981';
         const badgeText = String(opts.badge || 'MIX');
         const syncArt = opts.cover_url || (window.BeatVaultMixArt
-          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: badgeText, title: opts.title, accent, covers, size: 220 })
+          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: badgeText, title: opts.title, accent, tracks, covers, size: 220 })
           : (covers[0] || '../assets/icon_192.png'));
         const isPlaying = Boolean(opts.ctx && App.player && App.player.playbackContext === opts.ctx);
         const dis = tracks.length === 0 ? 'disabled' : '';
         return `
           <article tabindex="0" role="button" onclick="${opts.openExpr}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${opts.openExpr};}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/45' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5 ${opts.pending ? 'opacity-80' : ''}">
             <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-              <img id="${esc(opts.imgId)}" src="${esc(syncArt || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+              <img id="${esc(opts.imgId)}" src="${esc(syncArt)}" alt="" loading="lazy" decoding="async" data-mix-fallback="1" data-cover-badge="${esc(badgeText)}" data-mix-title="${esc(opts.title || 'Playlist')}" data-cover-accent="${esc(accent)}" data-cover-label="1" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
               <span class="bv-dm-badge" style="background:${accent};">${esc(badgeText)}</span>
               <div class="bv-card-actions">
                 <button type="button" onclick="event.stopPropagation(); ${opts.playExpr}" ${dis} class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary disabled:opacity-40" aria-label="Play ${esc(opts.title || 'Playlist')}">
@@ -7699,6 +7704,98 @@
         });
         scored.sort((a, b) => b._pts - a._pts);
         return scored.slice(0, 6).map(({ _pts, ...r }) => r);
+      },
+
+      _getMoodCoverPool(moodKey) {
+        const meta = this.getMoodMeta(moodKey);
+        if (this._moodCache && Array.isArray(this._moodCache[meta.key]) && this._moodCache[meta.key].length) {
+          return this._moodCache[meta.key];
+        }
+        const activeMoodKey = App.state.moodKey || 'chill';
+        if (meta.key === activeMoodKey && Array.isArray(App.state.moodTracks) && App.state.moodTracks.length) {
+          return App.state.moodTracks;
+        }
+        const baseLocal = this.getLocalMoodTracks(meta.key);
+        if (baseLocal.length >= 4) return baseLocal;
+        const kws = meta.kw || [];
+        const combined = [
+          ...baseLocal,
+          ...(App.state.recommendedTracks || []),
+          ...(App.state.homeTrendingTracks || []),
+          ...((App.state.dailyMixes || []).flatMap(m => (m && m.tracks) || [])),
+          ...((App.state.homeChartsPlaylists || []).flatMap(m => (m && m.tracks) || [])),
+          ...((App.state.homeArtistMixes || []).flatMap(m => (m && m.tracks) || [])),
+          ...(App.state.libraryTracks || []).slice(0, 40)
+        ];
+        const out = [];
+        const seen = new Set();
+        const pushUniq = (tr) => {
+          if (!tr || (!tr.cover_data_url && !tr.cover_url && !tr.title)) return;
+          const tk = (App.insights && App.insights._trackIdentityKey) ? App.insights._trackIdentityKey(tr) : String(tr.title || '').toLowerCase();
+          if (!tk || seen.has(tk)) return;
+          seen.add(tk);
+          out.push(tr);
+        };
+        baseLocal.forEach(pushUniq);
+        combined.forEach(tr => {
+          if (out.length >= 8 || !tr) return;
+          const hay = `${tr.title || ''} ${tr.artist || ''} ${tr.album || ''} ${tr.genre || ''} ${tr.mood || ''}`.toLowerCase();
+          if (kws.some(w => hay.includes(w))) pushUniq(tr);
+        });
+        if (out.length < 4 && combined.length) {
+          const moodIdx = ['focus', 'chill', 'workout', 'acoustic', 'party', 'sleep'].indexOf(meta.key);
+          const stride = Math.max(1, moodIdx + 1);
+          for (let i = Math.max(0, moodIdx); out.length < 4 && i < combined.length * 2; i += stride) {
+            pushUniq(combined[i % combined.length]);
+          }
+          for (let i = 0; out.length < 4 && i < combined.length; i++) {
+            pushUniq(combined[i]);
+          }
+        }
+        return out;
+      },
+
+      async _prewarmAllMoodCovers() {
+        if (this._moodPrewarming) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const now = Date.now();
+        if (this._moodPrewarmedAt && (now - this._moodPrewarmedAt) < 120000) return;
+        const api = window.pywebview && window.pywebview.api;
+        if (!api || typeof api.get_mood_mix !== 'function') return;
+        this._moodPrewarming = true;
+        this._moodPrewarmedAt = now;
+        this._moodCache = this._moodCache || {};
+        const moodKeys = ['focus', 'chill', 'workout', 'acoustic', 'party', 'sleep'];
+        try {
+          const seeds = this._collectRecommendationSeeds();
+          const reg = App.state.discoverRegion || 'us';
+          for (const mk of moodKeys) {
+            if (this._moodCache[mk] && this._moodCache[mk].length >= 4) continue;
+            if (mk === (App.state.moodKey || 'chill') && Array.isArray(App.state.moodTracks) && App.state.moodTracks.length >= 4) {
+              this._moodCache[mk] = App.state.moodTracks.slice();
+              continue;
+            }
+            try {
+              const res = await api.get_mood_mix(mk, seeds.seedArtists, seeds.seedGenres, Array.from(seeds.excludeTitles), seeds.avoidArtists || [], 18, reg, 0, seeds.artistProfiles || [], 'balanced');
+              if (res && res.success && Array.isArray(res.tracks) && res.tracks.length) {
+                const vis = (App.taste && App.taste.filterVisibleTracks) ? App.taste.filterVisibleTracks(res.tracks) : res.tracks;
+                if (vis.length) {
+                  this._moodCache[mk] = vis.slice(0, 48);
+                  const meta = this.getMoodMeta(mk);
+                  const subEl = document.getElementById(`homeMoodCardSub_${mk}`);
+                  if (subEl && subEl.isConnected) subEl.textContent = `${this._moodCache[mk].length} ready · ${meta.subtitle}`;
+                  if (window.BeatVaultMixArt) {
+                    const covs = this._moodCache[mk].map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+                    window.BeatVaultMixArt.hydrateEl(`homeMoodCardArt_${mk}`, { badge: meta.badge, title: meta.title, accent: meta.accent, tracks: this._moodCache[mk], covers: covs, size: 220 });
+                  }
+                }
+              }
+            } catch (_) {}
+            await new Promise(r => setTimeout(r, 280));
+          }
+        } finally {
+          this._moodPrewarming = false;
+        }
       },
 
       selectMood(moodKey) {
@@ -8927,13 +9024,13 @@
             const pl = (App.state.playlists || []).find(x => x && x.id === p.key);
             if (pl) {
               const covHtml = (App.playlists && App.playlists.renderCoverHtml)
-                ? App.playlists.renderCoverHtml(pl.tracks || [], 'text-primary text-[22px]', pl.cover_url || '')
+                ? App.playlists.renderCoverHtml(pl.tracks || [], 'text-primary text-[22px]', pl.cover_url || '', { title: pl.name, badge: 'PLAYLIST', size: 120, showLabel: false })
                 : `<span class="material-symbols-outlined text-primary">queue_music</span>`;
               artHtml = `<div class="bv-shortcut-art">${covHtml}</div>`;
               isPinActive = Boolean(App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === pl.id);
             }
           } else if (window.BeatVaultMixArt) {
-            const pinCov = window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'PINNED', title: p.title, accent: acc, size: 120 });
+            const pinCov = window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'PINNED', title: p.title, accent: acc, size: 120, showLabel: false });
             if (pinCov) artHtml = `<div class="bv-shortcut-art"><img src="${esc(pinCov)}" alt="" class="w-full h-full object-cover"/></div>`;
           }
           tiles.push(`
@@ -9002,12 +9099,16 @@
         }
 
         // 3. Made For You Shortcut
+        const madeScSync = window.BeatVaultMixArt
+          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'MIX', title: 'Made For You', accent: '#10b981', tracks: recTracks, size: 120, showLabel: false })
+          : '';
+        const madeScImg = (recTracks[0] && (recTracks[0].cover_data_url || recTracks[0].cover_url)) || madeScSync;
         tiles.push(`
           <article class="bv-shortcut-card ${App.player && App.player.playbackContext === 'recommended' ? 'is-active-shortcut' : ''}">
             <button type="button" onclick="${recTracks.length ? 'App.discover.playRecommended(0)' : 'App.discover.loadRecommendations(true)'}" class="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer">
               <div class="bv-shortcut-art">
-                ${recTracks[0] && (recTracks[0].cover_url || recTracks[0].cover_data_url)
-                  ? `<img src="${esc(recTracks[0].cover_data_url || recTracks[0].cover_url)}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
+                ${madeScImg
+                  ? `<img id="homeScMadeArt" src="${esc(madeScImg)}" alt="" data-mix-fallback="1" data-cover-badge="MIX" data-mix-title="Made For You" data-cover-accent="#10b981" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
                   : `<span class="material-symbols-outlined text-[24px] text-primary">auto_awesome</span>`}
               </div>
               <div class="flex-1 min-w-0">
@@ -9022,12 +9123,16 @@
         `);
 
         // 4. Time-of-Day Mix Shortcut
+        const tmScSync = window.BeatVaultMixArt
+          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'VIBE', title: App.state.timeMixTitle || 'Time Vibe Mix', accent: '#06b6d4', tracks: tmTracks, size: 120, showLabel: false })
+          : '';
+        const tmScImg = (tmTracks[0] && (tmTracks[0].cover_data_url || tmTracks[0].cover_url)) || tmScSync;
         tiles.push(`
           <article class="bv-shortcut-card ${App.player && App.player.playbackContext === 'time_mix' ? 'is-active-shortcut' : ''}">
             <button type="button" onclick="${tmTracks.length ? 'App.discover.playTimeMix(0)' : 'App.discover.loadTimeOfDayMix(true)'}" class="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer">
               <div class="bv-shortcut-art">
-                ${tmTracks[0] && (tmTracks[0].cover_url || tmTracks[0].cover_data_url)
-                  ? `<img src="${esc(tmTracks[0].cover_data_url || tmTracks[0].cover_url)}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
+                ${tmScImg
+                  ? `<img id="homeScTimeArt" src="${esc(tmScImg)}" alt="" data-mix-fallback="1" data-cover-badge="VIBE" data-mix-title="${esc(App.state.timeMixTitle || 'Time Vibe Mix')}" data-cover-accent="#06b6d4" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
                   : `<span class="material-symbols-outlined text-[24px] text-secondary">${esc(App.state.timeMixIcon || 'schedule')}</span>`}
               </div>
               <div class="flex-1 min-w-0">
@@ -9047,7 +9152,7 @@
         if (unpinnedPl && unpinnedPlIdx >= 0) {
           const pTracks = unpinnedPl.tracks || [];
           const covHtml = (App.playlists && App.playlists.renderCoverHtml)
-            ? App.playlists.renderCoverHtml(pTracks, 'text-primary text-[22px]', unpinnedPl.cover_url || '')
+            ? App.playlists.renderCoverHtml(pTracks, 'text-primary text-[22px]', unpinnedPl.cover_url || '', { title: unpinnedPl.name, badge: 'PLAYLIST', size: 120, showLabel: false })
             : `<span class="material-symbols-outlined text-primary">queue_music</span>`;
           const isPlActive = Boolean(App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === unpinnedPl.id);
           tiles.push(`
@@ -9065,10 +9170,13 @@
             </article>
           `);
         } else {
+          const newScArt = window.BeatVaultMixArt
+            ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'CREATE', title: 'New Playlist', accent: '#10b981', size: 120, showLabel: false })
+            : '';
           tiles.push(`
             <article class="bv-shortcut-card">
               <button type="button" onclick="App.playlists.openCreateModal()" class="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer">
-                <div class="bv-shortcut-art"><span class="material-symbols-outlined text-[24px] text-primary">playlist_add</span></div>
+                <div class="bv-shortcut-art">${newScArt ? `<img src="${esc(newScArt)}" alt="" class="w-full h-full object-cover"/>` : `<span class="material-symbols-outlined text-[24px] text-primary">playlist_add</span>`}</div>
                 <div class="flex-1 min-w-0">
                   <div class="text-xs font-bold text-on-surface truncate">New Playlist</div>
                   <div class="text-[11px] text-on-surface-variant truncate">Mix online &amp; offline songs</div>
@@ -9080,12 +9188,16 @@
 
         // 6. Offline Vault Mix Shortcut
         const firstVault = libTracks[0] || null;
+        const vaultScSync = window.BeatVaultMixArt
+          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'VAULT', title: 'Offline Vault', accent: '#8b5cf6', tracks: libTracks.slice(0, 6), size: 120, showLabel: false })
+          : '';
+        const vaultScImg = (firstVault && ((App.ui && App.ui.resolveCoverUrl) ? App.ui.resolveCoverUrl(firstVault, firstVault) : (firstVault.cover_data_url || firstVault.cover_url))) || vaultScSync;
         tiles.push(`
           <article class="bv-shortcut-card ${App.player && App.player.playbackContext === 'library' ? 'is-active-shortcut' : ''}">
             <button type="button" onclick="${libTracks.length ? 'App.library.shuffleAll(true)' : "App.nav.goTo('discover')"}" class="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer">
               <div class="bv-shortcut-art">
-                ${firstVault && (firstVault.cover_data_url || firstVault.cover_url)
-                  ? `<img src="${esc(firstVault.cover_data_url || firstVault.cover_url)}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
+                ${vaultScImg
+                  ? `<img id="homeScVaultArt" src="${esc(vaultScImg)}" alt="" data-mix-fallback="1" data-cover-badge="VAULT" data-mix-title="Offline Vault" data-cover-accent="#8b5cf6" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`
                   : `<span class="material-symbols-outlined text-[24px] text-secondary">library_music</span>`}
               </div>
               <div class="flex-1 min-w-0">
@@ -9100,6 +9212,11 @@
         `);
 
         grid.innerHTML = tiles.slice(0, 6).join('');
+        if (window.BeatVaultMixArt) {
+          if (recTracks.length) window.BeatVaultMixArt.hydrateEl('homeScMadeArt', { badge: 'MIX', title: 'Made For You', accent: '#10b981', tracks: recTracks.slice(0, 6), size: 120, showLabel: false });
+          if (tmTracks.length) window.BeatVaultMixArt.hydrateEl('homeScTimeArt', { badge: 'VIBE', title: App.state.timeMixTitle || 'Time Vibe Mix', accent: '#06b6d4', tracks: tmTracks.slice(0, 6), size: 120, showLabel: false });
+          if (libTracks.length) window.BeatVaultMixArt.hydrateEl('homeScVaultArt', { badge: 'VAULT', title: 'Offline Vault', accent: '#8b5cf6', tracks: libTracks.slice(0, 6), size: 120, showLabel: false });
+        }
       },
 
       renderHome() {
@@ -9224,10 +9341,11 @@
             })).join('');
             if (window.BeatVaultMixArt) {
               madePlaylists.forEach((pl, idx) => {
-                const covers = (pl.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
-                if (!pl.cover_url && covers.length) {
+                const tracks = pl.tracks || [];
+                const covers = tracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+                if (!pl.cover_url) {
                   const acc = /^#[0-9a-f]{3,8}$/i.test(String(pl.accent || '')) ? pl.accent : '#10b981';
-                  window.BeatVaultMixArt.hydrateEl(`homeMadePlArt_${idx}`, { badge: pl.badge, title: pl.title, accent: acc, covers, size: 220 });
+                  window.BeatVaultMixArt.hydrateEl(`homeMadePlArt_${idx}`, { badge: pl.badge, title: pl.title, accent: acc, tracks, covers, size: 220 });
                 }
               });
             }
@@ -9244,12 +9362,19 @@
         }
         if (artistsGrid && favArtists.length > 0) {
           artistsGrid.innerHTML = favArtists.map(a => {
-            const cov = a.cover_url || '../assets/icon_192.png';
+            const rawCov = a.cover_url || '';
+            const resCov = (App.ui && typeof App.ui.resolveCoverUrl === 'function')
+              ? App.ui.resolveCoverUrl(rawCov, { title: a.name, artist: a.name })
+              : rawCov;
+            const genArt = (window.BeatVaultMixArt && (!resCov || resCov.includes('icon_192')))
+              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'ARTIST', title: a.name, accent: '#10b981', size: 180, showLabel: false })
+              : '';
+            const cov = (resCov && !resCov.includes('icon_192')) ? resCov : (genArt || '../assets/icon_192.png');
             const sub = a.subtitle || a.genre || 'Artist Hub';
             return `
               <article tabindex="0" role="button" data-artist="${esc(a.name)}" onclick="if(App.artistHub) App.artistHub.open(this.dataset.artist)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); if(App.artistHub) App.artistHub.open(this.dataset.artist);}" class="bv-artist-circle-card group bg-surface-container-low/60 hover:bg-surface-container-high rounded-2xl p-3 border border-white/5 hover:border-white/15 cursor-pointer transition-all flex flex-col items-center gap-2.5 text-center">
                 <div class="bv-artist-avatar-wrap">
-                  <img src="${esc(cov)}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                  <img src="${esc(cov)}" alt="" loading="lazy" decoding="async" data-cover-title="${esc(a.name)}" data-cover-artist="${esc(a.name)}" data-mix-fallback="1" data-cover-badge="ARTIST" data-mix-title="${esc(a.name)}" data-cover-accent="#10b981" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
                   <button type="button" data-artist="${esc(a.name)}" onclick="event.stopPropagation(); App.discover.playArtistEssentials(this.dataset.artist)" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity cursor-pointer" aria-label="Play essentials from ${esc(a.name)}">
                     <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
                   </button>
@@ -9384,10 +9509,11 @@
               const fmt = (t.quality && String(t.quality).toUpperCase().includes('FLAC')) ? 'FLAC' : 'MP3';
               const liked = App.player && App.player.isTrackLiked ? App.player.isTrackLiked(t) : false;
               const safeFp = esc(t.file_path || t.destination_file || '').replace(/'/g, '&#39;');
+              const libCov = (App.ui && App.ui.resolveCoverUrl) ? App.ui.resolveCoverUrl(t, t) : (t.cover_data_url || t.cover_url || '');
               return `
                 <article tabindex="0" role="button" data-ctx-src="home_lib" data-ctx-idx="${idx}" onclick="App.library.playTrackByPathOrIdx('${safeFp}', ${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.library.playTrackByPathOrIdx('${safeFp}', ${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
                   <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-                    <img src="${esc(t.cover_data_url || t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                    <img src="${esc(libCov || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" data-cover-title="${esc(t.title || '')}" data-cover-artist="${esc(t.artist || '')}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
                     <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-mono font-bold ${fmt === 'FLAC' ? 'text-primary' : 'text-on-surface-variant'}">${fmt}</span>
                     <div class="bv-card-actions">
                       <button type="button" onclick="event.stopPropagation(); App.player.toggleFavorite(App.state.libraryTracks[${idx}])" class="w-8 h-8 rounded-full bg-surface-container-lowest/90 hover:bg-surface ${liked ? 'text-primary' : 'text-on-surface'} flex items-center justify-center shadow-lg" title="Favorite" aria-pressed="${liked}">
@@ -9424,23 +9550,24 @@
             }
           } else {
             dmGrid.innerHTML = dmList.map((m, idx) => {
-              const covers = (m.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+              const tracks = m.tracks || [];
+              const covers = tracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
               const accent = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#10b981';
               const syncArt = window.BeatVaultMixArt
-                ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, covers, size: 160 })
+                ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, tracks, covers, size: 160 })
                 : (covers[0] || '../assets/icon_192.png');
               const isPlayingMix = Boolean(App.player && App.player.playbackContext === m.id);
               return `
                 <article class="bv-daily-mix-card" style="--dm-accent:${accent};--dm-tint:${accent}22;">
                   <button type="button" onclick="App.discover.openMixPreview('daily', ${idx})" class="flex-1 min-w-0 flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer">
                     <div class="bv-dm-cover-wrap">
-                      <img id="homeDmArt_${idx}" src="${esc(syncArt || covers[0] || '../assets/icon_192.png')}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>
+                      <img id="homeDmArt_${idx}" src="${esc(syncArt)}" alt="" data-mix-fallback="1" data-cover-badge="MIX 0${m.number || (idx + 1)}" data-mix-title="${esc(m.vibe_label || m.title || `Daily Mix ${idx + 1}`)}" data-cover-accent="${esc(accent)}" data-cover-label="1" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>
                       <span class="bv-dm-badge">MIX 0${m.number || (idx + 1)}</span>
                     </div>
                     <div class="flex-1 min-w-0">
                       <div class="text-sm font-extrabold text-on-surface truncate">${esc(m.title || `Daily Mix ${idx + 1}`)}</div>
                       <div class="text-[11px] font-semibold text-primary truncate">${esc(m.vibe_label || 'Personalized Blend')}${m.mix_role_label ? ` · <span class="text-on-surface-variant font-medium">${esc(m.mix_role_label)}</span>` : ''}</div>
-                      <div class="text-[11px] text-on-surface-variant truncate mt-0.5">${esc(m.subtitle || `${(m.tracks || []).length} tracks`)}</div>
+                      <div class="text-[11px] text-on-surface-variant truncate mt-0.5">${esc(m.subtitle || `${tracks.length} tracks`)}</div>
                     </div>
                   </button>
                   <button type="button" onclick="event.stopPropagation(); App.discover.playDailyMix(${idx})" class="bv-dm-play-fab cursor-pointer" aria-label="Play ${esc(m.title || `Daily Mix ${idx + 1}`)}">
@@ -9451,9 +9578,10 @@
             }).join('');
             if (window.BeatVaultMixArt) {
               dmList.forEach((m, idx) => {
-                const covers = (m.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+                const tracks = m.tracks || [];
+                const covers = tracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
                 const accent = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#10b981';
-                window.BeatVaultMixArt.hydrateEl(`homeDmArt_${idx}`, { badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, covers, size: 160 });
+                window.BeatVaultMixArt.hydrateEl(`homeDmArt_${idx}`, { badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, tracks, covers, size: 160 });
               });
             }
           }
@@ -9498,19 +9626,18 @@
         if (moodGrid) {
           moodGrid.innerHTML = moodKeys.map(mk => {
             const meta = this.getMoodMeta(mk);
-            const cachedPool = (this._moodCache && Array.isArray(this._moodCache[mk]) && this._moodCache[mk].length)
-              ? this._moodCache[mk]
-              : (mk === activeMoodKey ? activeMoodPool : this.getLocalMoodTracks(mk));
+            const cachedPool = this._getMoodCoverPool ? this._getMoodCoverPool(mk) : this.getLocalMoodTracks(mk);
             const covers = cachedPool.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
             const syncArt = window.BeatVaultMixArt
-              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: meta.badge, title: meta.title, accent: meta.accent, covers, size: 220 })
+              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: meta.badge, title: meta.title, accent: meta.accent, tracks: cachedPool, covers, size: 220 })
               : (covers[0] || '../assets/icon_192.png');
             const isMoodPlaying = Boolean(App.player && App.player.playbackContext === `mood_${mk}`);
-            const subTxt = cachedPool.length ? `${cachedPool.length} ready · ${meta.subtitle}` : meta.subtitle;
+            const apiReady = (this._moodCache && Array.isArray(this._moodCache[mk])) ? this._moodCache[mk].length : (mk === activeMoodKey ? activeMoodPool.length : this.getLocalMoodTracks(mk).length);
+            const subTxt = apiReady ? `${apiReady} ready · ${meta.subtitle}` : meta.subtitle;
             return `
               <article tabindex="0" role="button" onclick="App.discover.openMoodCardMix('${mk}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.openMoodCardMix('${mk}');}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isMoodPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
                 <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-                  <img id="homeMoodCardArt_${mk}" src="${esc(syncArt || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                  <img id="homeMoodCardArt_${mk}" src="${esc(syncArt)}" alt="" loading="lazy" decoding="async" data-mix-fallback="1" data-cover-badge="${esc(meta.badge)}" data-mix-title="${esc(meta.title)}" data-cover-accent="${esc(meta.accent)}" data-cover-label="1" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
                   <span class="bv-dm-badge" style="background:${meta.accent};">${esc(meta.badge)}</span>
                   <div class="bv-card-actions">
                     <button type="button" onclick="event.stopPropagation(); App.discover.playMoodCardMix('${mk}')" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" aria-label="Play ${esc(meta.title)}">
@@ -9520,7 +9647,7 @@
                 </div>
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold ${isMoodPlaying ? 'text-primary' : 'text-on-surface'} truncate">${esc(meta.title)}</div>
-                  <div class="text-[11px] text-on-surface-variant line-clamp-2 mt-0.5 leading-snug">${esc(subTxt)}</div>
+                  <div id="homeMoodCardSub_${mk}" class="text-[11px] text-on-surface-variant line-clamp-2 mt-0.5 leading-snug">${esc(subTxt)}</div>
                 </div>
               </article>
             `;
@@ -9528,13 +9655,9 @@
           if (window.BeatVaultMixArt) {
             moodKeys.forEach(mk => {
               const meta = this.getMoodMeta(mk);
-              const cachedPool = (this._moodCache && Array.isArray(this._moodCache[mk]) && this._moodCache[mk].length)
-                ? this._moodCache[mk]
-                : (mk === activeMoodKey ? activeMoodPool : this.getLocalMoodTracks(mk));
+              const cachedPool = this._getMoodCoverPool ? this._getMoodCoverPool(mk) : this.getLocalMoodTracks(mk);
               const covers = cachedPool.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
-              if (covers.length) {
-                window.BeatVaultMixArt.hydrateEl(`homeMoodCardArt_${mk}`, { badge: meta.badge, title: meta.title, accent: meta.accent, covers, size: 220 });
-              }
+              window.BeatVaultMixArt.hydrateEl(`homeMoodCardArt_${mk}`, { badge: meta.badge, title: meta.title, accent: meta.accent, tracks: cachedPool, covers, size: 220 });
             });
           }
         }
@@ -9612,11 +9735,10 @@
           })).join('');
           if (window.BeatVaultMixArt) {
             combinedArtistPls.forEach((pl, idx) => {
-              const covers = (pl.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
-              if (covers.length) {
-                const acc = /^#[0-9a-f]{3,8}$/i.test(String(pl.accent || '')) ? pl.accent : '#10b981';
-                window.BeatVaultMixArt.hydrateEl(`homeBecausePlArt_${idx}`, { badge: pl.badge, title: pl.title, accent: acc, covers, size: 220 });
-              }
+              const tracks = pl.tracks || [];
+              const covers = tracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+              const acc = /^#[0-9a-f]{3,8}$/i.test(String(pl.accent || '')) ? pl.accent : '#10b981';
+              window.BeatVaultMixArt.hydrateEl(`homeBecausePlArt_${idx}`, { badge: pl.badge, title: pl.title, accent: acc, tracks, covers, size: 220 });
             });
           }
         }
@@ -9647,11 +9769,10 @@
             })).join('');
             if (window.BeatVaultMixArt) {
               chartPls.forEach((m, idx) => {
-                const covers = (m.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
-                if (covers.length) {
-                  const acc = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#06b6d4';
-                  window.BeatVaultMixArt.hydrateEl(`homeChartPlArt_${idx}`, { badge: m.badge || 'CHARTS', title: m.title || 'Charts', accent: acc, covers, size: 220 });
-                }
+                const tracks = m.tracks || [];
+                const covers = tracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+                const acc = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#06b6d4';
+                window.BeatVaultMixArt.hydrateEl(`homeChartPlArt_${idx}`, { badge: m.badge || 'CHARTS', title: m.title || 'Charts', accent: acc, tracks, covers, size: 220 });
               });
             }
           }
@@ -9678,13 +9799,13 @@
             const pool = this.getSmartVaultTracks(def.rule);
             const covers = pool.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
             const syncArt = window.BeatVaultMixArt
-              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: def.badge, title: def.title, accent: def.accent, covers, size: 220 })
+              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: def.badge, title: def.title, accent: def.accent, tracks: pool, covers, size: 220 })
               : (covers[0] || '../assets/icon_192.png');
             const isSvPlaying = Boolean(App.player && App.player.playbackContext === `smart_vault_${def.rule}`);
             return `
               <article tabindex="0" role="button" onclick="App.discover.openSmartVaultCardMix('${def.rule}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.openSmartVaultCardMix('${def.rule}');}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isSvPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5 ${pool.length === 0 ? 'opacity-65' : ''}">
                 <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-                  <img id="homeSvCardArt_${def.rule}" src="${esc(syncArt || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+                  <img id="homeSvCardArt_${def.rule}" src="${esc(syncArt)}" alt="" loading="lazy" decoding="async" data-mix-fallback="1" data-cover-badge="${esc(def.badge)}" data-mix-title="${esc(def.title)}" data-cover-accent="${esc(def.accent)}" data-cover-label="1" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
                   <span class="bv-dm-badge" style="background:${def.accent};">${esc(def.badge)}</span>
                   <div class="bv-card-actions">
                     <button type="button" onclick="event.stopPropagation(); App.discover.playSmartVaultRuleMix('${def.rule}')" ${pool.length === 0 ? 'disabled' : ''} class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary disabled:opacity-40" aria-label="Play ${esc(def.title)}">
@@ -9703,8 +9824,8 @@
             svDefs.forEach(def => {
               const pool = this.getSmartVaultTracks(def.rule);
               const covers = pool.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
-              if (covers.length) {
-                window.BeatVaultMixArt.hydrateEl(`homeSvCardArt_${def.rule}`, { badge: def.badge, title: def.title, accent: def.accent, covers, size: 220 });
+              if (pool.length) {
+                window.BeatVaultMixArt.hydrateEl(`homeSvCardArt_${def.rule}`, { badge: def.badge, title: def.title, accent: def.accent, tracks: pool, covers, size: 220 });
               }
             });
           }
@@ -9906,11 +10027,7 @@
         if (!pool.length || !App.playlists) return;
         const isRw = App.state.repeatTab === 'rewind';
         const name = isRw ? 'Repeat Rewind Mix' : 'On Repeat Mix';
-        const covers = pool.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
-        const covUrl = window.BeatVaultMixArt
-          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: isRw ? 'REWIND' : 'ON REPEAT', title: name, accent: '#10b981', covers, size: 220 })
-          : '';
-        const pl = App.playlists.create(name, { silent: true, initialTracks: pool, cover_url: covUrl || '' });
+        const pl = App.playlists.create(name, { silent: true, initialTracks: pool });
         App.ui.showToast(`Saved ${pool.length} songs to "${pl.name}"`, 'success');
       },
 
@@ -10203,12 +10320,12 @@
         const tracks = mix.tracks || [];
         if (artWrap) {
           const covers = tracks.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
-          const syncCov = window.BeatVaultMixArt
-            ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || mix.vibe_label || 'MIX', title: mix.title, accent: mix.accent || '#10b981', covers, size: 220 })
-            : ((covers[0]) || '../assets/icon_192.png');
-          artWrap.innerHTML = `<img id="autoMixModalArtImg" src="${esc(syncCov || covers[0] || '../assets/icon_192.png')}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
-          if (window.BeatVaultMixArt) {
-            window.BeatVaultMixArt.hydrateEl('autoMixModalArtImg', { badge: mix.badge || mix.vibe_label || 'MIX', title: mix.title, accent: mix.accent || '#10b981', covers, size: 220 });
+          const syncCov = mix.cover_url || (window.BeatVaultMixArt
+            ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || mix.vibe_label || 'MIX', title: mix.title, accent: mix.accent || '#10b981', tracks, covers, size: 220 })
+            : ((covers[0]) || '../assets/icon_192.png'));
+          artWrap.innerHTML = `<img id="autoMixModalArtImg" src="${esc(syncCov || '../assets/icon_192.png')}" alt="" data-mix-fallback="1" data-cover-badge="${esc(mix.badge || 'MIX')}" data-mix-title="${esc(mix.title || 'Mix Preview')}" data-cover-accent="${esc(mix.accent || '#10b981')}" data-cover-label="1" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
+          if (window.BeatVaultMixArt && !mix.cover_url) {
+            window.BeatVaultMixArt.hydrateEl('autoMixModalArtImg', { badge: mix.badge || mix.vibe_label || 'MIX', title: mix.title, accent: mix.accent || '#10b981', tracks, covers, size: 220 });
           }
         }
         if (kicker) kicker.textContent = mix.vibe_label || 'Auto-Generated Mix';
@@ -10267,22 +10384,11 @@
         const mix = this._previewMix;
         const pool = (mix && mix.tracks) ? mix.tracks : [];
         if (!pool.length || !App.playlists) return;
-        const covers = pool.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
-        let covUrl = '';
-        if (window.BeatVaultMixArt) {
-          covUrl = await window.BeatVaultMixArt.getEnhancedCoverUrl({
-            badge: mix.badge || mix.vibe_label || 'MIX',
-            title: mix.title || 'BeatVault Mix',
-            accent: mix.accent || '#10b981',
-            covers,
-            size: 220
-          }).catch(() => '') || window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || 'MIX', title: mix.title, accent: mix.accent || '#10b981', size: 220 });
-        }
         const pl = App.playlists.create(mix.title || 'BeatVault Daily Mix', {
           description: mix.subtitle || mix.vibe_label || '',
           silent: true,
           initialTracks: pool,
-          cover_url: covUrl || ''
+          cover_url: mix.cover_url || ''
         });
         const dlg = document.getElementById('autoMixModal');
         if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
@@ -10341,10 +10447,11 @@
           : (saved
             ? `<span class="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/70 backdrop-blur-sm border border-primary/40 text-primary flex items-center justify-center" title="Saved offline in Vault"><span class="material-symbols-outlined text-[13px]">download_done</span></span>`
             : '');
+        const resolvedCov = (App.ui && App.ui.resolveCoverUrl) ? App.ui.resolveCoverUrl(t, t) : (t.cover_data_url || t.cover_url || '');
         return `
           <article tabindex="0" role="button" data-ctx-src="${playMethod}" data-ctx-idx="${idx}" onclick="App.discover.${playMethod}(${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.${playMethod}(${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3 border ${isPlaying ? 'border-primary/40' : 'border-white/5 hover:border-white/15'} cursor-pointer transition-all flex flex-col gap-2.5">
             <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest">
-              <img src="${esc(t.cover_url || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
+              <img src="${esc(resolvedCov || '../assets/icon_192.png')}" alt="" loading="lazy" decoding="async" data-cover-title="${esc(t.title || '')}" data-cover-artist="${esc(t.artist || '')}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="App.ui.fallbackImage(this)"/>
               ${rankPill}
               ${dlBadge}
               <div class="bv-card-actions">
@@ -11415,6 +11522,18 @@
     window.BeatVaultMixArt = {
       _cache: new Map(),
       _pending: new Map(),
+      _rev: 0,
+
+      _palettes: [
+        ['#065f46', '#10b981', '#0d9488'], // Emerald -> Teal
+        ['#4c1d95', '#8b5cf6', '#ec4899'], // Violet -> Pink
+        ['#1e3a8a', '#3b82f6', '#06b6d4'], // Cobalt -> Cyan
+        ['#881337', '#e11d48', '#f59e0b'], // Rose -> Amber
+        ['#78350f', '#f59e0b', '#10b981'], // Amber -> Emerald
+        ['#312e81', '#6366f1', '#14b8a6'], // Indigo -> Teal
+        ['#701a75', '#d946ef', '#6366f1'], // Magenta -> Indigo
+        ['#14532d', '#22c55e', '#0ea5e9'], // Forest -> Sky
+      ],
 
       _hash(str) {
         let h = 2166136261;
@@ -11426,174 +11545,461 @@
         return h >>> 0;
       },
 
+      _coverBase() {
+        const appRef = (typeof App !== 'undefined') ? App : (window.App || null);
+        return String((appRef && appRef.library && appRef.library._coverBaseUrl) || '').trim()
+          || ((typeof window !== 'undefined' && window.location && window.location.protocol && window.location.protocol.startsWith('http')) ? window.location.origin : '');
+      },
+
+      _collectCandidates(opts = {}) {
+        const out = [];
+        const seen = new Set();
+        const pushEntry = (rawUrl, trackObj = null) => {
+          const t = (trackObj && typeof trackObj === 'object') ? trackObj : null;
+          let u = String(rawUrl || (t && (t.cover_data_url || t.cover_url || t.cover || t.thumbnail)) || '').trim();
+          if (u && (u.includes('icon_192') || u.includes('icon-192') || u.startsWith('data:image/svg+xml'))) u = '';
+          let resolved = u;
+          try {
+            const appRef = (typeof App !== 'undefined') ? App : (window.App || null);
+            if (appRef && appRef.ui && typeof appRef.ui.resolveCoverUrl === 'function') {
+              resolved = appRef.ui.resolveCoverUrl(u, t) || u;
+            }
+          } catch (_) {}
+          if (!resolved || resolved.includes('icon_192') || resolved.includes('icon-192') || resolved.startsWith('data:image/svg+xml')) return;
+          if (seen.has(resolved)) return;
+          seen.add(resolved);
+          out.push({
+            url: resolved,
+            title: t ? String(t.title || '').trim() : '',
+            artist: t ? String(t.artist || '').trim() : '',
+          });
+        };
+        if (Array.isArray(opts.covers)) {
+          opts.covers.forEach(c => {
+            if (c && typeof c === 'object') pushEntry(c.cover_data_url || c.cover_url || c.cover || c.thumbnail || '', c);
+            else pushEntry(c, null);
+          });
+        }
+        if (Array.isArray(opts.tracks)) {
+          opts.tracks.forEach(t => pushEntry('', t));
+        }
+        return out.slice(0, 8);
+      },
+
+      _drawCoverCrop(ctx, im, dx, dy, dw, dh) {
+        const iw = im.naturalWidth || im.width || 0;
+        const ih = im.naturalHeight || im.height || 0;
+        if (!iw || !ih) return;
+        const targetRatio = dw / dh;
+        const srcRatio = iw / ih;
+        let sx = 0, sy = 0, sw = iw, sh = ih;
+        if (srcRatio > targetRatio) {
+          sw = ih * targetRatio;
+          sx = (iw - sw) / 2;
+        } else if (srcRatio < targetRatio) {
+          sh = iw / targetRatio;
+          sy = (ih - sh) / 2;
+        }
+        ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh);
+      },
+
+      _wrapLines(ctx, text, maxWidth, maxLines = 2) {
+        const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+        if (!words.length) return [''];
+        const lines = [];
+        let cur = '';
+        for (let i = 0; i < words.length; i++) {
+          const test = cur ? `${cur} ${words[i]}` : words[i];
+          if (ctx.measureText(test).width <= maxWidth) {
+            cur = test;
+          } else {
+            if (cur) {
+              lines.push(cur);
+              cur = words[i];
+            } else {
+              cur = words[i].slice(0, Math.max(4, Math.floor(words[i].length * maxWidth / Math.max(1, ctx.measureText(words[i]).width)))) + '…';
+              lines.push(cur);
+              cur = '';
+            }
+            if (lines.length === maxLines - 1 && i < words.length) {
+              const rem = cur ? `${cur} ${words.slice(i + 1).join(' ')}`.trim() : words.slice(i + 1).join(' ');
+              if (rem && cur !== rem) {
+                let tail = rem;
+                while (tail.length > 3 && ctx.measureText(tail + '…').width > maxWidth) tail = tail.slice(0, -1);
+                cur = tail.length < rem.length ? (tail + '…') : tail;
+              }
+              break;
+            }
+          }
+        }
+        if (cur && lines.length < maxLines) lines.push(cur);
+        return lines.slice(0, maxLines);
+      },
+
+      _roundRectPath(ctx, x, y, w, h, r) {
+        if (!(w > 0) || !(h > 0)) return;
+        const rad = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2));
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+      },
+
       _drawSyncCanvas(opts = {}) {
-        const size = opts.size || 240;
-        const badge = String(opts.badge || 'BEATVAULT').toUpperCase().slice(0, 14);
-        const title = String(opts.title || 'Custom Mix').slice(0, 26);
-        const accent = /^#[0-9a-f]{3,8}$/i.test(String(opts.accent || '')) ? opts.accent : '#10b981';
-        const seed = this._hash(`${badge}:${title}:${accent}`);
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return '';
-
-        const g = ctx.createLinearGradient(0, 0, size, size);
-        g.addColorStop(0, '#0b101b');
-        g.addColorStop(0.55, '#131b2c');
-        g.addColorStop(1, '#090d16');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, size, size);
-
-        const rg = ctx.createRadialGradient(size * 0.78, size * 0.22, 8, size * 0.75, size * 0.25, size * 0.72);
-        rg.addColorStop(0, accent + 'bb');
-        rg.addColorStop(0.45, accent + '36');
-        rg.addColorStop(1, 'transparent');
-        ctx.fillStyle = rg;
-        ctx.fillRect(0, 0, size, size);
-
-        const rg2 = ctx.createRadialGradient(size * 0.2, size * 0.82, 6, size * 0.22, size * 0.8, size * 0.58);
-        rg2.addColorStop(0, '#8b5cf655');
-        rg2.addColorStop(1, 'transparent');
-        ctx.fillStyle = rg2;
-        ctx.fillRect(0, 0, size, size);
-
-        // Acoustic concentric rings
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-        ctx.lineWidth = 1.5;
-        const cx = size * (0.64 + ((seed % 11) * 0.01));
-        const cy = size * (0.34 + (((seed >> 4) % 9) * 0.01));
-        for (let r = 24; r <= size * 0.72; r += 22) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // Optional crisp equalizer motif strips
-        ctx.save();
-        ctx.fillStyle = accent + '44';
-        const bars = 9;
-        const bw = Math.floor((size * 0.44) / bars);
-        for (let i = 0; i < bars; i++) {
-          const bh = 12 + (((seed >> (i * 2)) % 9) * 5);
-          const bx = 18 + i * (bw + 4);
-          const by = size * 0.56 - bh / 2;
-          ctx.fillRect(bx, by, bw, bh);
-        }
-        ctx.restore();
-
-        // Bottom gradient scrim for crisp readable label
-        const sc = ctx.createLinearGradient(0, size * 0.45, 0, size);
-        sc.addColorStop(0, 'rgba(6,9,15,0)');
-        sc.addColorStop(0.55, 'rgba(6,9,15,0.72)');
-        sc.addColorStop(1, 'rgba(6,9,15,0.95)');
-        ctx.fillStyle = sc;
-        ctx.fillRect(0, 0, size, size);
-
-        // Accent pill badge + bold mix title
-        ctx.fillStyle = accent;
-        ctx.fillRect(16, size - 62, 4, 42);
-        ctx.fillStyle = '#a7f3d0';
-        ctx.font = `700 ${Math.round(size * 0.05)}px Inter, sans-serif`;
-        ctx.fillText(badge, 28, size - 44);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `800 ${Math.round(size * 0.095)}px Inter, sans-serif`;
-        ctx.fillText(title, 28, size - 22);
-
         try {
-          return canvas.toDataURL('image/jpeg', 0.85);
+          const size = Math.max(120, Number(opts.size) || 240);
+          const showLabel = opts.showLabel !== false;
+          const badge = String(opts.badge || 'BEATVAULT').toUpperCase().slice(0, 16);
+          const rawTitle = String(opts.title || 'Custom Mix').trim() || 'Custom Mix';
+          const title = rawTitle.slice(0, 36);
+          const subtitle = String(opts.subtitle || '').trim().slice(0, 28);
+          const accent = /^#[0-9a-f]{3,8}$/i.test(String(opts.accent || '')) ? opts.accent : '#10b981';
+          const seed = this._hash(`${badge}:${title}:${accent}`) >>> 0;
+          const pal = this._palettes[seed % this._palettes.length];
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return '';
+
+          // Vibrant editorial multi-stop gradient base (never dull OLED black)
+          const g = ctx.createLinearGradient(0, 0, size, size);
+          g.addColorStop(0, pal[0]);
+          g.addColorStop(0.52, '#111827');
+          g.addColorStop(1, pal[2] + 'cc');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, size, size);
+
+          // Dual luminous mesh blooms
+          const rg1 = ctx.createRadialGradient(size * 0.82, size * 0.18, 4, size * 0.8, size * 0.2, size * 0.85);
+          rg1.addColorStop(0, accent + 'ee');
+          rg1.addColorStop(0.42, pal[1] + '99');
+          rg1.addColorStop(1, 'transparent');
+          ctx.fillStyle = rg1;
+          ctx.fillRect(0, 0, size, size);
+
+          const rg2 = ctx.createRadialGradient(size * 0.14, size * 0.84, 4, size * 0.16, size * 0.82, size * 0.72);
+          rg2.addColorStop(0, pal[2] + 'bb');
+          rg2.addColorStop(0.5, pal[0] + '55');
+          rg2.addColorStop(1, 'transparent');
+          ctx.fillStyle = rg2;
+          ctx.fillRect(0, 0, size, size);
+
+          // Crisp concentric vinyl grooves + geometric dot sheen
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+          ctx.lineWidth = Math.max(1, size * 0.006);
+          const cx = showLabel ? size * (0.72 + ((seed % 7) * 0.01)) : size * 0.5;
+          const cy = showLabel ? size * (0.34 + (((seed >>> 3) % 7) * 0.01)) : size * 0.46;
+          for (let r = size * 0.11; r <= size * 0.62; r += size * 0.085) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Frosted diagonal gloss highlight
+          ctx.save();
+          const gloss = ctx.createLinearGradient(0, 0, size * 0.7, size * 0.65);
+          gloss.addColorStop(0, 'rgba(255,255,255,0.16)');
+          gloss.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = gloss;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(size * 0.65, 0);
+          ctx.lineTo(0, size * 0.55);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // Crisp equalizer visual motif
+          ctx.save();
+          const bars = 7;
+          const bw = Math.max(3, Math.floor((size * 0.34) / bars));
+          const startX = showLabel ? size * 0.08 : (size - (bars * bw + (bars - 1) * (bw * 0.55))) / 2;
+          const centerY = showLabel ? size * 0.42 : size * 0.46;
+          for (let i = 0; i < bars; i++) {
+            const bh = Math.max(4, size * (0.06 + (((seed >>> (i * 3)) % 7) * 0.028)));
+            const bx = startX + i * (bw * 1.55);
+            const by = centerY - bh / 2;
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.28)' : accent + '99';
+            this._roundRectPath(ctx, bx, by, bw, bh, bw / 2);
+            ctx.fill();
+          }
+          ctx.restore();
+
+          // Top-right crisp emblem badge (vinyl disc)
+          const embR = size * 0.075;
+          const embX = size - embR - size * 0.075;
+          const embY = embR + size * 0.075;
+          ctx.save();
+          ctx.fillStyle = 'rgba(0,0,0,0.34)';
+          ctx.beginPath();
+          ctx.arc(embX, embY, embR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+          ctx.lineWidth = Math.max(1.2, size * 0.008);
+          ctx.stroke();
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.arc(embX, embY, embR * 0.32, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          if (!showLabel) {
+            // Minimalist crisp playlist emblem + title initial watermark at bottom-left
+            const mono = (title.match(/[A-Za-z0-9]/g) || ['B']).slice(0, 2).join('').toUpperCase();
+            ctx.save();
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.font = `800 ${Math.round(size * 0.16)}px Inter, sans-serif`;
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillText(mono, size * 0.08, size * 0.88);
+            ctx.fillStyle = 'rgba(255,255,255,0.68)';
+            ctx.font = `700 ${Math.round(size * 0.055)}px Inter, sans-serif`;
+            const shortTitle = title.length > 18 ? title.slice(0, 17) + '…' : title;
+            ctx.fillText(shortTitle, size * 0.08, size * 0.94);
+            ctx.restore();
+          } else {
+            // Subtle readability scrim at bottom edge
+            const sc = ctx.createLinearGradient(0, size * 0.48, 0, size);
+            sc.addColorStop(0, 'rgba(6,9,15,0)');
+            sc.addColorStop(0.58, 'rgba(6,9,15,0.68)');
+            sc.addColorStop(1, 'rgba(6,9,15,0.92)');
+            ctx.fillStyle = sc;
+            ctx.fillRect(0, 0, size, size);
+
+            // Top-left frosted badge pill
+            ctx.save();
+            const bFont = Math.round(size * 0.048);
+            ctx.font = `800 ${bFont}px Inter, sans-serif`;
+            const bwPill = Math.max(24, Math.min(size * 0.62, ctx.measureText(badge).width + size * 0.09));
+            const bhPill = Math.max(14, size * 0.09);
+            ctx.fillStyle = 'rgba(0,0,0,0.42)';
+            this._roundRectPath(ctx, size * 0.075, size * 0.075, bwPill, bhPill, bhPill / 2);
+            ctx.fill();
+            ctx.strokeStyle = accent + 'aa';
+            ctx.lineWidth = Math.max(1, size * 0.005);
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(badge, size * 0.115, size * 0.075 + bhPill / 2);
+            ctx.restore();
+
+            // Bottom title with accent spine + wrapping
+            const padX = size * 0.075;
+            const titleFontSize = Math.round(size * 0.088);
+            ctx.font = `800 ${titleFontSize}px Inter, sans-serif`;
+            const lines = this._wrapLines(ctx, title, size - padX * 2 - size * 0.06, 2);
+            const lineH = titleFontSize * 1.15;
+            const blockH = Math.max(12, lines.length * lineH + (subtitle ? size * 0.065 : 0));
+            const startY = size - size * 0.08 - blockH + titleFontSize * 0.85;
+
+            ctx.fillStyle = accent;
+            this._roundRectPath(ctx, padX, startY - titleFontSize * 0.78, Math.max(3, size * 0.018), blockH, 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.textBaseline = 'alphabetic';
+            lines.forEach((ln, idx) => {
+              ctx.fillText(ln, padX + size * 0.048, startY + idx * lineH);
+            });
+            if (subtitle) {
+              ctx.fillStyle = 'rgba(226,232,240,0.78)';
+              ctx.font = `600 ${Math.round(size * 0.048)}px Inter, sans-serif`;
+              ctx.fillText(subtitle, padX + size * 0.048, startY + lines.length * lineH + size * 0.02);
+            }
+          }
+
+          return canvas.toDataURL('image/jpeg', 0.86);
         } catch (_) {
           return '';
         }
       },
 
       getSyncCoverUrl(opts = {}) {
-        const key = `${opts.badge || ''}|${opts.title || ''}|${opts.accent || ''}|${(opts.covers || []).slice(0, 4).join(',')}|sync`;
+        const cands = this._collectCandidates(opts).slice(0, 4).map(c => c.url).join(',');
+        const mode = opts.showLabel === false ? 'clean' : 'lbl';
+        const key = `${this._rev}|${mode}|${opts.size || 240}|${opts.badge || ''}|${opts.title || ''}|${opts.subtitle || ''}|${opts.accent || ''}|${cands}|sync`;
         if (this._cache.has(key)) return this._cache.get(key);
         const url = this._drawSyncCanvas(opts);
         if (url) {
-          if (this._cache.size > 48) this._cache.clear();
+          if (this._cache.size > 96) this._cache.clear();
           this._cache.set(key, url);
         }
         return url;
       },
 
+      async _loadImgWithProxy(cand) {
+        const src = String((cand && cand.url) || '').trim();
+        if (!src) return null;
+        const tryLoad = (url, ms = 2600) => new Promise((resolve) => {
+          const im = new Image();
+          if (!/^(data:|blob:|\.\.)/i.test(url)) {
+            im.crossOrigin = 'anonymous';
+          }
+          let done = false;
+          const finish = (val) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve(val);
+          };
+          const timer = setTimeout(() => finish(null), ms);
+          im.onload = () => finish((im.naturalWidth || im.width) > 0 ? im : null);
+          im.onerror = () => finish(null);
+          im.src = url;
+        });
+
+        const direct = await tryLoad(src, 2500);
+        if (direct) return direct;
+
+        const base = this._coverBase();
+        if (base) {
+          const titleParam = cand.title ? `&title=${encodeURIComponent(cand.title)}` : '';
+          const artistParam = cand.artist ? `&artist=${encodeURIComponent(cand.artist)}` : '';
+          if (/^https?:\/\//i.test(src) && !/\/api\/cover\?/i.test(src)) {
+            const proxied = `${base}/api/cover?remote=${encodeURIComponent(src)}&fallback=1${titleParam}${artistParam}`;
+            const pImg = await tryLoad(proxied, 3600);
+            if (pImg) return pImg;
+          }
+          if (cand.title && !/\/api\/cover\?title=/i.test(src)) {
+            const itunesUrl = `${base}/api/cover?title=${encodeURIComponent(cand.title)}${artistParam}&fallback=1`;
+            const iImg = await tryLoad(itunesUrl, 3400);
+            if (iImg) return iImg;
+          }
+        }
+        return null;
+      },
+
       async getEnhancedCoverUrl(opts = {}) {
-        const covers = (opts.covers || []).filter(u => u && !String(u).includes('icon_192')).slice(0, 4);
-        const key = `${opts.badge || ''}|${opts.title || ''}|${opts.accent || ''}|${covers.join(',')}|full`;
+        const candidates = this._collectCandidates(opts);
+        const base = this._coverBase();
+        const mode = opts.showLabel === false ? 'clean' : 'lbl';
+        const candKey = candidates.map(c => c.url).join(',');
+        const key = `${this._rev}|${mode}|${opts.size || 240}|${base}|${opts.badge || ''}|${opts.title || ''}|${opts.subtitle || ''}|${opts.accent || ''}|${candKey}|full`;
         if (this._cache.has(key)) return this._cache.get(key);
         if (this._pending.has(key)) return this._pending.get(key);
+
         const prom = (async () => {
-          const size = opts.size || 240;
-          const base = this.getSyncCoverUrl(opts);
-          if (!covers.length) return base;
-          const loadSafeImg = (src) => new Promise((resolve) => {
-            const im = new Image();
-            if (!src.startsWith('data:') && !src.startsWith('http://127.0.0.1:') && !src.startsWith('http://localhost:') && !src.startsWith('../')) {
-              im.crossOrigin = 'anonymous';
-            }
-            const timer = setTimeout(() => resolve(null), 2200);
-            im.onload = () => { clearTimeout(timer); resolve(im); };
-            im.onerror = () => { clearTimeout(timer); resolve(null); };
-            im.src = src;
-          });
-          const imgs = (await Promise.all(covers.map(loadSafeImg))).filter(Boolean);
-          if (!imgs.length) return base;
+          const size = Math.max(120, Number(opts.size) || 240);
+          const showLabel = opts.showLabel !== false;
+          const fallbackSync = this.getSyncCoverUrl(opts);
+          if (!candidates.length) return fallbackSync;
+
+          // Load first 4 candidates concurrently; if any fail, try backups from candidates[4..7]
+          let imgs = (await Promise.all(candidates.slice(0, 4).map(c => this._loadImgWithProxy(c)))).filter(Boolean);
+          if (imgs.length < 4 && candidates.length > 4) {
+            const extras = (await Promise.all(candidates.slice(4, 8).map(c => this._loadImgWithProxy(c)))).filter(Boolean);
+            imgs = imgs.concat(extras).slice(0, 4);
+          }
+          if (!imgs.length) return fallbackSync;
 
           const canvas = document.createElement('canvas');
           canvas.width = size;
           canvas.height = size;
           const ctx = canvas.getContext('2d');
-          if (!ctx) return base;
+          if (!ctx) return fallbackSync;
 
           try {
-            ctx.fillStyle = '#090d16';
+            ctx.fillStyle = '#0f172a';
             ctx.fillRect(0, 0, size, size);
+            const gap = imgs.length >= 2 ? Math.max(1, Math.round(size * 0.008)) : 0;
             if (imgs.length === 1) {
-              ctx.drawImage(imgs[0], 0, 0, size, size);
+              this._drawCoverCrop(ctx, imgs[0], 0, 0, size, size);
+            } else if (imgs.length === 2) {
+              const halfW = (size - gap) / 2;
+              this._drawCoverCrop(ctx, imgs[0], 0, 0, halfW, size);
+              this._drawCoverCrop(ctx, imgs[1], halfW + gap, 0, halfW, size);
+            } else if (imgs.length === 3) {
+              const halfW = (size - gap) / 2;
+              const halfH = (size - gap) / 2;
+              this._drawCoverCrop(ctx, imgs[0], 0, 0, halfW, size);
+              this._drawCoverCrop(ctx, imgs[1], halfW + gap, 0, halfW, halfH);
+              this._drawCoverCrop(ctx, imgs[2], halfW + gap, halfH + gap, halfW, halfH);
             } else {
-              const half = size / 2;
-              for (let i = 0; i < 4; i++) {
-                const im = imgs[i % imgs.length];
-                const x = (i % 2) * half;
-                const y = Math.floor(i / 2) * half;
-                ctx.drawImage(im, x, y, half, half);
+              const half = (size - gap) / 2;
+              this._drawCoverCrop(ctx, imgs[0], 0, 0, half, half);
+              this._drawCoverCrop(ctx, imgs[1], half + gap, 0, half, half);
+              this._drawCoverCrop(ctx, imgs[2], 0, half + gap, half, half);
+              this._drawCoverCrop(ctx, imgs[3], half + gap, half + gap, half, half);
+            }
+
+            const accent = /^#[0-9a-f]{3,8}$/i.test(String(opts.accent || '')) ? opts.accent : '#10b981';
+            if (!showLabel) {
+              const edgeVignette = ctx.createLinearGradient(0, size * 0.68, 0, size);
+              edgeVignette.addColorStop(0, 'rgba(0,0,0,0)');
+              edgeVignette.addColorStop(1, 'rgba(0,0,0,0.28)');
+              ctx.fillStyle = edgeVignette;
+              ctx.fillRect(0, 0, size, size);
+            } else {
+              const ov = ctx.createLinearGradient(0, 0, size, size);
+              ov.addColorStop(0, accent + '26');
+              ov.addColorStop(0.5, 'rgba(10,14,22,0.08)');
+              ov.addColorStop(1, 'rgba(6,9,15,0.68)');
+              ctx.fillStyle = ov;
+              ctx.fillRect(0, 0, size, size);
+
+              const sc = ctx.createLinearGradient(0, size * 0.44, 0, size);
+              sc.addColorStop(0, 'rgba(6,9,15,0)');
+              sc.addColorStop(0.56, 'rgba(6,9,15,0.72)');
+              sc.addColorStop(1, 'rgba(6,9,15,0.95)');
+              ctx.fillStyle = sc;
+              ctx.fillRect(0, 0, size, size);
+
+              const badge = String(opts.badge || 'BEATVAULT').toUpperCase().slice(0, 16);
+              const title = String(opts.title || 'Custom Mix').trim().slice(0, 36) || 'Custom Mix';
+              const subtitle = String(opts.subtitle || '').trim().slice(0, 28);
+
+              // Top-left compact badge pill
+              ctx.save();
+              const bFont = Math.round(size * 0.046);
+              ctx.font = `800 ${bFont}px Inter, sans-serif`;
+              const bwPill = Math.min(size * 0.64, ctx.measureText(badge).width + size * 0.085);
+              const bhPill = size * 0.088;
+              ctx.fillStyle = 'rgba(0,0,0,0.56)';
+              this._roundRectPath(ctx, size * 0.07, size * 0.07, bwPill, bhPill, bhPill / 2);
+              ctx.fill();
+              ctx.strokeStyle = accent + 'bb';
+              ctx.lineWidth = Math.max(1, size * 0.005);
+              ctx.stroke();
+              ctx.fillStyle = '#ffffff';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(badge, size * 0.11, size * 0.07 + bhPill / 2);
+              ctx.restore();
+
+              const padX = size * 0.075;
+              const titleFontSize = Math.round(size * 0.088);
+              ctx.font = `800 ${titleFontSize}px Inter, sans-serif`;
+              const lines = this._wrapLines(ctx, title, size - padX * 2 - size * 0.06, 2);
+              const lineH = titleFontSize * 1.15;
+              const blockH = lines.length * lineH + (subtitle ? size * 0.065 : 0);
+              const startY = size - size * 0.08 - blockH + titleFontSize * 0.85;
+
+              ctx.fillStyle = accent;
+              this._roundRectPath(ctx, padX, startY - titleFontSize * 0.78, Math.max(3, size * 0.018), blockH, 2);
+              ctx.fill();
+
+              ctx.fillStyle = '#ffffff';
+              ctx.textBaseline = 'alphabetic';
+              lines.forEach((ln, idx) => {
+                ctx.fillText(ln, padX + size * 0.048, startY + idx * lineH);
+              });
+              if (subtitle) {
+                ctx.fillStyle = 'rgba(226,232,240,0.82)';
+                ctx.font = `600 ${Math.round(size * 0.048)}px Inter, sans-serif`;
+                ctx.fillText(subtitle, padX + size * 0.048, startY + lines.length * lineH + size * 0.02);
               }
             }
-            const accent = /^#[0-9a-f]{3,8}$/i.test(String(opts.accent || '')) ? opts.accent : '#10b981';
-            const ov = ctx.createLinearGradient(0, 0, size, size);
-            ov.addColorStop(0, accent + '40');
-            ov.addColorStop(0.55, 'rgba(10,14,22,0.18)');
-            ov.addColorStop(1, 'rgba(6,9,15,0.92)');
-            ctx.fillStyle = ov;
-            ctx.fillRect(0, 0, size, size);
 
-            const sc = ctx.createLinearGradient(0, size * 0.45, 0, size);
-            sc.addColorStop(0, 'rgba(6,9,15,0)');
-            sc.addColorStop(0.6, 'rgba(6,9,15,0.78)');
-            sc.addColorStop(1, 'rgba(6,9,15,0.96)');
-            ctx.fillStyle = sc;
-            ctx.fillRect(0, 0, size, size);
-
-            const badge = String(opts.badge || 'BEATVAULT').toUpperCase().slice(0, 14);
-            const title = String(opts.title || 'Custom Mix').slice(0, 26);
-            ctx.fillStyle = accent;
-            ctx.fillRect(16, size - 62, 4, 42);
-            ctx.fillStyle = '#e2e8f0';
-            ctx.font = `700 ${Math.round(size * 0.05)}px Inter, sans-serif`;
-            ctx.fillText(badge, 28, size - 44);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = `800 ${Math.round(size * 0.095)}px Inter, sans-serif`;
-            ctx.fillText(title, 28, size - 22);
-
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-            if (this._cache.size > 48) this._cache.clear();
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+            if (this._cache.size > 96) this._cache.clear();
             this._cache.set(key, dataUrl);
             return dataUrl;
           } catch (_) {
-            return base;
+            return fallbackSync;
           }
         })();
         this._pending.set(key, prom);
@@ -11607,10 +12013,14 @@
       hydrateEl(imgId, opts = {}) {
         const el = typeof imgId === 'string' ? document.getElementById(imgId) : imgId;
         if (!el) return;
+        const token = `${this._rev}_${this._hash(`${opts.badge || ''}|${opts.title || ''}`)}_${Math.random().toString(36).slice(2, 7)}`;
+        el.dataset.bvArtToken = token;
         const syncUrl = this.getSyncCoverUrl(opts);
         if (syncUrl && el.tagName === 'IMG') el.src = syncUrl;
         this.getEnhancedCoverUrl(opts).then(url => {
-          if (url && el && el.isConnected && el.tagName === 'IMG') el.src = url;
+          if (url && el && el.isConnected && el.tagName === 'IMG' && el.dataset.bvArtToken === token) {
+            el.src = url;
+          }
         }).catch(() => {});
       }
     };
@@ -12315,12 +12725,17 @@
         const covers = baseTracks.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
         const covImg = document.getElementById('mixViewCoverImg');
         const syncCov = mix.cover_url || (window.BeatVaultMixArt
-          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || mix.vibe_label || 'MIX', title: mix.vibe_label || mix.title, accent, covers, size: 260 })
+          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || mix.vibe_label || 'MIX', title: mix.vibe_label || mix.title, accent, tracks: baseTracks, covers, size: 260 })
           : (covers[0] || '../assets/icon_192.png'));
         if (covImg) {
           covImg.src = syncCov || '../assets/icon_192.png';
+          covImg.dataset.mixFallback = '1';
+          covImg.dataset.coverBadge = String(mix.badge || mix.vibe_label || 'MIX');
+          covImg.dataset.mixTitle = String(mix.vibe_label || mix.title || 'Mix');
+          covImg.dataset.coverAccent = accent;
+          covImg.dataset.coverLabel = '1';
           if (window.BeatVaultMixArt && !mix.cover_url) {
-            window.BeatVaultMixArt.hydrateEl('mixViewCoverImg', { badge: mix.badge || mix.vibe_label || 'MIX', title: mix.vibe_label || mix.title, accent, covers, size: 260 });
+            window.BeatVaultMixArt.hydrateEl('mixViewCoverImg', { badge: mix.badge || mix.vibe_label || 'MIX', title: mix.vibe_label || mix.title, accent, tracks: baseTracks, covers, size: 260 });
           }
         }
         const heroBg = document.getElementById('mixViewHeroBg');
@@ -12629,15 +13044,11 @@
         if (!mix || !App.playlists) return;
         const tracks = this._getBaseVisibleTracks();
         if (!tracks.length) return;
-        const covers = tracks.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
-        const covUrl = window.BeatVaultMixArt
-          ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: mix.badge || 'MIX', title: mix.title, accent: mix.accent || '#10b981', covers, size: 220 })
-          : '';
         const pl = App.playlists.create(mix.title || 'Auto Mix', {
           description: mix.subtitle || mix.vibe_label || 'Saved BeatVault Mix',
           silent: true,
           initialTracks: tracks,
-          cover_url: covUrl || ''
+          cover_url: mix.cover_url || ''
         });
         this.render();
         if (App.ui) App.ui.showToast(`Saved "${pl.name}" (${tracks.length} songs) to Playlists`, 'success');
@@ -15350,9 +15761,14 @@
         const clrBtn = document.getElementById('btnClearPlaylistFormCover');
         const url = this._formCoverUrl || '';
         if (prev) {
+          const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
           if (url) {
-            const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
             prev.innerHTML = `<img src="${esc(url)}" alt="Playlist Cover Preview" class="w-full h-full object-cover"/>`;
+          } else if (window.BeatVaultMixArt) {
+            const inp = document.getElementById('playlistFormInput');
+            const pTitle = (inp && inp.value.trim()) || 'New Playlist';
+            const gen = window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'PLAYLIST', title: pTitle, accent: '#10b981', size: 120, showLabel: false });
+            prev.innerHTML = gen ? `<img src="${esc(gen)}" alt="Playlist Cover Preview" class="w-full h-full object-cover"/>` : `<span class="material-symbols-outlined text-2xl text-primary">queue_music</span>`;
           } else {
             prev.innerHTML = `<span class="material-symbols-outlined text-2xl text-primary">queue_music</span>`;
           }
@@ -15631,10 +16047,6 @@
           if (!tracks.length) {
             tracks = this._buildClientSmartTracks(vibeKey, smartPrompt, targetCount, blendMode);
           }
-          if (!coverUrl && tracks.length && window.BeatVaultMixArt) {
-            const covs = tracks.map(t => t && (t.cover_data_url || t.cover_url)).filter(Boolean);
-            coverUrl = window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'SMART', title: name, accent: '#10b981', covers: covs, size: 220 }) || '';
-          }
           this._generatingSmartCreate = false;
           this.closeFormModal();
           const pl = this.create(name, { description: autoDesc, cover_url: coverUrl, initialTracks: tracks, silent: true });
@@ -15779,43 +16191,68 @@
         }
         list.innerHTML = pls.map((p, idx) => {
           const active = App.state.activeView === 'playlist' && App.state.activePlaylistId === p.id;
+          const pTracks = p.tracks || [];
+          const miniCov = this.renderCoverHtml(pTracks, 'text-[14px] text-primary', p.cover_url || '', { title: p.name, badge: 'PLAYLIST', size: 64, showLabel: false });
           return `
-            <button type="button" onclick="App.playlists.openByIndex(${idx})" ${active ? 'aria-current="page"' : ''} class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs truncate flex items-center justify-between gap-2 transition-colors ${active ? 'bg-surface-container-high text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/50'}">
-              <span class="truncate">${esc(p.name)}</span>
-              <span class="text-[10px] opacity-60 tabular-nums shrink-0">${(p.tracks || []).length}</span>
+            <button type="button" onclick="App.playlists.openByIndex(${idx})" ${active ? 'aria-current="page"' : ''} class="w-full text-left px-2 py-1.5 rounded-lg text-xs truncate flex items-center justify-between gap-2 transition-colors ${active ? 'bg-surface-container-high text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/50'}">
+              <span class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="w-6 h-6 rounded-md overflow-hidden bg-surface-container-highest shrink-0 flex items-center justify-center">${miniCov}</span>
+                <span class="truncate">${esc(p.name)}</span>
+              </span>
+              <span class="text-[10px] opacity-60 tabular-nums shrink-0">${pTracks.length}</span>
             </button>
           `;
         }).join('');
       },
 
-      renderCoverHtml(tracks, iconCls = 'text-4xl text-primary', customCoverUrl = '') {
+      renderCoverHtml(tracks, iconCls = 'text-4xl text-primary', customCoverUrl = '', plMeta = null) {
         const esc = (v) => (App.ui && App.ui.escapeHtml) ? App.ui.escapeHtml(v) : String(v || '');
         const resolveCov = (tr, rawUrl) => (App.ui && typeof App.ui.resolveCoverUrl === 'function')
           ? App.ui.resolveCoverUrl(tr || rawUrl, tr)
           : String(rawUrl || (tr && (tr.cover_data_url || tr.cover_url)) || '');
+        const plTitle = (plMeta && plMeta.title) || (tracks && tracks[0] && tracks[0].title) || 'Playlist';
+        const plBadge = (plMeta && plMeta.badge) || 'PLAYLIST';
+        const plAccent = (plMeta && plMeta.accent) || '#10b981';
+        const plLabelFlag = (plMeta && plMeta.showLabel) ? '1' : '0';
         const rawCustom = String(customCoverUrl || '').trim();
         if (rawCustom && /^(?:https?:\/\/|\/api\/|\.\.\/assets\/|assets\/|data:image\/(?:png|jpeg|jpg|webp|gif);base64,)/i.test(rawCustom)) {
-          return `<img src="${esc(resolveCov(null, rawCustom))}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
+          return `<img src="${esc(resolveCov(null, rawCustom))}" alt="" data-mix-fallback="1" data-cover-badge="${esc(plBadge)}" data-mix-title="${esc(plTitle)}" data-cover-accent="${esc(plAccent)}" data-cover-label="${plLabelFlag}" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
         }
         const uniqueCovers = [];
         const seen = new Set();
         for (const t of (tracks || [])) {
-          const url = t && resolveCov(t, t.cover_data_url || t.cover_url);
-          if (url && !String(url).includes('icon_192.png') && !String(url).includes('icon_transparent.png') && !seen.has(url)) {
+          if (!t) continue;
+          const url = resolveCov(t, t.cover_data_url || t.cover_url || '');
+          if (url && !String(url).includes('icon_192.png') && !String(url).includes('icon_transparent.png') && !String(url).startsWith('data:image/svg+xml') && !seen.has(url)) {
             seen.add(url);
-            uniqueCovers.push(url);
+            uniqueCovers.push({ url, title: String(t.title || ''), artist: String(t.artist || '') });
             if (uniqueCovers.length >= 4) break;
           }
         }
         if (uniqueCovers.length >= 2) {
           const order = uniqueCovers.length === 2 ? [0, 1, 1, 0] : [0, 1, 2 % uniqueCovers.length, 3 % uniqueCovers.length];
-          const tiles = order.map(idx =>
-            `<img src="${esc(uniqueCovers[idx])}" alt="" loading="lazy" decoding="async" onerror="App.ui.fallbackImage(this)"/>`
-          ).join('');
+          const tiles = order.map(idx => {
+            const c = uniqueCovers[idx];
+            return `<img src="${esc(c.url)}" alt="" loading="lazy" decoding="async" data-cover-title="${esc(c.title)}" data-cover-artist="${esc(c.artist)}" data-mix-fallback="1" data-cover-badge="TRACK" data-mix-title="${esc(c.title || plTitle)}" data-cover-accent="${esc(plAccent)}" onerror="App.ui.fallbackImage(this)"/>`;
+          }).join('');
           return `<div class="bv-playlist-mosaic">${tiles}</div>`;
         }
         if (uniqueCovers.length === 1) {
-          return `<img src="${esc(uniqueCovers[0])}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
+          const c = uniqueCovers[0];
+          return `<img src="${esc(c.url)}" alt="" data-cover-title="${esc(c.title)}" data-cover-artist="${esc(c.artist)}" data-mix-fallback="1" data-cover-badge="${esc(plBadge)}" data-mix-title="${esc(plTitle)}" data-cover-accent="${esc(plAccent)}" data-cover-label="${plLabelFlag}" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>`;
+        }
+        if (window.BeatVaultMixArt) {
+          const genArt = window.BeatVaultMixArt.getSyncCoverUrl({
+            badge: plBadge,
+            title: plTitle,
+            accent: plAccent,
+            tracks: tracks || [],
+            size: (plMeta && plMeta.size) || 200,
+            showLabel: Boolean(plMeta && plMeta.showLabel)
+          });
+          if (genArt) {
+            return `<img src="${esc(genArt)}" alt="" class="w-full h-full object-cover"/>`;
+          }
         }
         return `<span class="material-symbols-outlined ${iconCls}">queue_music</span>`;
       },
@@ -15839,16 +16276,17 @@
           });
           dmSec.classList.toggle('hidden', matchingDms.length === 0);
           dmGrid.innerHTML = matchingDms.map(({ m, idx }) => {
-            const covers = (m.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+            const mTracks = m.tracks || [];
+            const covers = mTracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
             const accent = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#10b981';
             const syncCov = window.BeatVaultMixArt
-              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, covers, size: 220 })
+              ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, tracks: mTracks, covers, size: 220 })
               : (covers[0] || '../assets/icon_192.png');
             const isCur = Boolean(App.player && App.player.playbackContext === m.id);
             return `
               <article tabindex="0" role="button" onclick="App.discover.openMixPreview('daily', ${idx})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.discover.openMixPreview('daily', ${idx});}" class="group bg-surface-container-low hover:bg-surface-container-high rounded-2xl p-3.5 border ${isCur ? 'border-primary/40' : 'border-white/5 hover:border-primary/30'} cursor-pointer transition-all flex flex-col gap-3">
                 <div class="relative aspect-square rounded-xl overflow-hidden bg-surface-container-highest flex items-center justify-center">
-                  <img id="plHubDmArt_${idx}" src="${esc(syncCov || '../assets/icon_192.png')}" alt="" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>
+                  <img id="plHubDmArt_${idx}" src="${esc(syncCov)}" alt="" data-mix-fallback="1" data-cover-badge="MIX 0${m.number || (idx + 1)}" data-mix-title="${esc(m.vibe_label || m.title || `Daily Mix ${idx + 1}`)}" data-cover-accent="${esc(accent)}" data-cover-label="1" class="w-full h-full object-cover" onerror="App.ui.fallbackImage(this)"/>
                   <span class="bv-dm-badge">MIX 0${m.number || (idx + 1)}</span>
                   <div class="bv-card-actions">
                     <button type="button" onclick="event.stopPropagation(); App.discover.playDailyMix(${idx})" class="w-9 h-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shadow-glow-primary" title="Play mix" aria-label="Play ${esc(m.title || `Daily Mix ${idx + 1}`)}">
@@ -15858,16 +16296,17 @@
                 </div>
                 <div class="min-w-0">
                   <div class="text-sm font-extrabold ${isCur ? 'text-primary' : 'text-on-surface'} truncate">${esc(m.title || `Daily Mix ${idx + 1}`)}</div>
-                  <div class="text-[11px] text-on-surface-variant truncate mt-0.5">${esc(m.vibe_label || 'Daily Mix')}${m.mix_role_label ? ` · ${esc(m.mix_role_label)}` : ''} · ${(m.tracks || []).length} songs</div>
+                  <div class="text-[11px] text-on-surface-variant truncate mt-0.5">${esc(m.vibe_label || 'Daily Mix')}${m.mix_role_label ? ` · ${esc(m.mix_role_label)}` : ''} · ${mTracks.length} songs</div>
                 </div>
               </article>
             `;
           }).join('');
           if (window.BeatVaultMixArt) {
             matchingDms.forEach(({ m, idx }) => {
-              const covers = (m.tracks || []).map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
+              const mTracks = m.tracks || [];
+              const covers = mTracks.map(tr => tr && (tr.cover_data_url || tr.cover_url)).filter(Boolean);
               const accent = /^#[0-9a-f]{3,8}$/i.test(String(m.accent || '')) ? m.accent : '#10b981';
-              window.BeatVaultMixArt.hydrateEl(`plHubDmArt_${idx}`, { badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, covers, size: 220 });
+              window.BeatVaultMixArt.hydrateEl(`plHubDmArt_${idx}`, { badge: `MIX 0${m.number || (idx + 1)}`, title: m.vibe_label || m.title, accent, tracks: mTracks, covers, size: 220 });
             });
           }
         }
@@ -15907,7 +16346,7 @@
 
         grid.innerHTML = list.map(p => {
           const pTracks = p.tracks || [];
-          const covHtml = this.renderCoverHtml(pTracks, 'text-4xl text-primary', p.cover_url || '');
+          const covHtml = this.renderCoverHtml(pTracks, 'text-4xl text-primary', p.cover_url || '', { title: p.name, badge: 'PLAYLIST', size: 220, showLabel: false });
           const stats = this.formatStats(pTracks);
           const safeId = esc(p.id).replace(/'/g, '&#39;');
           const isCurrentPl = App.player && App.player.playbackContext === 'playlist' && App.state.playingPlaylistId === p.id;
@@ -16061,10 +16500,11 @@
         const offlinePct = tracks.length > 0 ? Math.round(((tracks.length - missingCount) / tracks.length) * 100) : 0;
         if (metaEl) metaEl.textContent = this.formatStats(tracks);
         if (coverEl) {
-          coverEl.innerHTML = this.renderCoverHtml(tracks, 'text-4xl text-primary', pl.cover_url || '');
+          coverEl.innerHTML = this.renderCoverHtml(tracks, 'text-4xl text-primary', pl.cover_url || '', { title: pl.name, badge: 'PLAYLIST', size: 240, showLabel: false });
         }
         if (heroBg) {
-          const heroArt = pl.cover_url || tracks.map(t => t && (t.cover_url || t.cover_data_url)).find(u => u && !String(u).includes('icon_192.png') && /^(?:https?:\/\/|\/|\.\.\/|data:image\/(?:png|jpeg|jpg|webp|gif);)/i.test(String(u)));
+          const firstValid = tracks.map(t => t && ((App.ui && App.ui.resolveCoverUrl) ? App.ui.resolveCoverUrl(t, t) : (t.cover_url || t.cover_data_url))).find(u => u && !String(u).includes('icon_192.png') && /^(?:https?:\/\/|\/|\.\.\/|data:image\/(?:png|jpeg|jpg|webp|gif);)/i.test(String(u)));
+          const heroArt = pl.cover_url || firstValid || (window.BeatVaultMixArt ? window.BeatVaultMixArt.getSyncCoverUrl({ badge: 'PLAYLIST', title: pl.name, accent: '#10b981', size: 160, showLabel: false }) : '');
           if (heroArt) {
             heroBg.style.backgroundImage = `url('${String(heroArt).replace(/["'()\\\r\n]/g, encodeURIComponent)}')`;
             heroBg.classList.remove('hidden');
@@ -17045,7 +17485,7 @@
             list.innerHTML = pls.map((p, idx) => {
               const pTracks = p.tracks || [];
               const hasTrack = targetTracks.length === 1 && firstTr && pTracks.some(t => App.player && App.player.isSameTrack(t, firstTr));
-              const miniArt = this.renderCoverHtml(pTracks, 'text-primary text-[16px]', p.cover_url || '');
+              const miniArt = this.renderCoverHtml(pTracks, 'text-primary text-[16px]', p.cover_url || '', { title: p.name, badge: 'PLAYLIST', size: 80, showLabel: false });
               return `
                 <button type="button" onclick="App.playlists.addTrackToByIndex(${idx})" class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border ${hasTrack ? 'border-primary/40' : 'border-white/5'} text-xs font-semibold text-on-surface transition-colors">
                   <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -28187,10 +28627,16 @@
         if (App.library && typeof App.library._hydrateLibraryCovers === 'function') {
           App.library._hydrateLibraryCovers();
         }
+        if (window.BeatVaultMixArt) {
+          BeatVaultMixArt._rev = (BeatVaultMixArt._rev || 0) + 1;
+          BeatVaultMixArt._cache.clear();
+        }
         try {
+          if (App.playlists && typeof App.playlists.renderSidebar === 'function') App.playlists.renderSidebar();
           if (App.discover && App.state.activeView === 'home') App.discover.renderHome();
           if (App.playlists && App.state.activeView === 'playlists') App.playlists.renderHub();
           if (App.playlists && App.state.activeView === 'playlist') App.playlists.renderActive();
+          if (App.mixView && App.state.activeView === 'mix') App.mixView.render();
           if (App.library && App.state.activeView === 'library') App.library.render();
           if (App.player && App.state.currentTrack) App.player.syncNowPlayingMetadata();
         } catch (_) {}
@@ -28200,9 +28646,11 @@
         if (!imgElement) return;
         const stage = imgElement.dataset.fallbackStage || '';
         const currentSrc = String(imgElement.getAttribute('src') || '');
+        const base = String((App.library && App.library._coverBaseUrl) || '').trim()
+          || ((typeof window !== 'undefined' && window.location && window.location.protocol && window.location.protocol.startsWith('http')) ? window.location.origin : '');
+        const tTitle = imgElement.dataset.coverTitle || '';
+        const tArtist = imgElement.dataset.coverArtist || '';
         if (!stage) {
-          const base = String((App.library && App.library._coverBaseUrl) || '').trim()
-            || ((typeof window !== 'undefined' && window.location && window.location.protocol && window.location.protocol.startsWith('http')) ? window.location.origin : '');
           const localMatch = currentSrc.match(/^(?:https?:\/\/(?:127\.0\.0\.1|localhost):\d+)?(\/api\/cover\?.*)$/i);
           if (localMatch && base && !currentSrc.startsWith(base)) {
             let nextUrl = `${base}${localMatch[1]}`;
@@ -28218,13 +28666,32 @@
           }
           if (base && /^https?:\/\//i.test(currentSrc) && !currentSrc.startsWith(base)) {
             imgElement.dataset.fallbackStage = 'remote_proxy';
-            const tTitle = imgElement.dataset.coverTitle || '';
-            const tArtist = imgElement.dataset.coverArtist || '';
             imgElement.src = `${base}/api/cover?remote=${encodeURIComponent(currentSrc)}&fallback=1${tTitle ? `&title=${encodeURIComponent(tTitle)}` : ''}${tArtist ? `&artist=${encodeURIComponent(tArtist)}` : ''}`;
             return;
           }
+          if (base && tTitle && !currentSrc.includes('fallback=1')) {
+            imgElement.dataset.fallbackStage = 'itunes_lookup';
+            imgElement.src = `${base}/api/cover?title=${encodeURIComponent(tTitle)}${tArtist ? `&artist=${encodeURIComponent(tArtist)}` : ''}&fallback=1`;
+            return;
+          }
+        } else if (stage === 'remote_proxy' && base && tTitle) {
+          imgElement.dataset.fallbackStage = 'itunes_lookup';
+          imgElement.src = `${base}/api/cover?title=${encodeURIComponent(tTitle)}${tArtist ? `&artist=${encodeURIComponent(tArtist)}` : ''}&fallback=1`;
+          return;
         }
-        if ((stage === 'mz300' || stage === 'rebased' || !stage) && !currentSrc.includes('icon_192.png')) {
+        if (imgElement.dataset.mixFallback && window.BeatVaultMixArt && stage !== 'mix_art') {
+          imgElement.dataset.fallbackStage = 'mix_art';
+          imgElement.onerror = null;
+          imgElement.src = BeatVaultMixArt.getSyncCoverUrl({
+            badge: imgElement.dataset.coverBadge || 'PLAYLIST',
+            title: imgElement.dataset.mixTitle || tTitle || 'Playlist',
+            accent: imgElement.dataset.coverAccent || '#10b981',
+            showLabel: imgElement.dataset.coverLabel === '1',
+            size: 160,
+          });
+          return;
+        }
+        if ((stage === 'mz300' || stage === 'rebased' || stage === 'itunes_lookup' || !stage) && !currentSrc.includes('icon_192.png')) {
           imgElement.dataset.fallbackStage = 'icon';
           imgElement.src = '../assets/icon_192.png';
           imgElement.classList.add('bg-surface-container-highest', 'p-1');

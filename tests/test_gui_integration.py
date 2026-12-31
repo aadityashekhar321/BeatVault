@@ -2849,6 +2849,136 @@ const player = {
         self.assertEqual(parsed["afterS1"], ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5", "Song 6"])
         self.assertEqual(parsed["afterS4"], ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5", "Song 6", "Song 7", "Song 8"])
 
+    def test_v185_always_on_playlist_thumbnails_and_cover_proxy(self):
+        """Verify Desktop always-on BeatVaultMixArt v2, /api/cover proxy fallback, local artist avatar retention, and mood prewarm."""
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+        from discover_service import DiscoverService
+
+        with open(os.path.join(PROJECT_ROOT, "api.py"), "r", encoding="utf-8") as af:
+            api_src = af.read()
+        self.assertIn('"User-Agent": "Mozilla/5.0', api_src)
+        self.assertIn('qs.get("remote")', api_src)
+        self.assertIn('Access-Control-Allow-Origin', api_src)
+
+        # Local artist avatar must retain /api/cover when no external HTTP URL exists, and upgrade to HTTP when found
+        from unittest.mock import MagicMock, patch
+        svc = DiscoverService()
+        empty_resp = MagicMock(status_code=200)
+        empty_resp.json.return_value = {"results": []}
+        with patch("discover_service.requests.get", return_value=empty_resp):
+            home_pls = svc.get_home_playlists(
+                seed_artists=["Local Star", "Hybrid Star"],
+                region="in",
+                local_tracks=[
+                    {"title": "Local Song", "artist": "Local Star", "cover_url": "/api/cover?path=%2Fmusic%2Fa.mp3&title=Local&artist=Local%20Star"},
+                    {"title": "Hybrid Local", "artist": "Hybrid Star", "cover_url": "/api/cover?path=%2Fmusic%2Fb.mp3"},
+                    {"title": "Hybrid Web", "artist": "Hybrid Star", "cover_url": "https://cdn.example.org/hybrid.jpg"},
+                ],
+            )
+        self.assertTrue(home_pls.get("success"))
+        favs = {a["name"].lower(): a["cover_url"] for a in (home_pls.get("favorite_artists") or [])}
+        self.assertTrue(favs.get("local star", "").startswith("/api/cover"), favs)
+        self.assertEqual(favs.get("hybrid star"), "https://cdn.example.org/hybrid.jpg")
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as gf:
+            gui_html = gf.read()
+        for tok in (
+            "_collectCandidates(",
+            "_drawCoverCrop(",
+            "_loadImgWithProxy(",
+            "_getMoodCoverPool(",
+            "_prewarmAllMoodCovers(",
+            "data-mix-fallback=\"1\"",
+            "/api/cover?remote=",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop thumbnail token missing: {tok}")
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js required to validate BeatVaultMixArt v2 behavior")
+
+        # Extract BeatVaultMixArt and run a sandboxed check on candidate resolution + sync art + cache keys
+        start = gui_html.index("window.BeatVaultMixArt = {")
+        end = gui_html.index("window.BeatVaultMixArt = {", start + 1) if False else gui_html.index("};", start + 12000) + 2
+        # Locate exact closing of BeatVaultMixArt before App.tastemodule / next const
+        next_marker = gui_html.index("hydrateEl(", start)
+        block_end = gui_html.index("};", next_marker) + 2
+        mix_art_src = gui_html[start:block_end].replace("window.BeatVaultMixArt =", "const BeatVaultMixArt =", 1)
+
+        rc_start = gui_html.index("renderCoverHtml(tracks, iconCls")
+        rc_end = gui_html.index("renderHub() {", rc_start)
+        rc_src = gui_html[rc_start:rc_end]
+
+        js_harness = """
+const document = {
+  createElement() {
+    return {
+      width: 0,
+      height: 0,
+      getContext() {
+        const grad = { addColorStop() {} };
+        return {
+          createLinearGradient() { return grad; },
+          createRadialGradient() { return grad; },
+          measureText(s) { return { width: String(s || '').length * 8 }; },
+          fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+          arcTo(x1, y1, x2, y2, r) { if (!(r >= 0)) throw new Error('Negative arcTo radius: ' + r); },
+          closePath() {}, fill() {}, stroke() {}, save() {}, restore() {}, fillText() {}, drawImage() {}
+        };
+      },
+      toDataURL() { return 'data:image/jpeg;base64,VEVTVF9NSVhfQVJU'; }
+    };
+  }
+};
+const window = { location: { protocol: 'file:', origin: '' } };
+const App = {
+  library: { _coverBaseUrl: 'http://127.0.0.1:49999' },
+  ui: {
+    escapeHtml: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    resolveCoverUrl(urlOrTrack, hint) {
+      const tr = (urlOrTrack && typeof urlOrTrack === 'object') ? urlOrTrack : hint;
+      let raw = typeof urlOrTrack === 'string' ? urlOrTrack : ((tr && (tr.cover_data_url || tr.cover_url)) || '');
+      if (raw && raw.startsWith('/api/cover?')) return App.library._coverBaseUrl + raw + '&fallback=1';
+      if (!raw && tr && tr.title) return App.library._coverBaseUrl + '/api/cover?title=' + encodeURIComponent(tr.title) + '&artist=' + encodeURIComponent(tr.artist || '') + '&fallback=1';
+      return raw;
+    }
+  }
+};
+""" + mix_art_src + """
+window.BeatVaultMixArt = BeatVaultMixArt;
+window.App = App;
+const playlistsHelper = { """ + rc_src + """ };
+const cands = BeatVaultMixArt._collectCandidates({
+  tracks: [
+    { title: 'Song Alpha', artist: 'Artist One', cover_url: '' },
+    { title: 'Song Beta', artist: 'Artist Two', cover_url: '/api/cover?path=b.mp3' }
+  ]
+});
+const htmlZero = playlistsHelper.renderCoverHtml([], 'text-primary', '', { title: 'My Empty Playlist' });
+const htmlSynth = playlistsHelper.renderCoverHtml([
+  { title: 'Track A', artist: 'Singer A' },
+  { title: 'Track B', artist: 'Singer B' }
+], 'text-primary', '', { title: 'Synth Mosaic' });
+const madeSync = BeatVaultMixArt.getSyncCoverUrl({ badge: 'MIX', title: 'Made For You', accent: '#10b981', size: 120, showLabel: false });
+BeatVaultMixArt._roundRectPath({ beginPath(){}, moveTo(){}, arcTo(a,b,c,d,r){ if (!(r >= 0)) throw new Error('neg r ' + r); }, closePath(){} }, 0, 0, -5, -5, -2);
+console.log(JSON.stringify({ candsCount: cands.length, firstUrl: cands[0] && cands[0].url, htmlZero, htmlSynth, hasMadeSync: Boolean(madeSync) }));
+"""
+        with tempfile.TemporaryDirectory(prefix="bv_desk_art_") as td:
+            jp = os.path.join(td, "art.js")
+            with open(jp, "w", encoding="utf-8") as jf:
+                jf.write(js_harness)
+            res = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+        parsed = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertEqual(parsed["candsCount"], 2)
+        self.assertIn("/api/cover?title=Song%20Alpha", parsed["firstUrl"])
+        self.assertIn("data:image/jpeg;base64,", parsed["htmlZero"])
+        self.assertNotIn("queue_music", parsed["htmlZero"])
+        self.assertIn("bv-playlist-mosaic", parsed["htmlSynth"])
+        self.assertIn("/api/cover?title=Track%20A", parsed["htmlSynth"])
+
 
 if __name__ == "__main__":
     unittest.main()
