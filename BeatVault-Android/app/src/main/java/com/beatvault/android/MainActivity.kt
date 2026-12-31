@@ -685,21 +685,22 @@ class MainActivity : AppCompatActivity() {
                 val timeoutMs = if (idx == 0 && candidates.size > 1) 4500 else 7500
                 var attemptConn: HttpURLConnection? = null
                 try {
-                    attemptConn = openHttpsUpstreamConnection(candUrl, targetHdrs, rangeHeader, timeoutMs)
-                    if (attemptConn == null) continue
-                    val code = attemptConn.responseCode
+                    val activeConn = openHttpsUpstreamConnection(candUrl, targetHdrs, rangeHeader, timeoutMs)
+                        ?: continue
+                    attemptConn = activeConn
+                    val code = activeConn.responseCode
                     if (code == 416) {
-                        return attemptConn
+                        return activeConn
                     }
                     if (code in 200..399) {
-                        val finalUrl = runCatching { attemptConn.url?.toString() ?: candUrl }.getOrDefault(candUrl)
+                        val finalUrl = runCatching { activeConn.url?.toString() ?: candUrl }.getOrDefault(candUrl)
                         if (idx > 0 || finalUrl != primaryUrl) {
                             promoteOnlineStreamTarget(streamKey, finalUrl, if (idx > 0) primaryUrl else "")
                         }
-                        return attemptConn
+                        return activeConn
                     }
-                    try { attemptConn.errorStream?.close() } catch (_: Exception) {}
-                    attemptConn.disconnect()
+                    try { activeConn.errorStream?.close() } catch (_: Exception) {}
+                    activeConn.disconnect()
                     attemptConn = null
                 } catch (_: Exception) {
                     try { attemptConn?.disconnect() } catch (_: Exception) {}
