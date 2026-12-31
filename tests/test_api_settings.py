@@ -1043,6 +1043,116 @@ class TestApiDownloadValidationAndDuplicates(unittest.TestCase):
         finally:
             self.api.current_worker = None
 
+    def test_v185_phase1_cover_portability_local_stream_range_and_fast_resolver(self):
+        """Verify Phase 1 fixes: fast zero-probe initial resolve, video cache, local /api/stream 206, main.py /api/cover, and stale path metadata fallback."""
+        import threading
+        import urllib.request
+        import main as bv_main
+        from stream_resolver import OnlineStreamResolver
+
+        # 1. Default AppAPI resolver skips blocking bytes=0-0 probe on fresh resolve, probes on force_refresh
+        self.assertFalse(self.api._stream_resolver.verify_range)
+        self.assertTrue(self.api._stream_resolver.probe_on_refresh)
+
+        probe_calls = []
+        quick_calls = []
+
+        class _FakeYdl:
+            def __init__(self, opts):
+                self.opts = opts
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def extract_info(self, target, download=False):
+                return {
+                    "duration": 180,
+                    "formats": [{"url": "https://cdn.example.com/song.m4a", "protocol": "https", "acodec": "mp4a", "vcodec": "none", "ext": "m4a", "abr": 160}],
+                }
+
+        resolver = OnlineStreamResolver(verify_range=False, probe_on_refresh=True)
+        with patch.object(resolver, "_quick_youtube_video_url", wraps=resolver._quick_youtube_video_url), \
+             patch.object(resolver._session, "get", return_value=MagicMock(status_code=200, text='"videoRenderer":{"videoId":"abcdefghijk"}')) as mock_get, \
+             patch.object(resolver, "_probe_stream_url", side_effect=lambda u, h=None, force_probe=False: probe_calls.append(force_probe) or True):
+            r1 = resolver.resolve("Demo Song", "Demo Artist", ydl_factory=_FakeYdl)
+            self.assertTrue(r1["success"])
+            self.assertEqual(probe_calls, [])  # Initial resolve skips blocking probe!
+            r2 = resolver.resolve("Demo Song", "Demo Artist", ydl_factory=_FakeYdl, force_refresh=True)
+            self.assertTrue(r2["success"])
+            self.assertEqual(probe_calls, [True])  # Retry refresh verifies upstream stream!
+            # Second HTML lookup skipped via _video_cache!
+            html_hits = [c for c in mock_get.call_args_list if "youtube.com/results" in str(c.args[0] if c.args else "")]
+            self.assertEqual(len(html_hits), 1)
+            quick_calls.append(len(html_hits))
+
+        # 2. Local Range streaming (/api/stream) + metadata cover fallback for stale file path + main.py /api/cover
+        audio_dir = tempfile.mkdtemp(prefix="bv_p1_stream_")
+        try:
+            mp3_file = os.path.join(audio_dir, "Test - Track.mp3")
+            with open(mp3_file, "wb") as mf:
+                mf.write(b"ID3" + (b"BEATVAULT" * 40))
+
+            with patch.object(self.api, "get_default_folder", return_value=audio_dir), \
+                 patch.object(self.api, "_get_config_path", return_value=os.path.join(audio_dir, "settings.json")):
+                lib_res = self.api.get_library_tracks(audio_dir)
+                self.assertTrue(lib_res["success"])
+                self.assertTrue(lib_res.get("proxy_base", "").startswith("http://127.0.0.1:"))
+                self.assertTrue(lib_res["tracks"])
+                cov_u = lib_res["tracks"][0]["cover_url"]
+                self.assertIn("&title=", cov_u)
+                self.assertIn("&artist=", cov_u)
+
+                st_res = self.api.get_local_stream_url(mp3_file)
+                self.assertTrue(st_res["success"])
+                req = urllib.request.Request(st_res["stream_url"], headers={"Range": "bytes=0-11"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 206)
+                    self.assertEqual(resp.read(), b"ID3BEATVAULT")
+
+                # Stale/missing local path with allow_online_fallback=True still resolves metadata cover
+                fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+                search_resp = MagicMock(status_code=200)
+                search_resp.json.return_value = {"results": [{"artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"}]}
+                img_resp = MagicMock(status_code=200, content=fake_jpg, headers={"Content-Type": "image/jpeg"})
+                with patch("api.requests.get", side_effect=[search_resp, img_resp]), \
+                     patch.object(self.api, "_is_safe_remote_cover_url", return_value=True):
+                    sc, mime, body = self.api.get_cover_payload(
+                        os.path.join(audio_dir, "moved_song.mp3"),
+                        allow_online_fallback=True,
+                        title="Moved Song",
+                        artist="Moved Artist",
+                    )
+                    self.assertEqual(sc, 200)
+                    self.assertEqual(mime, "image/jpeg")
+                    self.assertTrue(body.startswith(b"\xff\xd8"))
+
+                # Browser mode main.py /api/cover GET + HEAD invokes cover_proxy_request cleanly
+                q = __import__("queue").Queue()
+                handler_cls = bv_main._create_browser_request_handler(self.api, q)
+                srv = bv_main._ReuseThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                try:
+                    base = f"http://127.0.0.1:{srv.server_address[1]}"
+                    head_req = urllib.request.Request(f"{base}/api/cover?path=missing.mp3", method="HEAD")
+                    try:
+                        with urllib.request.urlopen(head_req, timeout=3) as hr:
+                            self.assertIn(hr.status, (200, 404))
+                    except urllib.error.HTTPError as he:
+                        self.assertEqual(he.code, 404)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        finally:
+            self.api.close_stream_proxy()
+            shutil.rmtree(audio_dir, ignore_errors=True)
+
+        # 3. Desktop GUI tokens verified
+        gui_file = os.path.join(PROJECT_ROOT, "gui", "index.html")
+        with open(gui_file, encoding="utf-8") as gf:
+            gui_src = gf.read()
+        for tok in ("get_local_stream_url", "get_proxy_base_url", "resolveCoverUrl", "rebaseAllTrackCovers", "prefetchTrackStream", "fallbackStage"):
+            self.assertIn(tok, gui_src, f"Expected Desktop Phase 1 token missing: {tok}")
+
 
 if __name__ == "__main__":
     unittest.main()

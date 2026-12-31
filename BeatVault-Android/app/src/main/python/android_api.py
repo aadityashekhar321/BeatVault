@@ -46,7 +46,7 @@ class AndroidAppAPI:
             default_music_dir or os.path.join(os.path.expanduser("~"), "Music", "BeatVault")
         )
         self._platform_service = PlatformService()
-        self._stream_resolver = OnlineStreamResolver()
+        self._stream_resolver = OnlineStreamResolver(verify_range=False, probe_on_refresh=True)
         self._discover_service = DiscoverService()
         self._update_checker = UpdateChecker(current_version=__version__)
         self.current_worker: Optional[DownloadWorker] = None
@@ -509,6 +509,8 @@ class AndroidAppAPI:
                     "title": item.get("trackName", "Unknown Title"),
                     "artist": item.get("artistName", "Unknown Artist"),
                     "album": item.get("collectionName", "Single"),
+                    "genre": str(item.get("primaryGenreName") or "").strip(),
+                    "release_date": str(item.get("releaseDate") or "")[:10],
                     "duration_ms": dur_ms,
                     "duration_formatted": dur_fmt,
                     "duration": dur_fmt,
@@ -1229,6 +1231,7 @@ class AndroidAppAPI:
         artist = f_artist or "Unknown Artist"
         album = "Single"
         genre = ""
+        release_year = 0
         duration_sec = 0
         bitrate_kbps = 192
         is_flac = ext == ".flac"
@@ -1255,6 +1258,15 @@ class AndroidAppAPI:
                         album = str(tags["TALB"].text[0])
                     if tags.get("TCON"):
                         genre = str(tags["TCON"].text[0]).strip()
+                    raw_dt = ""
+                    if tags.get("TDRC") and getattr(tags["TDRC"], "text", None):
+                        raw_dt = str(tags["TDRC"].text[0])
+                    elif tags.get("TYER") and getattr(tags["TYER"], "text", None):
+                        raw_dt = str(tags["TYER"].text[0])
+                    if raw_dt:
+                        ym = re.search(r"\b(19\d{2}|20\d{2})\b", raw_dt)
+                        if ym:
+                            release_year = int(ym.group(1))
                     if not has_lrc:
                         has_txxx = any(
                             (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
@@ -1273,6 +1285,10 @@ class AndroidAppAPI:
                         album = str(t["\xa9alb"][0])
                     if t.get("\xa9gen"):
                         genre = str(t["\xa9gen"][0]).strip()
+                    if t.get("\xa9day"):
+                        ym = re.search(r"\b(19\d{2}|20\d{2})\b", str(t["\xa9day"][0]))
+                        if ym:
+                            release_year = int(ym.group(1))
                     if not has_lrc and t.get("\xa9lyr"):
                         has_lrc = any(str(x).strip() for x in (t.get("\xa9lyr") or []))
                 elif mf is not None and getattr(mf, "tags", None):
@@ -1285,6 +1301,11 @@ class AndroidAppAPI:
                         album = str(t["album"][0])
                     if t.get("genre"):
                         genre = str(t["genre"][0]).strip()
+                    raw_dt = str((t.get("date") or t.get("year") or [""])[0] or "")
+                    if raw_dt:
+                        ym = re.search(r"\b(19\d{2}|20\d{2})\b", raw_dt)
+                        if ym:
+                            release_year = int(ym.group(1))
                     if not has_lrc and (t.get("SYNCEDLYRICS") or t.get("LYRICS") or t.get("syncedlyrics") or t.get("lyrics")):
                         has_lrc = True
             except Exception:
@@ -1303,6 +1324,7 @@ class AndroidAppAPI:
             "artist": artist,
             "album": album,
             "genre": genre,
+            "year": release_year,
             "duration": dur_fmt,
             "duration_sec": duration_sec,
             "quality": quality_label,
@@ -1357,6 +1379,7 @@ class AndroidAppAPI:
                 "artist": meta["artist"],
                 "album": meta["album"],
                 "genre": meta.get("genre", ""),
+                "year": int(meta.get("year") or 0),
                 "duration": meta["duration"],
                 "duration_sec": meta["duration_sec"],
                 "quality": meta["quality"],
@@ -1369,7 +1392,7 @@ class AndroidAppAPI:
                 "lrc_uri": str(entry.get("lrc_uri") or ""),
                 "is_saf": True,
                 "stream_url": f"/api/stream?path={encoded_uri}",
-                "cover_url": f"/api/cover?path={encoded_uri}",
+                "cover_url": f"/api/cover?path={encoded_uri}&title={quote(str(meta.get('title') or ''), safe='')}&artist={quote(str(meta.get('artist') or ''), safe='')}",
                 "isFlac": meta["isFlac"],
                 "has_lrc": meta["has_lrc"],
                 "addedAt": int(entry.get("last_modified_ms") or 0),
@@ -1442,6 +1465,7 @@ class AndroidAppAPI:
                             "artist": meta["artist"],
                             "album": meta["album"],
                             "genre": meta.get("genre", ""),
+                            "year": int(meta.get("year") or 0),
                             "duration": meta["duration"],
                             "duration_sec": meta["duration_sec"],
                             "quality": meta["quality"],
@@ -1452,7 +1476,7 @@ class AndroidAppAPI:
                             "destination_file": entry.path,
                             "is_saf": False,
                             "stream_url": f"/api/stream?path={encoded_path}",
-                            "cover_url": f"/api/cover?path={encoded_path}",
+                            "cover_url": f"/api/cover?path={encoded_path}&title={quote(str(meta.get('title') or ''), safe='')}&artist={quote(str(meta.get('artist') or ''), safe='')}",
                             "isFlac": meta["isFlac"],
                             "has_lrc": meta["has_lrc"],
                             "addedAt": int(stat.st_mtime * 1000),
@@ -1525,6 +1549,7 @@ class AndroidAppAPI:
                                 "artist": meta["artist"],
                                 "album": meta["album"],
                                 "genre": meta.get("genre", ""),
+                                "year": int(meta.get("year") or 0),
                                 "duration": meta["duration"],
                                 "duration_sec": meta["duration_sec"],
                                 "quality": meta["quality"],
@@ -1536,7 +1561,7 @@ class AndroidAppAPI:
                                 "mediastore_uri": ms_uri,
                                 "is_saf": False,
                                 "stream_url": f"/api/stream?path={encoded_uri}",
-                                "cover_url": f"/api/cover?path={encoded_uri}",
+                                "cover_url": f"/api/cover?path={encoded_uri}&title={quote(str(meta.get('title') or ''), safe='')}&artist={quote(str(meta.get('artist') or ''), safe='')}",
                                 "isFlac": meta["isFlac"],
                                 "has_lrc": meta["has_lrc"],
                                 "addedAt": int(ms_item.get("last_modified_ms") or 0),
@@ -2200,10 +2225,12 @@ class AndroidAppAPI:
         seed_artists: Optional[List[str]] = None,
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
-        limit: int = 18,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
         avoid_artists: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Generates personalized recommendations from listening and library signals."""
         try:
@@ -2215,6 +2242,8 @@ class AndroidAppAPI:
                 region=region,
                 variation=variation,
                 avoid_artists=avoid_artists,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Android recommendations failed: {e}")
@@ -2225,7 +2254,7 @@ class AndroidAppAPI:
         artist_profiles: Optional[List[Dict[str, Any]]] = None,
         exclude_titles: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit_per_mix: int = 12,
+        limit_per_mix: int = 50,
         region: str = "us",
         variation: int = 0,
     ) -> Dict[str, Any]:
@@ -2251,7 +2280,7 @@ class AndroidAppAPI:
         played_keys: Optional[List[str]] = None,
         vault_keys: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit: int = 12,
+        limit: int = 45,
         region: str = "us",
         variation: int = 0,
     ) -> Dict[str, Any]:
@@ -2279,9 +2308,11 @@ class AndroidAppAPI:
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit: int = 14,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Generates a mood-aligned mix for Mood Capsules."""
         try:
@@ -2294,6 +2325,8 @@ class AndroidAppAPI:
                 limit=limit,
                 region=region,
                 variation=variation,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Android mood mix failed: {e}")
@@ -2318,6 +2351,33 @@ class AndroidAppAPI:
             logger.error(f"Android artist hub failed: {e}")
             return {"success": False, "error": str(e)}
 
+    def get_home_playlists(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        region: str = "us",
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds Home Favorite Artists, Artist Mix playlists ('This Is X'), and Charts/Throwback playlists."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.get_home_playlists(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                avoid_artists=avoid_artists,
+                region=region,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Android home playlists failed: {e}")
+            return {"success": False, "error": str(e), "favorite_artists": [], "artist_mixes": [], "charts_playlists": []}
+
     def search_lyrics(
         self,
         query: str = "",
@@ -2340,11 +2400,13 @@ class AndroidAppAPI:
         seed_artists: Optional[List[str]] = None,
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
-        limit: int = 14,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
         hour: Optional[int] = None,
         avoid_artists: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Builds a time-of-day Morning, Afternoon, Evening, or Late-Night mix."""
         try:
@@ -2357,6 +2419,8 @@ class AndroidAppAPI:
                 variation=variation,
                 hour=hour,
                 avoid_artists=avoid_artists,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Android time-of-day mix failed: {e}")
@@ -2372,6 +2436,7 @@ class AndroidAppAPI:
         region: str = "us",
         mode: str = "song",
         avoid_artists: Optional[List[str]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Generates a continuous Song or Artist Radio queue seeded from a track."""
         try:
@@ -2384,10 +2449,81 @@ class AndroidAppAPI:
                 region=region,
                 mode=mode,
                 avoid_artists=avoid_artists,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Android song radio failed: {e}")
             return {"success": False, "error": str(e)}
+
+    def generate_smart_playlist(
+        self,
+        prompt: str = "",
+        vibe_key: str = "",
+        mix_mode: str = "balanced",
+        limit: int = 35,
+        region: str = "us",
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Generates a smart cohesive playlist blending offline Vault tracks and online discovery."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.generate_smart_playlist(
+                prompt=prompt,
+                vibe_key=vibe_key,
+                mix_mode=mix_mode,
+                limit=limit,
+                region=region,
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                artist_profiles=artist_profiles,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Android smart playlist generation failed: {e}")
+            return {"success": False, "error": str(e), "tracks": []}
+
+    def suggest_playlist_additions(
+        self,
+        playlist_tracks: Optional[List[Dict[str, Any]]] = None,
+        playlist_name: str = "",
+        limit: int = 12,
+        region: str = "us",
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Suggests companion tracks matching a playlist's centroid for 1-click Enhance."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.suggest_playlist_additions(
+                playlist_tracks=playlist_tracks,
+                playlist_name=playlist_name,
+                limit=limit,
+                region=region,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Android playlist enhance suggestions failed: {e}")
+            return {"success": False, "error": str(e), "tracks": []}
 
     def get_user_playlists(self) -> Dict[str, Any]:
         """Loads custom user playlists from persistent Android app storage."""

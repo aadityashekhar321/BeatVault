@@ -132,31 +132,91 @@ def _is_cover_target_allowed(api: AndroidAppAPI, target: str) -> bool:
     return _is_path_allowed(api, target)
 
 
+def _fetch_itunes_cover_bytes(api: AndroidAppAPI, clean_title: str, clean_artist: str = "") -> Tuple[Optional[Tuple[bytes, str]], str]:
+    """Fetches and caches an iTunes square thumbnail for a song title + artist."""
+    if not clean_title:
+        return (None, "")
+    meta_key = f"itunes|{clean_title.lower()}|{clean_artist.lower()}"
+    meta_hit = api.get_cached_cover(meta_key)
+    if meta_hit and meta_hit[0]:
+        return (meta_hit, meta_key)
+
+    with _cover_fallback_lock:
+        neg_until = _cover_fallback_neg.get(meta_key, 0.0)
+    if time.monotonic() < neg_until:
+        return (None, meta_key)
+    if not _cover_fallback_sem.acquire(timeout=1.5):
+        return (None, meta_key)
+    try:
+        raw_term = f"{clean_title} {clean_artist}".strip()
+        stripped_term = re.sub(
+            r"\s*[\(\[].*?(?:official|audio|video|lyrics|slowed|reverb|lofi|remix|live|version).*?[\)\]]",
+            "",
+            raw_term,
+            flags=re.IGNORECASE,
+        ).strip()
+        search_terms = [raw_term]
+        if stripped_term and stripped_term.lower() != raw_term.lower():
+            search_terms.append(stripped_term)
+        art_url = ""
+        for term in search_terms:
+            sr = requests.get(
+                "https://itunes.apple.com/search",
+                params={"term": term, "entity": "song", "limit": 2},
+                timeout=2.5,
+            )
+            if sr.status_code == 200:
+                items = (sr.json() or {}).get("results") or []
+                for it in items:
+                    if it.get("artworkUrl100"):
+                        art_url = str(it["artworkUrl100"]).replace("100x100bb", "400x400bb")
+                        break
+            if art_url:
+                break
+        if art_url and _is_safe_remote_cover_url(art_url):
+            ar = requests.get(art_url, timeout=3.0)
+            if ar.status_code == 200 and ar.content:
+                ctype = (ar.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
+                if ctype.startswith("image/"):
+                    api.save_cached_cover(meta_key, ar.content, ctype)
+                    return ((ar.content, ctype), meta_key)
+        with _cover_fallback_lock:
+            _cover_fallback_neg[meta_key] = time.monotonic() + 300.0
+    except Exception:
+        with _cover_fallback_lock:
+            _cover_fallback_neg[meta_key] = time.monotonic() + 120.0
+    finally:
+        _cover_fallback_sem.release()
+    return (None, meta_key)
+
+
 def _resolve_missing_cover_impl(api: AndroidAppAPI, raw_path: str, title: str = "", artist: str = "") -> Dict[str, Any]:
     path_str = str(raw_path or "").strip()
-    if not path_str or not _is_cover_target_allowed(api, path_str):
-        return {"success": False, "found": False}
-
-    hit = api.get_cached_cover(path_str)
-    if hit and hit[0]:
-        return {"success": True, "found": True, "source": "cache"}
-
-    if path_str.startswith("content://"):
-        native_cov = ffmpeg_bridge.extract_uri_cover_bytes(path_str)
-        if native_cov and native_cov[0]:
-            api.save_cached_cover(path_str, native_cov[0], native_cov[1])
-            return {"success": True, "found": True, "source": "native"}
-
-    router = BeatVaultLocalRouter(api)
-    readable = router.resolve_readable_path(path_str)
-    if readable and os.path.isfile(readable):
-        emb = api.extract_embedded_cover_bytes(readable) or _extract_extra_local_cover(readable)
-        if emb and emb[0]:
-            api.save_cached_cover(path_str, emb[0], emb[1])
-            return {"success": True, "found": True, "source": "embedded"}
-
     clean_title = str(title or "").strip()
     clean_artist = str(artist or "").strip()
+    path_allowed = bool(path_str and _is_cover_target_allowed(api, path_str))
+    if not path_allowed and not clean_title:
+        return {"success": False, "found": False}
+
+    if path_allowed:
+        hit = api.get_cached_cover(path_str)
+        if hit and hit[0]:
+            return {"success": True, "found": True, "source": "cache"}
+
+        if path_str.startswith("content://"):
+            native_cov = ffmpeg_bridge.extract_uri_cover_bytes(path_str)
+            if native_cov and native_cov[0]:
+                api.save_cached_cover(path_str, native_cov[0], native_cov[1])
+                return {"success": True, "found": True, "source": "native"}
+
+        router = BeatVaultLocalRouter(api)
+        readable = router.resolve_readable_path(path_str)
+        if readable and os.path.isfile(readable):
+            emb = api.extract_embedded_cover_bytes(readable) or _extract_extra_local_cover(readable)
+            if emb and emb[0]:
+                api.save_cached_cover(path_str, emb[0], emb[1])
+                return {"success": True, "found": True, "source": "embedded"}
+
     if not clean_title and path_str and not path_str.startswith("content://"):
         stem = os.path.splitext(os.path.basename(path_str))[0]
         if " - " in stem:
@@ -168,42 +228,11 @@ def _resolve_missing_cover_impl(api: AndroidAppAPI, raw_path: str, title: str = 
             clean_title = re.sub(r"^\d+\s*[-._]\s*", "", stem).strip()
 
     if clean_title:
-        meta_key = f"itunes|{clean_title.lower()}|{clean_artist.lower()}"
-        meta_hit = api.get_cached_cover(meta_key)
-        if meta_hit and meta_hit[0]:
-            api.save_cached_cover(path_str, meta_hit[0], meta_hit[1])
-            return {"success": True, "found": True, "source": "meta-cache"}
-
-        with _cover_fallback_lock:
-            neg_until = _cover_fallback_neg.get(meta_key, 0.0)
-        if time.monotonic() >= neg_until and _cover_fallback_sem.acquire(timeout=1.5):
-            try:
-                term = f"{clean_title} {clean_artist}".strip()
-                sr = requests.get(
-                    "https://itunes.apple.com/search",
-                    params={"term": term, "entity": "song", "limit": 1},
-                    timeout=2.5,
-                )
-                art_url = ""
-                if sr.status_code == 200:
-                    items = (sr.json() or {}).get("results") or []
-                    if items and items[0].get("artworkUrl100"):
-                        art_url = str(items[0]["artworkUrl100"]).replace("100x100bb", "400x400bb")
-                if art_url and _is_safe_remote_cover_url(art_url):
-                    ar = requests.get(art_url, timeout=3.0)
-                    if ar.status_code == 200 and ar.content:
-                        ctype = (ar.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip().lower()
-                        if ctype.startswith("image/"):
-                            api.save_cached_cover(meta_key, ar.content, ctype)
-                            api.save_cached_cover(path_str, ar.content, ctype)
-                            return {"success": True, "found": True, "source": "online"}
-                with _cover_fallback_lock:
-                    _cover_fallback_neg[meta_key] = time.monotonic() + 300.0
-            except Exception:
-                with _cover_fallback_lock:
-                    _cover_fallback_neg[meta_key] = time.monotonic() + 120.0
-            finally:
-                _cover_fallback_sem.release()
+        fetched, meta_key = _fetch_itunes_cover_bytes(api, clean_title, clean_artist)
+        if fetched and fetched[0]:
+            if path_allowed:
+                api.save_cached_cover(path_str, fetched[0], fetched[1])
+            return {"success": True, "found": True, "source": "online", "meta_key": meta_key}
 
     return {"success": True, "found": False}
 
@@ -382,20 +411,27 @@ class BeatVaultLocalRouter:
                     pass
         return None
 
-    def _find_or_extract_cover(self, raw_path: str, remote_url: str = "") -> Optional[Tuple[bytes, str]]:
+    def _find_or_extract_cover(self, raw_path: str, remote_url: str = "", title: str = "", artist: str = "") -> Optional[Tuple[bytes, str]]:
         if remote_url and _is_safe_remote_cover_url(remote_url):
             remote_key = f"remote|{remote_url}"
             cached_remote = self.api.get_cached_cover(remote_key)
             if cached_remote:
                 return cached_remote
-            try:
-                fetched = self._safe_fetch_remote_image(remote_url, timeout=3.5)
-                if fetched:
-                    self.api.save_cached_cover(remote_key, fetched[0], fetched[1])
-                    return fetched
-            except Exception:
-                pass
-            return None
+            candidates = [remote_url]
+            if "600x600bb" in remote_url:
+                candidates.append(remote_url.replace("600x600bb", "300x300bb"))
+                candidates.append(remote_url.replace("600x600bb", "100x100bb"))
+            for cand_remote in candidates:
+                try:
+                    fetched = self._safe_fetch_remote_image(cand_remote, timeout=3.5)
+                    if fetched:
+                        self.api.save_cached_cover(remote_key, fetched[0], fetched[1])
+                        return fetched
+                except Exception:
+                    pass
+            if not raw_path and not title:
+                return None
+
         if raw_path:
             cached_cover = self.api.get_cached_cover(raw_path)
             if cached_cover:
@@ -405,16 +441,26 @@ class BeatVaultLocalRouter:
                 if native_cover and native_cover[0]:
                     self.api.save_cached_cover(raw_path, native_cover[0], native_cover[1])
                     return native_cover
-        resolved_file = self.resolve_readable_path(raw_path)
-        if resolved_file and os.path.isfile(resolved_file):
-            cover = self.api.extract_embedded_cover_bytes(resolved_file)
-            if cover:
-                self.api.save_cached_cover(raw_path, cover[0], cover[1])
-                return cover
+            if _is_cover_target_allowed(self.api, raw_path):
+                resolved_file = self.resolve_readable_path(raw_path)
+                if resolved_file and os.path.isfile(resolved_file):
+                    cover = self.api.extract_embedded_cover_bytes(resolved_file)
+                    if cover:
+                        self.api.save_cached_cover(raw_path, cover[0], cover[1])
+                        return cover
+
+        clean_title = str(title or "").strip()
+        clean_artist = str(artist or "").strip()
+        if clean_title:
+            fetched, _ = _fetch_itunes_cover_bytes(self.api, clean_title, clean_artist)
+            if fetched and fetched[0]:
+                if raw_path and _is_cover_target_allowed(self.api, raw_path):
+                    self.api.save_cached_cover(raw_path, fetched[0], fetched[1])
+                return fetched
         return None
 
-    def get_cover_payload(self, raw_path: str, remote_url: str = "") -> Tuple[int, str, bytes]:
-        cover = self._find_or_extract_cover(raw_path, remote_url=remote_url)
+    def get_cover_payload(self, raw_path: str, remote_url: str = "", title: str = "", artist: str = "") -> Tuple[int, str, bytes]:
+        cover = self._find_or_extract_cover(raw_path, remote_url=remote_url, title=title, artist=artist)
         if cover:
             img_bytes, mime = cover
             return (200, mime, img_bytes)
@@ -585,10 +631,12 @@ class BeatVaultLocalRouter:
                         payload.get("seed_artists", []),
                         payload.get("seed_genres", []),
                         payload.get("exclude_titles", []),
-                        payload.get("limit", 18),
+                        payload.get("limit", 50),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
                         payload.get("avoid_artists", []),
+                        payload.get("artist_profiles", []),
+                        payload.get("mix_mode", "balanced"),
                     ),
                 )
             if route == "/api/get_daily_mixes":
@@ -598,7 +646,7 @@ class BeatVaultLocalRouter:
                         payload.get("artist_profiles", []),
                         payload.get("exclude_titles", []),
                         payload.get("avoid_artists", []),
-                        payload.get("limit_per_mix", 12),
+                        payload.get("limit_per_mix", 50),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
                     ),
@@ -613,7 +661,7 @@ class BeatVaultLocalRouter:
                         payload.get("played_keys", []),
                         payload.get("vault_keys", []),
                         payload.get("avoid_artists", []),
-                        payload.get("limit", 12),
+                        payload.get("limit", 45),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
                     ),
@@ -627,9 +675,11 @@ class BeatVaultLocalRouter:
                         payload.get("seed_genres", []),
                         payload.get("exclude_titles", []),
                         payload.get("avoid_artists", []),
-                        payload.get("limit", 14),
+                        payload.get("limit", 50),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
+                        payload.get("artist_profiles", []),
+                        payload.get("mix_mode", "balanced"),
                     ),
                 )
             if route == "/api/get_artist_hub":
@@ -640,6 +690,18 @@ class BeatVaultLocalRouter:
                         payload.get("region", "us"),
                         payload.get("avoid_artists", []),
                         payload.get("limit", 18),
+                    ),
+                )
+            if route == "/api/get_home_playlists":
+                return (
+                    200,
+                    api.get_home_playlists(
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("region", "us"),
+                        payload.get("local_tracks", None),
+                        payload.get("variation", 0),
                     ),
                 )
             if route == "/api/search_lyrics":
@@ -658,11 +720,13 @@ class BeatVaultLocalRouter:
                         payload.get("seed_artists", []),
                         payload.get("seed_genres", []),
                         payload.get("exclude_titles", []),
-                        payload.get("limit", 14),
+                        payload.get("limit", 50),
                         payload.get("region", "us"),
                         payload.get("variation", 0),
                         payload.get("hour", None),
                         payload.get("avoid_artists", []),
+                        payload.get("artist_profiles", []),
+                        payload.get("mix_mode", "balanced"),
                     ),
                 )
             if route == "/api/get_song_radio":
@@ -673,10 +737,43 @@ class BeatVaultLocalRouter:
                         payload.get("seed_artist", ""),
                         payload.get("seed_genre", ""),
                         payload.get("exclude_titles", []),
-                        payload.get("limit", 45),
+                        payload.get("limit", 50),
                         payload.get("region", "us"),
                         payload.get("mode", "song"),
                         payload.get("avoid_artists", []),
+                        payload.get("mix_mode", "balanced"),
+                    ),
+                )
+            if route == "/api/generate_smart_playlist":
+                return (
+                    200,
+                    api.generate_smart_playlist(
+                        payload.get("prompt", ""),
+                        payload.get("vibe_key", ""),
+                        payload.get("mix_mode", "balanced"),
+                        payload.get("limit", 35),
+                        payload.get("region", "us"),
+                        payload.get("seed_artists", []),
+                        payload.get("seed_genres", []),
+                        payload.get("artist_profiles", []),
+                        payload.get("exclude_titles", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("local_tracks", None),
+                        payload.get("variation", 0),
+                    ),
+                )
+            if route == "/api/suggest_playlist_additions":
+                return (
+                    200,
+                    api.suggest_playlist_additions(
+                        payload.get("playlist_tracks", []),
+                        payload.get("playlist_name", ""),
+                        payload.get("limit", 12),
+                        payload.get("region", "us"),
+                        payload.get("exclude_titles", []),
+                        payload.get("avoid_artists", []),
+                        payload.get("local_tracks", None),
+                        payload.get("variation", 0),
                     ),
                 )
             if route == "/api/get_user_playlists":
@@ -759,11 +856,11 @@ def resolve_stream_path(raw_path: str) -> str:
     return router.resolve_readable_path(raw_path) or ""
 
 
-def get_cover_payload_json(raw_path: str, remote_url: str = "") -> str:
+def get_cover_payload_json(raw_path: str, remote_url: str = "", title: str = "", artist: str = "") -> str:
     router = _router_instance
     if router is None:
         return json.dumps({"found": False})
-    cover = router._find_or_extract_cover(raw_path, remote_url=remote_url)
+    cover = router._find_or_extract_cover(raw_path, remote_url=remote_url, title=title, artist=artist)
     if cover:
         img_bytes, mime = cover
         return json.dumps({
@@ -783,3 +880,14 @@ def get_online_stream_target_json(stream_key: str, force_refresh: bool = False) 
         return json.dumps({"found": False})
     target = resolver.get_stream_target(stream_key, force_refresh=bool(force_refresh))
     return json.dumps(target)
+
+
+def promote_online_stream_target(stream_key: str, working_url: str, failed_url: str = "") -> bool:
+    router = _router_instance
+    if router is None:
+        return False
+    resolver = getattr(router.api, "_stream_resolver", None)
+    if resolver is None or not hasattr(resolver, "promote_stream_target"):
+        return False
+    resolver.promote_stream_target(stream_key, working_url, failed_url=failed_url)
+    return True

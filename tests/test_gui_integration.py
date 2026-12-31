@@ -942,7 +942,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "App.playlists",
             "App.queueManager",
             "shrink-0",
-            'id="homeRegionPills"',
+            'id="homeRegionBadge"',
             'id="btnHomePlayMix"',
             'id="discoverSpotlight"',
             'id="discoverSourceBadge"',
@@ -1512,7 +1512,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
         # 1. Queue 45+ & 20s unconditional pre-fetch contracts
         for token in (
             "((isAutoExpandCtx && upcomingCount < 45) || upcomingCount <= 5)",
-            "const prefetchLeadSec = dur > 24 ? 20.5 : Math.max(6, dur * 0.65);",
+            "const prefetchLeadSec = dur > 52 ? 45.0 : Math.max(8, dur * 0.72);",
             'id="navItemInsights"',
             'data-insights-period="today"',
             "flushSession(reason = 'pause')",
@@ -1668,7 +1668,7 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "this._fetchedKey = key;",
             "if (!App.state.lyrics.hasSynced) return;",
             "'Plain Lyrics'",
-            "this._prefetchNextOnlineTrack()",
+            "this._prefetchNextOnlineTrack(5)",
             "_prefetchInFlight",
             "nextTrack.cover_data_url",
             "transform-origin: top right;",
@@ -2068,6 +2068,786 @@ class TestBackendIPCEdgeCasesAndSynchronization(unittest.TestCase):
             "setSearchMode(",
         ):
             self.assertIn(tok, gui_html, f"Expected Phase 4 Desktop token missing: {tok}")
+
+    def test_v185_daily_mix_spotify_playlist_view_inspector_handoff_and_menus(self):
+        """Verify Spotify-style Daily Mix playlist screen, Playlists hub Daily Mixes, Inspector handoff, and 3-dots menus stay wired in v1.8.5."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for tok in (
+            'id="view-mix"',
+            'id="playlistsDailyMixSection"',
+            'id="playlistsDailyMixGrid"',
+            'id="btnMixViewBack"',
+            'id="btnMixViewMenu"',
+            'id="mixPlaylistMenu"',
+            'id="btnMixPlayAll"',
+            'id="btnMixShuffle"',
+            'id="btnMixSmartShuffle"',
+            'id="btnMixSavePlaylist"',
+            'id="btnMixDownloadInspector"',
+            'id="btnMixDownloadPill"',
+            'id="btnMixPinHome"',
+            "App.mixView",
+            "openInInspector()",
+            "sendTrackToInspector(",
+            "goBackFromMix()",
+            "openForTrigger(",
+            "more_horiz",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop Mix View token missing: {tok}")
+
+        # Verify v1.8.5 remains active (same-version update)
+        self.assertIn("v1.8.5", gui_html)
+
+    def test_v185_desktop_navbar_polish_and_strong_45_to_60_playlist_algorithm(self):
+        """Verify Desktop sidebar/header cleanup, library insights move, and 45-60 song strengthened mix algorithm."""
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        # 1. Desktop header & sidebar declutter checks
+        h_start = gui_html.index('<header id="appHeader"')
+        h_end = gui_html.index("</header>", h_start)
+        header_block = gui_html[h_start:h_end]
+        self.assertNotIn('id="headerInsightsBtn"', header_block)
+        self.assertIn('id="headerActivePill" type="button" class="hidden ', header_block)
+
+        l_start = gui_html.index('<section id="view-library"')
+        l_end = gui_html.index('<div id="libraryEmptyState"', l_start)
+        self.assertIn('id="headerInsightsBtn"', gui_html[l_start:l_end])
+        self.assertIn('id="navBadgeDownloads" class="hidden ', gui_html)
+        self.assertIn("get_recommendations(seedArtists, seedGenres, Array.from(excludeTitles), 50,", gui_html)
+        self.assertIn("get_daily_mixes(seeds.artistProfiles || [], Array.from(seeds.excludeTitles), seeds.avoidArtists || [], 50,", gui_html)
+        self.assertIn("get_time_of_day_mix(seeds.seedArtists, seeds.seedGenres, Array.from(seeds.excludeTitles), 48,", gui_html)
+        self.assertIn("get_mood_mix(meta.key, seeds.seedArtists, seeds.seedGenres, Array.from(seeds.excludeTitles), seeds.avoidArtists || [], 48,", gui_html)
+        self.assertIn("App.state.moodTracks = merged.slice(0, 55);", gui_html)
+
+        # 2. Strengthened 45-60 song recommendation & daily mix algorithm verification
+        svc = DiscoverService()
+        mock_pool = [
+            {"trackId": 9001, "trackName": "Tiny Ringtone Intro", "artistName": "Arijit Singh", "primaryGenreName": "Bollywood", "trackTimeMillis": 28000, "artworkUrl100": "https://ex/short.jpg"},
+        ]
+        artists_bank = [
+            "Arijit Singh", "Pritam", "Shreya Ghoshal", "Atif Aslam", "Jubin Nautiyal",
+            "Mithoon", "Armaan Malik", "Darshan Raval", "Vishal Mishra", "Sachet Tandon",
+            "Papon", "Mohit Chauhan", "B Praak", "Stebin Ben", "Karan Aujla",
+            "AP Dhillon", "Diljit Dosanjh", "Anuv Jain", "Prateek Kuhad", "Sonu Nigam",
+        ]
+        for idx in range(58):
+            art = artists_bank[idx % len(artists_bank)]
+            mock_pool.append({
+                "trackId": 10000 + idx,
+                "trackName": f"Curated Track #{idx + 1}",
+                "artistName": art,
+                "primaryGenreName": "Bollywood" if idx % 2 == 0 else "Indian Indie",
+                "trackTimeMillis": 215000 + (idx % 5) * 8000,
+                "artworkUrl100": f"https://ex/c_{idx}.jpg",
+                "releaseDate": "2026-01-10",
+            })
+
+        def fake_get(url, params=None, timeout=10):
+            resp = MagicMock(status_code=200)
+            resp.json.return_value = {"results": mock_pool}
+            return resp
+
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            rec = svc.get_recommendations(
+                seed_artists=["Arijit Singh", "Pritam", "Shreya Ghoshal"],
+                seed_genres=["Bollywood", "Indian Indie"],
+                limit=50,
+                region="in",
+                artist_profiles=[{"artist": "Arijit Singh", "genre": "Bollywood", "score": 12.0}],
+            )
+            self.assertTrue(rec.get("success"), rec)
+            tracks = rec.get("tracks") or []
+            self.assertGreaterEqual(len(tracks), 45)
+            self.assertLessEqual(len(tracks), 50)
+            self.assertFalse(any(t.get("title") == "Tiny Ringtone Intro" for t in tracks))
+            # Anti-adjacent spacing: top 12 tracks should not have consecutive identical primary artist
+            for i in range(min(12, len(tracks) - 1)):
+                self.assertNotEqual(tracks[i].get("artist"), tracks[i + 1].get("artist"))
+
+    def test_v185_wrapped_insights_tab_story_deck_and_replay_mix(self):
+        """Verify Desktop dedicated #view-insights Wrapped Hub, Audio Aura, Story Deck, and 50-track Top Songs mix."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            '<a href="#insights" data-nav="insights" id="navItemInsights"',
+            '<section id="view-insights"',
+            'id="insightsViewTablist"',
+            'role="tab"',
+            'id="btnInsightsPlayStory"',
+            'id="insightsViewBody"',
+            'id="wrappedStoryDialog"',
+            'id="wrappedStoryStage"',
+            'id="wrappedStoryAudio"',
+            "'insights'",
+            "openTopMixInView()",
+            "saveTopSongsPlaylist()",
+            "playTopMix(",
+            "shareWrappedWithTheme(",
+            "topTracksFull",
+            "The Nocturnal Explorer",
+            "The Studio Purist",
+            "The Replay Architect",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop Wrapped Hub token missing: {token}")
+
+        # Sidebar nav preserves both existing id and data-nav routing
+        nav_start = gui_html.index('<nav class="flex flex-col gap-1" id="sidebarNav"')
+        nav_end = gui_html.index("</nav>", nav_start)
+        nav_html = gui_html[nav_start:nav_end]
+        self.assertIn('data-nav="insights"', nav_html)
+        self.assertIn('id="navItemInsights"', nav_html)
+
+    def test_v185_insights_v2_algorithm_ranking_sessions_and_year_metadata(self):
+        """Verify Desktop Insights v2 deep algorithms (3-mode rank, Shannon, marathons, phases, per-period skips) and release year extraction."""
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+        from unittest.mock import MagicMock, patch
+        from mutagen.id3 import ID3, TIT2, TPE1, TALB, TDRC
+        from discover_service import DiscoverService
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for token in (
+            'id="insightsRankToolbar"',
+            'role="toolbar"',
+            'focusgroup="toolbar wrap"',
+            ".bv-ins-rank-bar",
+            ".bv-ins-dna-grid",
+            ".bv-ins-heat-grid",
+            ".bv-ins-phase-grid",
+            "skipEvents",
+            "_computeShannonPct",
+            "_computeMilestonesAndSessions",
+            "_computeEvolutionPhases",
+            "Obsessed S-Tier",
+            "The Album Immersionist",
+            "The High-Voltage Headliner",
+            "The Velvet Unwinder",
+            "setRankBy(",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop Insights v2 token missing: {token}")
+
+        # 1. DiscoverService RSS hydration propagates releaseDate -> release_date
+        ds = DiscoverService()
+        rss_tracks = [{"title": "Track A", "artist": "Artist A", "id": "discover_123"}]
+        with patch.object(
+            ds,
+            "_http_get",
+            return_value=MagicMock(
+                status_code=200,
+                json=lambda: {
+                    "results": [
+                        {
+                            "trackId": 123,
+                            "trackTimeMillis": 205000,
+                            "releaseDate": "2019-06-14T07:00:00Z",
+                            "primaryGenreName": "Indie Pop",
+                        }
+                    ]
+                },
+            ),
+        ):
+            ds._hydrate_rss_durations(rss_tracks, "in")
+        self.assertEqual(rss_tracks[0].get("release_date"), "2019-06-14")
+
+        # 2. AppAPI.get_library_tracks extracts ID3 TDRC release year
+        tmp_dir = tempfile.mkdtemp(prefix="bv_desk_year_")
+        try:
+            mp3_path = os.path.join(tmp_dir, "Test Year Song.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 4)
+            tags = ID3()
+            tags.add(TIT2(encoding=3, text="Test Year Song"))
+            tags.add(TPE1(encoding=3, text="Artist Year"))
+            tags.add(TALB(encoding=3, text="Chronology"))
+            tags.add(TDRC(encoding=3, text="2019-05-01"))
+            tags.save(mp3_path, v2_version=3)
+            scan_res = self.api.get_library_tracks(tmp_dir)
+            self.assertTrue(scan_res.get("success"), scan_res)
+            found = [t for t in (scan_res.get("tracks") or []) if t.get("title") == "Test Year Song"]
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0].get("year"), 2019)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        # 3. Live Node execution against Desktop App.insights implementation
+        node_bin = shutil.which("node")
+        if node_bin:
+            start_idx = gui_html.index("    App.insights = {")
+            end_idx = gui_html.index("\n    /* ==========================================================", start_idx)
+            ins_block = gui_html[start_idx:end_idx]
+            js_test = f"""
+const store = {{}};
+global.localStorage = {{
+  getItem: (k) => (k in store ? store[k] : null),
+  setItem: (k, v) => {{ store[k] = String(v); }},
+  removeItem: (k) => {{ delete store[k]; }}
+}};
+global.document = {{
+  activeElement: null,
+  getElementById: () => null,
+  querySelectorAll: () => []
+}};
+global.window = {{ matchMedia: () => ({{ matches: false }}) }};
+const App = {{
+  state: {{
+    libraryTracks: [
+      {{ title: 'Deep Anthem', artist: 'Artist One', album: 'Midnight LP', genre: 'hip hop', year: 2021, format: 'flac', file_path: '/vault/deep.flac' }},
+      {{ title: 'Morning Acoustic', artist: 'Artist Two', album: 'Single', genre: 'Acoustic', release_date: '2018-03-01', format: 'mp3' }}
+    ],
+    playlists: []
+  }},
+  ui: {{ escapeHtml: (s) => String(s || ''), fallbackImage() {{}}, showToast() {{}} }},
+  player: {{ getFavoritesSet: () => new Set(['deep anthem::artist one']) }},
+  taste: {{
+    getArtistAdjustment: () => 0,
+    getTrackStats: () => ({{ skips: 0, completions: 1 }}),
+    recordSignal() {{}},
+    recordSkip() {{}},
+    recordCompletion() {{}},
+    getHiddenCount: () => 0
+  }},
+  nav: null,
+  ui2: null
+}};
+{ins_block}
+const now = Date.now();
+const day = 86400000;
+App.insights.events = [
+  {{ ts: now - 4*day, hour: 23, playedSec: 210, completed: true, title: 'Deep Anthem', artist: 'Artist One', album: 'Midnight LP', genre: 'hip hop', year: 2021, duration_sec: 215, isFlac: true, isVault: true }},
+  {{ ts: now - 4*day + 300000, hour: 23, playedSec: 205, completed: true, title: 'Deep Anthem', artist: 'Artist One', album: 'Midnight LP', genre: 'hip hop', year: 2021, duration_sec: 215, isFlac: true, isVault: true }},
+  {{ ts: now - 2*day, hour: 9, playedSec: 185, completed: true, title: 'Morning Acoustic', artist: 'Artist Two', album: 'Single', genre: 'Acoustic', year: 2018, duration_sec: 190 }},
+  {{ ts: now - 1*day, hour: 15, playedSec: 32, completed: false, title: 'Quick Skip Bait', artist: 'Artist Three', album: 'Unknown Album', genre: 'Pop', year: 2024, duration_sec: 240 }},
+  {{ ts: now - 1*day + 120000, hour: 15, playedSec: 34, completed: false, title: 'Quick Skip Bait', artist: 'Artist Three', album: 'Unknown Album', genre: 'Pop', year: 2024, duration_sec: 240 }},
+  {{ ts: now - 1*day + 240000, hour: 15, playedSec: 31, completed: false, title: 'Quick Skip Bait', artist: 'Artist Three', album: 'Unknown Album', genre: 'Pop', year: 2024, duration_sec: 240 }}
+];
+App.insights.skipEvents = [
+  {{ ts: now - 3*day, title: 'Old Skip', artist: 'Artist Three' }},
+  {{ ts: now - 1000, title: 'Today Skip', artist: 'Artist Three' }}
+];
+// Short-track non-double-skip guard: four 2.2s ticks qualify at 50%+ of 14s track (8.8s), then skip must NOT log premature skip
+const beforeSkips = App.insights.skipEvents.length;
+for (let ti = 0; ti < 4; ti++) App.insights.recordPlayProgress({{ title: 'Short Interlude', artist: 'Artist Two', duration_sec: 14 }}, 2.2, 14, 99);
+App.insights.flushSession('skip');
+const midSkips = App.insights.skipEvents.length;
+// Also verify true 2.5s skip increments skipEvents without failing
+App.insights.recordPlayProgress({{ title: 'Skipped Song', artist: 'Artist Three', duration_sec: 200 }}, 2.5, 200, 100);
+App.insights.flushSession('skip');
+const afterSkips = App.insights.skipEvents.length;
+
+App.insights.rankBy = 'affinity';
+const stAffinity = App.insights.getStats('all');
+App.insights.rankBy = 'plays';
+const stPlays = App.insights.getStats('all');
+const stToday = App.insights.getStats('today');
+console.log(JSON.stringify({{
+  beforeSkips, midSkips, afterSkips,
+  affTop: stAffinity.topTracks[0] && stAffinity.topTracks[0].title,
+  playsTop: stPlays.topTracks[0] && stPlays.topTracks[0].title,
+  topAlbums: stAffinity.topAlbums.map(a => a.name),
+  topGenres: stAffinity.topGenres.map(g => g.name),
+  decades: stAffinity.topDecades.map(d => d.decade),
+  dnaCount: stAffinity.sonicDna.length,
+  phasesCount: stAffinity.evolutionPhases.length,
+  diversity: stAffinity.artistDiversityPct,
+  allSkips: stAffinity.skips,
+  todaySkips: stToday.skips,
+  longestSessTracks: stAffinity.milestones.longestSession && stAffinity.milestones.longestSession.tracks
+}}));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_node_desk_") as js_tmp:
+                js_path = os.path.join(js_tmp, "desk_insights_v2.js")
+                with open(js_path, "w", encoding="utf-8") as jf:
+                    jf.write(js_test)
+                res = subprocess.run([node_bin, js_path], capture_output=True, text=True, check=False, timeout=15)
+                self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+            out = json.loads(res.stdout.strip().splitlines()[-1])
+            self.assertEqual(out["beforeSkips"], out["midSkips"])
+            self.assertEqual(out["beforeSkips"] + 1, out["afterSkips"])
+            self.assertEqual(out["affTop"], "Deep Anthem")
+            self.assertEqual(out["playsTop"], "Quick Skip Bait")
+            self.assertEqual(out["topAlbums"], ["Midnight LP"])
+            self.assertIn("Hip-Hop/Rap", out["topGenres"])
+            self.assertIn("2020s", out["decades"])
+            self.assertEqual(out["dnaCount"], 5)
+            self.assertGreaterEqual(out["phasesCount"], 2)
+            self.assertGreater(out["diversity"], 40)
+            self.assertGreater(out["allSkips"], out["todaySkips"])
+            self.assertEqual(out["longestSessTracks"], 2)
+
+    def test_v185_playlist_creation_v2_smart_builder_enhance_and_flow(self):
+        """Verify Desktop Playlist Creation v2 (prompt parser, cooldown+energy sequencing, enhance, mix_mode, fixed smart shuffle)."""
+        import json
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        with open(os.path.join(PROJECT_ROOT, "api.py"), "r", encoding="utf-8") as af:
+            api_src = af.read()
+        with open(os.path.join(PROJECT_ROOT, "main.py"), "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+
+        # Fixed Desktop positional-argument bug in Smart Shuffle & removed clutter Home/Mix blend toolbars
+        self.assertNotIn("get_recommendations(seed.title", gui_html)
+        self.assertNotIn('id="homeMixModeToolbar"', gui_html)
+        self.assertNotIn('id="mixViewModeToolbar"', gui_html)
+        for token in (
+            'id="playlistAiBuilderBox"',
+            'id="playlistFormSmartPrompt"',
+            'data-pl-vibe="focus"',
+            'data-pl-blend="discover"',
+            'data-pl-count="35"',
+            'id="btnPlaylistApplyFlow"',
+            'id="playlistEnhanceSection"',
+            '<option value="flow">',
+            "_initToolbarFocusgroups",
+            "_computeCentroid",
+            "_optimizeFlowEntries",
+            "suggest_playlist_additions",
+            "generate_smart_playlist",
+        ):
+            self.assertIn(token, gui_html, f"Expected Desktop Playlist v2 token missing: {token}")
+        for py_tok in ("def generate_smart_playlist", "def suggest_playlist_additions", "artist_profiles", "mix_mode"):
+            self.assertIn(py_tok, api_src)
+        for main_tok in ("/api/generate_smart_playlist", "/api/suggest_playlist_additions", "/api/get_daily_mixes", "/api/get_mood_mix"):
+            self.assertIn(main_tok, main_src)
+
+        ds = DiscoverService()
+        p_rom = ds._parse_playlist_prompt("90s romantic acoustic rain drive", "", "in")
+        self.assertEqual(p_rom["era"], "1990s")
+        self.assertEqual(p_rom["mood"], "romantic")
+        self.assertGreaterEqual(len(p_rom["scene_terms"]), 1)
+
+        p_foc = ds._parse_playlist_prompt("deep focus study beats", "", "us")
+        self.assertEqual(p_foc["mood"], "focus")
+
+        mock_catalog = [
+            {"trackId": 201, "trackName": "Midnight Lo-Fi Study", "artistName": "Kaito", "trackTimeMillis": 182000, "primaryGenreName": "Lo-Fi", "artworkUrl100": "https://img/201"},
+            {"trackId": 202, "trackName": "Rain on Glass Piano", "artistName": "Nora", "trackTimeMillis": 195000, "primaryGenreName": "Ambient", "artworkUrl100": "https://img/202"},
+            {"trackId": 203, "trackName": "Soft Focus Drift", "artistName": "Sora", "trackTimeMillis": 176000, "primaryGenreName": "Instrumental", "artworkUrl100": "https://img/203"},
+            {"trackId": 204, "trackName": "Quiet Library Air", "artistName": "Milo", "trackTimeMillis": 204000, "primaryGenreName": "Chillout", "artworkUrl100": "https://img/204"},
+            {"trackId": 205, "trackName": "Stillness Prelude", "artistName": "Aya", "trackTimeMillis": 188000, "primaryGenreName": "Acoustic", "artworkUrl100": "https://img/205"},
+            {"trackId": 206, "trackName": "Paper Lanterns", "artistName": "Riku", "trackTimeMillis": 191000, "primaryGenreName": "Ambient", "artworkUrl100": "https://img/206"},
+            {"trackId": 207, "trackName": "Gym Phonk Beast Mode Hype", "artistName": "DJ Pump", "trackTimeMillis": 160000, "primaryGenreName": "Phonk", "artworkUrl100": "https://img/207"},
+            {"trackId": 208, "trackName": "Calm Focus Waves", "artistName": "Kaito", "trackTimeMillis": 179000, "primaryGenreName": "Lo-Fi", "artworkUrl100": "https://img/208"},
+            {"trackId": 209, "trackName": "Morning Tea Sketch", "artistName": "Hana", "trackTimeMillis": 185000, "primaryGenreName": "Instrumental", "artworkUrl100": "https://img/209"},
+            {"trackId": 210, "trackName": "Warm Study Lamp", "artistName": "Luma", "trackTimeMillis": 192000, "primaryGenreName": "Lo-Fi", "artworkUrl100": "https://img/210"},
+        ]
+
+        def fake_get(url, params=None, headers=None, timeout=8):
+            resp = MagicMock(status_code=200)
+            resp.json.return_value = {"results": mock_catalog}
+            return resp
+
+        local_vault = [
+            {"id": "v1", "title": "Tum Hi Ho", "artist": "Arijit Singh", "genre": "Romance", "file_path": "/v/thh.mp3"},
+            {"id": "v2", "title": "Deep Focus Ambient", "artist": "Luma", "genre": "Ambient", "file_path": "/v/dfa.mp3"},
+        ]
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            gen = ds.generate_smart_playlist(
+                prompt="deep study focus beats",
+                vibe_key="focus",
+                mix_mode="balanced",
+                limit=10,
+                region="us",
+                seed_artists=["Kaito"],
+                seed_genres=["Lo-Fi"],
+                local_tracks=local_vault,
+            )
+            self.assertTrue(gen["success"], gen)
+            self.assertTrue(gen.get("description"))
+            self.assertTrue(gen.get("subtitle"))
+            gen_tracks = gen["tracks"]
+            self.assertGreaterEqual(len(gen_tracks), 6)
+            for gt in gen_tracks:
+                self.assertFalse(any(k.startswith("_") for k in gt.keys()), f"Private key leaked in track: {gt.keys()}")
+            # Focus mood congruence must reject explicit high-energy workout phonk when ambient picks exist
+            self.assertNotIn("Gym Phonk Beast Mode Hype", [t["title"] for t in gen_tracks])
+            # Adjacent tracks must not repeat primary artist when >= 6 artists exist
+            arts = [t["artist"] for t in gen_tracks]
+            for idx_a in range(1, len(arts)):
+                self.assertNotEqual(arts[idx_a], arts[idx_a - 1], f"Back-to-back repeat artist in {arts}")
+
+            # Enhance suggestions must suppress exact & variant duplicates (Slowed & Reverb)
+            enh = ds.suggest_playlist_additions(
+                playlist_tracks=[
+                    {"title": "Midnight Lo-Fi Study", "artist": "Kaito", "genre": "Lo-Fi"},
+                    {"title": "Soft Focus Drift", "artist": "Sora", "genre": "Instrumental"},
+                    {"title": "Tum Hi Ho (Slowed & Reverb)", "artist": "Arijit Singh", "genre": "Romance"},
+                ],
+                playlist_name="Late Study",
+                limit=8,
+                region="us",
+                exclude_titles=["Rain on Glass Piano"],
+                local_tracks=local_vault + [{"id": "v3", "title": "Channa Mereya", "artist": "Arijit Singh", "genre": "Romance", "file_path": "/v/cm.mp3"}],
+            )
+            self.assertTrue(enh["success"], enh)
+            enh_titles = [t["title"] for t in enh["tracks"]]
+            self.assertNotIn("Midnight Lo-Fi Study", enh_titles)
+            self.assertNotIn("Tum Hi Ho", enh_titles)
+            self.assertNotIn("Rain on Glass Piano", enh_titles)
+            self.assertIn("Channa Mereya", enh_titles)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            pl_match = re.search(
+                r"(_estimateTrackProfile\(track\)\s*\{.*?\n\s*\},\s*_computeCentroid\(tracks\).*?\n\s*_optimizeFlowTracks\(tracks\)\s*\{.*?\n\s*\},)",
+                gui_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(pl_match, "Expected Desktop flow helpers inside App.playlists")
+            js_snippet = """
+const helperObj = {
+  """ + pl_match.group(1) + """
+};
+const sample = [
+  { title: 'Beat A1', artist: 'A', genre: 'Workout' },
+  { title: 'Beat A2', artist: 'A', genre: 'Workout' },
+  { title: 'Chill B1', artist: 'B', genre: 'Chill' },
+  { title: 'Beat C1', artist: 'C', genre: 'Party' },
+  { title: 'Chill D1', artist: 'D', genre: 'Lofi' },
+  { title: 'Beat E1', artist: 'E', genre: 'Rock' },
+  { title: 'Chill F1', artist: 'F', genre: 'Acoustic' }
+];
+const centroid = helperObj._computeCentroid(sample);
+const flowed = helperObj._optimizeFlowTracks(sample);
+let adjDup = 0;
+for (let i = 1; i < flowed.length; i++) {
+  if (flowed[i].artist === flowed[i - 1].artist) adjDup++;
+}
+console.log(JSON.stringify({ count: flowed.length, adjDup, seeds: centroid.seedArtists.slice(0, 3) }));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_desk_pl_") as tmpd:
+                jp = os.path.join(tmpd, "desk_flow.js")
+                with open(jp, "w", encoding="utf-8") as jf:
+                    jf.write(js_snippet)
+                run_res = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+                self.assertEqual(run_res.returncode, 0, run_res.stderr or run_res.stdout)
+            out = json.loads(run_res.stdout.strip().splitlines()[-1])
+            self.assertEqual(out["count"], 7)
+            self.assertEqual(out["adjDup"], 0)
+            self.assertIn("A", out["seeds"])
+
+    def test_v185_phase2_automatic_mix_roles_refresh_shift_and_taste_decay(self):
+        """Verify Phase 2: automatic Daily Mix 1/2/3 roles, Refresh-Aware Shift, Create Playlist Blend preserved, 14-day decay, single-skip dampening & time slots."""
+        import json
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+        import time
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        self.assertNotIn('id="homeMixModeToolbar"', gui_html)
+        self.assertNotIn('id="mixViewModeToolbar"', gui_html)
+        for tok in (
+            'data-pl-blend="familiar"',
+            'data-pl-blend="balanced"',
+            'data-pl-blend="discover"',
+            "getCurrentTimeSlot",
+            "_decayFactor",
+            "recordConvictionBoost",
+            "getArtistSlotScore",
+            "Fresh Discover Shift",
+            "mix_role_label",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 2 Desktop token missing: {tok}")
+
+        ds = DiscoverService()
+
+        def fake_get(url, params=None, headers=None, timeout=8):
+            term = str((params or {}).get("term", "mix")).strip() or "mix"
+            base_id = abs(hash(term)) % 100000 * 100
+            rows = [
+                {
+                    "trackId": base_id + i + 1,
+                    "trackName": f"{term} Melody {i+1}",
+                    "artistName": f"{term} Artist {(i % 3) + 1}",
+                    "collectionName": f"{term} Album {(i % 2) + 1}",
+                    "trackTimeMillis": 200000 + i * 1000,
+                    "primaryGenreName": term,
+                    "artworkUrl100": f"https://img/{base_id + i + 1}",
+                }
+                for i in range(14)
+            ]
+            r = MagicMock(status_code=200)
+            r.json.return_value = {"results": rows}
+            return r
+
+        profiles = [
+            {"artist": "Arijit Singh", "genre": "Bollywood", "score": 9.0, "slot_score": 4.2},
+            {"artist": "The Weeknd", "genre": "Pop", "score": 7.5, "slot_score": 2.0},
+            {"artist": "Coldplay", "genre": "Rock", "score": 6.0, "slot_score": 1.0},
+        ]
+        with patch("discover_service.requests.get", side_effect=fake_get):
+            dm = ds.get_daily_mixes(artist_profiles=profiles, limit_per_mix=12, region="in", variation=0)
+        self.assertTrue(dm.get("success"), dm)
+        mixes = dm.get("mixes") or []
+        self.assertGreaterEqual(len(mixes), 3)
+        self.assertEqual([m.get("mix_role") for m in mixes[:3]], ["familiar", "balanced", "discover"])
+        self.assertEqual([m.get("mix_role_label") for m in mixes[:3]], ["Familiar Favorites", "Balanced Blend", "Fresh Discovery"])
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            taste_match = re.search(
+                r"(App\.taste\s*=\s*\{.*?\n    \};)",
+                gui_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(taste_match, "Expected App.taste block")
+            js_test = """
+const localStorage = { _m: {}, getItem(k){ return this._m[k] || null; }, setItem(k,v){ this._m[k]=String(v); } };
+const App = { insights: { splitArtists: s => String(s||'').split(/,|&/).map(x=>x.trim()).filter(Boolean) }, state: {} };
+""" + taste_match.group(1) + """
+App.taste.init();
+const slot = App.taste.getCurrentTimeSlot();
+App.taste.recordCompletion({ title: 'S1', artist: 'ArtistA' });
+App.taste.recordConvictionBoost({ title: 'S1', artist: 'ArtistA' }, 2.0);
+const boostedAdj = App.taste.getArtistAdjustment('ArtistA', slot);
+const boostedSlot = App.taste.getArtistSlotScore('ArtistA', slot);
+
+App.taste.recordSkip({ title: 'S2', artist: 'ArtistSkip1' });
+const skip1Adj = App.taste.getArtistAdjustment('ArtistSkip1', '');
+App.taste.recordSkip({ title: 'S3', artist: 'ArtistSkip1' });
+const skip2Adj = App.taste.getArtistAdjustment('ArtistSkip1', '');
+
+// Simulate 14 days old timestamp -> ~50% decay
+const ak = App.taste.artistKey('ArtistA');
+App.taste.signals.artists[ak].ts = Date.now() - (14 * 86400000);
+App.taste.signals.slots[slot][ak].ts = Date.now() - (14 * 86400000);
+const decayedAdj = App.taste.getArtistAdjustment('ArtistA', slot);
+console.log(JSON.stringify({ slot, boostedAdj, boostedSlot, skip1Adj, skip2Adj, decayedAdj }));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_p2_taste_") as td:
+                jp = os.path.join(td, "taste.js")
+                with open(jp, "w", encoding="utf-8") as jf:
+                    jf.write(js_test)
+                res_n = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+                self.assertEqual(res_n.returncode, 0, res_n.stderr or res_n.stdout)
+            parsed = json.loads(res_n.stdout.strip().splitlines()[-1])
+            self.assertIn(parsed["slot"], ("morning", "afternoon", "evening", "night"))
+            self.assertGreater(parsed["boostedAdj"], 2.5)
+            self.assertGreater(parsed["boostedSlot"], 1.5)
+            self.assertAlmostEqual(parsed["skip1Adj"], -0.55, places=2)
+            self.assertLess(parsed["skip2Adj"], -2.0)
+            self.assertAlmostEqual(parsed["decayedAdj"], parsed["boostedAdj"] * 0.5, delta=0.15)
+
+    def test_v185_phase3_spotify_home_mix_cards_clean_actions_and_library_switch(self):
+        """Verify Phase 3: Visual Mood & Smart Vault Mix Cards, single-region Home Trending, 3-button card actions, Artist Hub link & Library switcher."""
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for old_clutter in ('id="homeMoodPills"', 'id="homeSmartVaultRules"', 'id="homeRegionPills"'):
+            self.assertNotIn(old_clutter, gui_html, f"Clutter element should be removed in Phase 3: {old_clutter}")
+
+        for tok in (
+            'id="homeMoodSection"',
+            'id="homeSmartVaultSection"',
+            'id="btnHomeBecauseArtist"',
+            'id="homeRegionBadge"',
+            "openMoodCardMix(",
+            "playMoodCardMix(",
+            "openSmartVaultCardMix(",
+            "playSmartVaultRuleMix(",
+            "openForTrigger(this, 'home_lib'",
+            "openForTrigger(this, 'library'",
+            "Library workspace switch",
+            "Offline Smart Mixes",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Phase 3 Desktop token missing: {tok}")
+
+    def test_v185_spotify_playlist_first_home_and_backend_api(self):
+        """Verify Spotify-style Playlist-First Home layout, Artists/Charts shelves, consolidated containers, and get_home_playlists API."""
+        from unittest.mock import patch
+        from discover_service import DiscoverService
+        from api import AppAPI
+
+        svc = DiscoverService()
+
+        def fake_rss_trending(region="us", limit=50, force_refresh=False):
+            return [
+                {"id": f"tr_{region}_{i}", "title": f"Chart Hit {i}", "artist": f"Chart Artist {i % 4}", "cover_url": f"https://img/{i}.jpg", "genre": "Pop", "duration_str": "3:15"}
+                for i in range(6)
+            ]
+
+        class _FakeResp:
+            status_code = 200
+            def __init__(self, payload):
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        def fake_http_get(url, params=None, **kwargs):
+            term = str((params or {}).get("term") or "Music").strip()
+            art = "Retro Star" if "hits" in term.lower() else term
+            return _FakeResp({
+                "results": [
+                    {
+                        "trackId": 100 + i,
+                        "trackName": f"{term} Song {i}",
+                        "artistName": art,
+                        "collectionName": "Album",
+                        "primaryGenreName": "Pop",
+                        "trackTimeMillis": 195000,
+                        "artworkUrl100": f"https://img/{i}_100x100bb.jpg",
+                        "previewUrl": "https://prev/1.m4a",
+                        "trackViewUrl": "https://music.apple.com/track/1",
+                    }
+                    for i in range(4)
+                ]
+            })
+
+        local_pool = [
+            {"id": "loc_1", "title": "Local Track 1", "artist": "Arijit Singh", "genre": "Bollywood", "cover_url": "https://img/loc1.jpg"},
+            {"id": "loc_2", "title": "Blocked Track", "artist": "Blocked Artist", "genre": "Pop", "cover_url": "https://img/loc2.jpg"},
+        ]
+        with patch.object(svc, "_fetch_rss_trending", side_effect=fake_rss_trending), \
+             patch.object(svc, "_http_get", side_effect=fake_http_get):
+            res = svc.get_home_playlists(
+                seed_artists=["Arijit Singh", "Blocked Artist", "Pritam"],
+                seed_genres=["Bollywood"],
+                avoid_artists=["Blocked Artist"],
+                region="in",
+                local_tracks=local_pool,
+                variation=0,
+            )
+
+        self.assertTrue(res["success"])
+        self.assertEqual(res["region"], "in")
+        fav_names = [a["name"] for a in res["favorite_artists"]]
+        self.assertIn("Arijit Singh", fav_names)
+        self.assertNotIn("Blocked Artist", fav_names)
+        self.assertGreaterEqual(len(res["artist_mixes"]), 1)
+        self.assertTrue(any("This Is Arijit Singh" in m["title"] for m in res["artist_mixes"]))
+        self.assertGreaterEqual(len(res["charts_playlists"]), 1)
+
+        root_dir = os.path.dirname(os.path.dirname(GUI_HTML_PATH))
+        with open(os.path.join(root_dir, "main.py"), "r", encoding="utf-8") as mf:
+            main_src = mf.read()
+        self.assertIn('/api/get_home_playlists', main_src)
+        self.assertIn('get_home_playlists:', main_src)
+        self.assertTrue(hasattr(AppAPI, "get_home_playlists"))
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+        for tok in (
+            'id="homeArtistsSection"',
+            'id="homeFavoriteArtistsGrid"',
+            'id="homeChartsPlaylistsSection"',
+            'id="homeChartsPlaylistsGrid"',
+            'data-consolidated="made-for-you"',
+            "_buildMadeForYouPlaylists(",
+            "loadHomePlaylists(",
+            "refreshPersonalHub(",
+            "playArtistEssentials(",
+            "kind === 'artist_mix'",
+            "kind === 'chart_mix'",
+            "mix.kind === 'artist_mix'",
+            "mix.kind === 'chart_mix'",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop Playlist-First Home token missing: {tok}")
+
+    def test_v185_sliding_5_song_prefetch_and_45s_standby_lead(self):
+        """Verify Desktop 45s standby buffer threshold, >48s seek guard, and sliding 5-song prefetch window."""
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+
+        with open(GUI_HTML_PATH, "r", encoding="utf-8") as f:
+            gui_html = f.read()
+
+        for tok in (
+            "const prefetchLeadSec = dur > 52 ? 45.0 : Math.max(8, dur * 0.72);",
+            "> 48 && this._standbyPreload",
+            "_collectUpcomingPrefetchTargets(maxAhead = 5)",
+            "_prefetchNextOnlineTrack(maxAhead = 5)",
+        ):
+            self.assertIn(tok, gui_html, f"Expected Desktop 5-song/45s prefetch token missing: {tok}")
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js required to validate Desktop sliding prefetch behavior")
+
+        # Extract prefetch methods cleanly and simulate S0 -> S1 -> S4 sliding window
+        start = gui_html.index("prefetchTrackStream(trackObj) {")
+        end = gui_html.index("async _prebufferStandbyDeck(", start)
+        snippet = gui_html[start:end]
+        js_harness = """
+const queue = Array.from({ length: 9 }, (_, i) => ({ id: 'id_' + i, title: 'Song ' + i, artist: 'Artist ' + i }));
+const fetched = [];
+const App = {
+  state: { currentPlayback: queue[0], playbackQueue: queue, upNextQueue: [], libraryTracks: [] }
+};
+const window = {
+  __beatvaultMockPywebview: false,
+  pywebview: {
+    api: {
+      async get_online_stream_url(title) {
+        fetched.push(title);
+        return { success: true, stream_url: 'http://127.0.0.1/stream/' + encodeURIComponent(title), cdn_url: 'https://cdn/' + encodeURIComponent(title), duration: 200 };
+      }
+    }
+  }
+};
+const player = {
+  repeatMode: 'off',
+  sleepMode: 'off',
+  isShuffled: false,
+  isSameTrack(a, b) { return Boolean(a && b && a.title === b.title); },
+  formatTime(s) { return String(s); },
+  getUpcomingQueueEntries() {
+    const idx = App.state.playbackQueue.findIndex(t => this.isSameTrack(t, App.state.currentPlayback));
+    return App.state.playbackQueue.slice(idx + 1).map((t, pos) => ({ track: t, trackIdx: idx + 1 + pos, queuePos: pos }));
+  },
+  """ + snippet + """
+};
+(async () => {
+  player._prefetchNextOnlineTrack(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterS0 = fetched.slice();
+
+  App.state.currentPlayback = queue[1];
+  player._prefetchNextOnlineTrack(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterS1 = fetched.slice();
+
+  App.state.currentPlayback = queue[4];
+  player._prefetchNextOnlineTrack(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterS4 = fetched.slice();
+
+  console.log(JSON.stringify({ afterS0, afterS1, afterS4 }));
+})();
+"""
+        with tempfile.TemporaryDirectory(prefix="bv_desk_pf5_") as td:
+            jp = os.path.join(td, "pf5.js")
+            with open(jp, "w", encoding="utf-8") as jf:
+                jf.write(js_harness)
+            res = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+        parsed = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertEqual(parsed["afterS0"], ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5"])
+        self.assertEqual(parsed["afterS1"], ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5", "Song 6"])
+        self.assertEqual(parsed["afterS4"], ["Song 1", "Song 2", "Song 3", "Song 4", "Song 5", "Song 6", "Song 7", "Song 8"])
 
 
 if __name__ == "__main__":

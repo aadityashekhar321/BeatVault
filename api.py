@@ -23,7 +23,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from platform_service import PlatformService
 from duplicate_detector import DuplicateDetector
 from downloader import DownloadWorker
-from stream_resolver import OnlineStreamResolver
+from stream_resolver import OnlineStreamResolver, create_fast_http_session
 from discover_service import DiscoverService, UserPlaylistStore
 from version import __version__, get_version_info
 from updater import (
@@ -35,13 +35,15 @@ from updater import (
 )
 
 logger = logging.getLogger("api")
+_REAL_REQUESTS_GET = requests.get
+_STREAM_PROXY_SESSION = create_fast_http_session()
 
 class AppAPI:
     def __init__(self, window=None):
         self._window = window
         self.version = __version__
         self._platform_service = PlatformService()
-        self._stream_resolver = OnlineStreamResolver()
+        self._stream_resolver = OnlineStreamResolver(verify_range=False, probe_on_refresh=True)
         self._discover_service = DiscoverService()
         self.current_worker: Optional[DownloadWorker] = None
         self._worker_thread: Optional[threading.Thread] = None
@@ -360,8 +362,11 @@ class AppAPI:
         artist: str = "",
         remote_url: str = "",
     ) -> Tuple[int, str, bytes]:
-        """Returns (status_code, mime_type, image_bytes) for an allowed local audio file or safe remote cover URL."""
-        if not file_path and remote_url and self._is_safe_remote_cover_url(remote_url):
+        """Returns (status_code, mime_type, image_bytes) for an allowed local audio file, safe remote URL, or metadata fallback."""
+        abs_target = self._is_allowed_audio_path(file_path) if file_path else None
+        has_local_file = bool(abs_target and os.path.isfile(abs_target))
+
+        if remote_url and self._is_safe_remote_cover_url(remote_url):
             remote_digest = hashlib.sha256(f"remote|{remote_url}".encode("utf-8", errors="replace")).hexdigest()[:24]
             with self._cover_cache_lock:
                 cached_mem = self._cover_mem_cache.get(remote_digest)
@@ -370,105 +375,120 @@ class AppAPI:
             disk_hit = self._read_cached_cover_bytes(remote_digest)
             if disk_hit is not None:
                 with self._cover_cache_lock:
+                    if len(self._cover_mem_cache) >= 128:
+                        self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
                     self._cover_mem_cache[remote_digest] = disk_hit
                 return 200, disk_hit[1], disk_hit[0]
-            try:
-                fetched = self._safe_fetch_remote_image(remote_url, timeout=4.0)
-                if fetched is not None:
-                    norm_bytes, norm_mime = fetched
-                    self._write_cached_cover_bytes(remote_digest, norm_bytes, norm_mime)
-                    with self._cover_cache_lock:
-                        if len(self._cover_mem_cache) >= 128:
-                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                        self._cover_mem_cache[remote_digest] = (norm_bytes, norm_mime)
-                    return 200, norm_mime, norm_bytes
-            except Exception:
-                pass
+
+            candidate_remotes = [remote_url]
+            if "600x600bb" in remote_url:
+                candidate_remotes.append(remote_url.replace("600x600bb", "300x300bb"))
+                candidate_remotes.append(remote_url.replace("600x600bb", "100x100bb"))
+            for cand_remote in candidate_remotes:
+                try:
+                    fetched = self._safe_fetch_remote_image(cand_remote, timeout=3.5)
+                    if fetched is not None:
+                        norm_bytes, norm_mime = fetched
+                        self._write_cached_cover_bytes(remote_digest, norm_bytes, norm_mime)
+                        with self._cover_cache_lock:
+                            if len(self._cover_mem_cache) >= 128:
+                                self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                            self._cover_mem_cache[remote_digest] = (norm_bytes, norm_mime)
+                        return 200, norm_mime, norm_bytes
+                except Exception:
+                    pass
+            if not has_local_file and not allow_online_fallback:
+                return 404, "application/json", b'{"found":false}'
+
+        if file_path and not has_local_file and not allow_online_fallback:
             return 404, "application/json", b'{"found":false}'
 
-        abs_target = self._is_allowed_audio_path(file_path)
-        if not abs_target or not os.path.isfile(abs_target):
-            return 404, "application/json", b'{"found":false}'
-
-        try:
-            st = os.stat(abs_target)
-            mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))
-            sig = f"{abs_target}|{st.st_size}|{mtime_ns}"
-        except OSError:
-            sig = abs_target
-        file_digest = hashlib.sha256(sig.encode("utf-8", errors="replace")).hexdigest()[:24]
-
-        with self._cover_cache_lock:
-            cached_mem = self._cover_mem_cache.get(file_digest)
-        if cached_mem is not None:
-            return 200, cached_mem[1], cached_mem[0]
-
-        disk_hit = self._read_cached_cover_bytes(file_digest)
-        if disk_hit is not None:
-            with self._cover_cache_lock:
-                if len(self._cover_mem_cache) >= 128:
-                    self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                self._cover_mem_cache[file_digest] = disk_hit
-            return 200, disk_hit[1], disk_hit[0]
-
-        extracted = self._extract_embedded_cover_bytes(abs_target)
-        if extracted is not None:
-            norm_bytes, norm_mime = self._normalize_cover_thumbnail(extracted[0], extracted[1])
-            self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
-            with self._cover_cache_lock:
-                if len(self._cover_mem_cache) >= 128:
-                    self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
-            return 200, norm_mime, norm_bytes
-
-        if remote_url and self._is_safe_remote_cover_url(remote_url):
+        file_digest = ""
+        if has_local_file and abs_target:
             try:
-                fetched = self._safe_fetch_remote_image(remote_url, timeout=3.0)
-                if fetched is not None:
-                    norm_bytes, norm_mime = fetched
-                    self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
-                    with self._cover_cache_lock:
-                        if len(self._cover_mem_cache) >= 128:
-                            self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                        self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
-                    return 200, norm_mime, norm_bytes
-            except Exception:
-                pass
+                st = os.stat(abs_target)
+                mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))
+                sig = f"{abs_target}|{st.st_size}|{mtime_ns}"
+            except OSError:
+                sig = abs_target
+            file_digest = hashlib.sha256(sig.encode("utf-8", errors="replace")).hexdigest()[:24]
+
+            with self._cover_cache_lock:
+                cached_mem = self._cover_mem_cache.get(file_digest)
+            if cached_mem is not None:
+                return 200, cached_mem[1], cached_mem[0]
+
+            disk_hit = self._read_cached_cover_bytes(file_digest)
+            if disk_hit is not None:
+                with self._cover_cache_lock:
+                    if len(self._cover_mem_cache) >= 128:
+                        self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                    self._cover_mem_cache[file_digest] = disk_hit
+                return 200, disk_hit[1], disk_hit[0]
+
+            extracted = self._extract_embedded_cover_bytes(abs_target)
+            if extracted is not None:
+                norm_bytes, norm_mime = self._normalize_cover_thumbnail(extracted[0], extracted[1])
+                self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+                with self._cover_cache_lock:
+                    if len(self._cover_mem_cache) >= 128:
+                        self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
+                    self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+                return 200, norm_mime, norm_bytes
 
         if allow_online_fallback:
             clean_title = str(title or "").strip()
             clean_artist = str(artist or "").strip()
-            if not clean_title:
+            if not clean_title and has_local_file and abs_target:
                 clean_title, auto_artist = self._read_audio_title_artist(abs_target)
                 if not clean_artist:
                     clean_artist = auto_artist
             if clean_title:
                 meta_key = f"itunes|{clean_title.lower()}|{clean_artist.lower()}"
                 meta_digest = hashlib.sha256(meta_key.encode("utf-8", errors="replace")).hexdigest()[:24]
+                with self._cover_cache_lock:
+                    cached_meta = self._cover_mem_cache.get(meta_digest)
+                if cached_meta is not None:
+                    return 200, cached_meta[1], cached_meta[0]
                 meta_hit = self._read_cached_cover_bytes(meta_digest)
                 if meta_hit is not None:
-                    self._write_cached_cover_bytes(file_digest, meta_hit[0], meta_hit[1])
+                    if file_digest:
+                        self._write_cached_cover_bytes(file_digest, meta_hit[0], meta_hit[1])
                     with self._cover_cache_lock:
                         if len(self._cover_mem_cache) >= 128:
                             self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                        self._cover_mem_cache[file_digest] = meta_hit
+                        self._cover_mem_cache[file_digest or meta_digest] = meta_hit
                     return 200, meta_hit[1], meta_hit[0]
 
                 with self._cover_cache_lock:
                     neg_until = self._cover_online_neg_cache.get(meta_digest, 0.0)
                 if time.monotonic() >= neg_until and self._cover_online_sem.acquire(timeout=1.5):
                     try:
-                        term = f"{clean_title} {clean_artist}".strip()
-                        sr = requests.get(
-                            "https://itunes.apple.com/search",
-                            params={"term": term, "entity": "song", "limit": 1},
-                            timeout=2.5,
-                        )
+                        raw_term = f"{clean_title} {clean_artist}".strip()
+                        stripped_term = re.sub(
+                            r"\s*[\(\[].*?(?:official|audio|video|lyrics|slowed|reverb|lofi|remix|live|version).*?[\)\]]",
+                            "",
+                            raw_term,
+                            flags=re.IGNORECASE,
+                        ).strip()
+                        search_terms = [raw_term]
+                        if stripped_term and stripped_term.lower() != raw_term.lower():
+                            search_terms.append(stripped_term)
                         art_url = ""
-                        if sr.status_code == 200:
-                            items = (sr.json() or {}).get("results") or []
-                            if items and items[0].get("artworkUrl100"):
-                                art_url = str(items[0]["artworkUrl100"]).replace("100x100bb", "400x400bb")
+                        for term in search_terms:
+                            sr = requests.get(
+                                "https://itunes.apple.com/search",
+                                params={"term": term, "entity": "song", "limit": 2},
+                                timeout=2.5,
+                            )
+                            if sr.status_code == 200:
+                                items = (sr.json() or {}).get("results") or []
+                                for it in items:
+                                    if it.get("artworkUrl100"):
+                                        art_url = str(it["artworkUrl100"]).replace("100x100bb", "400x400bb")
+                                        break
+                            if art_url:
+                                break
                         if art_url and self._is_safe_remote_cover_url(art_url):
                             ar = requests.get(art_url, timeout=3.0)
                             if ar.status_code == 200 and ar.content:
@@ -476,11 +496,12 @@ class AppAPI:
                                 if ctype.startswith("image/"):
                                     norm_bytes, norm_mime = self._normalize_cover_thumbnail(ar.content, ctype)
                                     self._write_cached_cover_bytes(meta_digest, norm_bytes, norm_mime)
-                                    self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
+                                    if file_digest:
+                                        self._write_cached_cover_bytes(file_digest, norm_bytes, norm_mime)
                                     with self._cover_cache_lock:
                                         if len(self._cover_mem_cache) >= 128:
                                             self._cover_mem_cache.pop(next(iter(self._cover_mem_cache)), None)
-                                        self._cover_mem_cache[file_digest] = (norm_bytes, norm_mime)
+                                        self._cover_mem_cache[file_digest or meta_digest] = (norm_bytes, norm_mime)
                                     return 200, norm_mime, norm_bytes
                         with self._cover_cache_lock:
                             self._cover_online_neg_cache[meta_digest] = time.monotonic() + 300.0
@@ -979,6 +1000,8 @@ class AppAPI:
                     "title": item.get("trackName", "Unknown Title"),
                     "artist": item.get("artistName", "Unknown Artist"),
                     "album": item.get("collectionName", "Single"),
+                    "genre": str(item.get("primaryGenreName") or "").strip(),
+                    "release_date": str(item.get("releaseDate") or "")[:10],
                     "duration_ms": dur_ms,
                     "duration_formatted": dur_fmt,
                     "cover_url": artwork,
@@ -1246,6 +1269,7 @@ class AppAPI:
                 artist = f_artist or "Unknown Artist"
                 album = "Single"
                 genre = ""
+                release_year = 0
                 duration_sec = 0
                 bitrate_kbps = 192
                 is_flac = ext == ".flac"
@@ -1275,6 +1299,15 @@ class AppAPI:
                             album = str(tags["TALB"].text[0])
                         if tags.get("TCON") and getattr(tags["TCON"], "text", None):
                             genre = str(tags["TCON"].text[0]).strip()
+                        raw_dt = ""
+                        if tags.get("TDRC") and getattr(tags["TDRC"], "text", None):
+                            raw_dt = str(tags["TDRC"].text[0])
+                        elif tags.get("TYER") and getattr(tags["TYER"], "text", None):
+                            raw_dt = str(tags["TYER"].text[0])
+                        if raw_dt:
+                            ym = re.search(r"\b(19\d{2}|20\d{2})\b", raw_dt)
+                            if ym:
+                                release_year = int(ym.group(1))
                         if not has_lrc:
                             has_txxx_lyrics = any(
                                 (getattr(f, "desc", "") or "").strip().upper() in ("SYNCEDLYRICS", "LYRICS")
@@ -1292,6 +1325,10 @@ class AppAPI:
                             album = str(tags["\xa9alb"][0])
                         if tags.get("\xa9gen"):
                             genre = str(tags["\xa9gen"][0]).strip()
+                        if tags.get("\xa9day"):
+                            ym = re.search(r"\b(19\d{2}|20\d{2})\b", str(tags["\xa9day"][0]))
+                            if ym:
+                                release_year = int(ym.group(1))
                         if not has_lrc and tags.get("\xa9lyr"):
                             has_lrc = any(str(x).strip() for x in (tags.get("\xa9lyr") or []))
                     elif tags:
@@ -1303,6 +1340,11 @@ class AppAPI:
                             album = str(tags["album"][0])
                         if tags.get("genre"):
                             genre = str(tags["genre"][0]).strip()
+                        raw_dt = str((tags.get("date") or tags.get("year") or [""])[0] or "")
+                        if raw_dt:
+                            ym = re.search(r"\b(19\d{2}|20\d{2})\b", raw_dt)
+                            if ym:
+                                release_year = int(ym.group(1))
                         if not has_lrc and (
                             tags.get("SYNCEDLYRICS")
                             or tags.get("LYRICS")
@@ -1331,12 +1373,15 @@ class AppAPI:
                     mp3_bytes += size_bytes
 
                 cover_url = ""
+                proxy_base = ""
                 try:
                     proxy_base = self._get_stream_proxy_base_url()
                     if proxy_base:
                         cover_url = (
                             f"{proxy_base}/api/cover"
                             f"?path={quote(entry.path)}"
+                            f"&title={quote(str(title or ''))}"
+                            f"&artist={quote(str(artist or ''))}"
                             f"&v={int(stat.st_mtime)}"
                             f"&fallback=1"
                         )
@@ -1348,6 +1393,7 @@ class AppAPI:
                     "artist": artist,
                     "album": album,
                     "genre": genre,
+                    "year": release_year,
                     "duration": dur_fmt,
                     "duration_sec": duration_sec,
                     "quality": quality_label,
@@ -1365,6 +1411,7 @@ class AppAPI:
             return {
                 "success": True,
                 "folder": folder,
+                "proxy_base": proxy_base or self._get_stream_proxy_base_url(),
                 "tracks": tracks,
                 "stats": {
                     "total_tracks": len(tracks),
@@ -2050,7 +2097,9 @@ class AppAPI:
 
                 def do_HEAD(self):
                     parsed = urlparse(self.path)
-                    if parsed.path == "/api/online_stream":
+                    if parsed.path == "/api/stream":
+                        local_stream_proxy_request(self, parent_api, parsed.query, head_only=True)
+                    elif parsed.path == "/api/online_stream":
                         stream_proxy_request(self, parent_api, parsed.query, head_only=True)
                     elif parsed.path == "/api/cover":
                         cover_proxy_request(self, parent_api, parsed.query, head_only=True)
@@ -2061,7 +2110,9 @@ class AppAPI:
 
                 def do_GET(self):
                     parsed = urlparse(self.path)
-                    if parsed.path == "/api/online_stream":
+                    if parsed.path == "/api/stream":
+                        local_stream_proxy_request(self, parent_api, parsed.query, head_only=False)
+                    elif parsed.path == "/api/online_stream":
                         stream_proxy_request(self, parent_api, parsed.query, head_only=False)
                     elif parsed.path == "/api/cover":
                         cover_proxy_request(self, parent_api, parsed.query, head_only=False)
@@ -2091,6 +2142,50 @@ class AppAPI:
                 server.server_close()
             except Exception:
                 pass
+
+    def get_proxy_base_url(self) -> Dict[str, Any]:
+        """Returns the active loopback HTTP proxy base URL for covers and streaming."""
+        try:
+            proxy_base = self._get_stream_proxy_base_url()
+            return {"success": bool(proxy_base), "proxy_base": proxy_base}
+        except Exception as e:
+            return {"success": False, "proxy_base": "", "error": str(e)}
+
+    def get_local_stream_url(self, file_path: str) -> Dict[str, Any]:
+        """Returns a fast HTTP Range stream URL and cover URL for a local audio file."""
+        if not file_path or not isinstance(file_path, str):
+            return {"success": False, "error": "File not found"}
+        mime_map = {
+            ".mp3": "audio/mpeg",
+            ".flac": "audio/flac",
+            ".wav": "audio/wav",
+            ".m4a": "audio/mp4",
+            ".ogg": "audio/ogg",
+            ".opus": "audio/ogg",
+        }
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext not in mime_map:
+            return {"success": False, "error": "Unsupported audio file extension"}
+        abs_target = self._is_allowed_audio_path(file_path)
+        if not abs_target or not os.path.isfile(abs_target):
+            return {"success": False, "error": "File not found"}
+        try:
+            proxy_base = self._get_stream_proxy_base_url()
+            if not proxy_base:
+                return {"success": False, "error": "Loopback proxy unavailable"}
+            enc = quote(abs_target)
+            title, artist = self._read_audio_title_artist(abs_target)
+            cover_url = f"{proxy_base}/api/cover?path={enc}&fallback=1"
+            if title or artist:
+                cover_url += f"&title={quote(title or '')}&artist={quote(artist or '')}"
+            return {
+                "success": True,
+                "stream_url": f"{proxy_base}/api/stream?path={enc}",
+                "mime_type": mime_map[ext],
+                "cover_url": cover_url,
+            }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
 
     def get_online_stream_url(
         self,
@@ -2162,10 +2257,12 @@ class AppAPI:
         seed_artists: Optional[List[str]] = None,
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
-        limit: int = 18,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
         avoid_artists: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Builds personalized taste-weighted mixes diversified across artists."""
         try:
@@ -2177,6 +2274,8 @@ class AppAPI:
                 region=region,
                 variation=variation,
                 avoid_artists=avoid_artists,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Recommendations failed: {e}")
@@ -2187,7 +2286,7 @@ class AppAPI:
         artist_profiles: Optional[List[Dict[str, Any]]] = None,
         exclude_titles: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit_per_mix: int = 12,
+        limit_per_mix: int = 50,
         region: str = "us",
         variation: int = 0,
     ) -> Dict[str, Any]:
@@ -2213,7 +2312,7 @@ class AppAPI:
         played_keys: Optional[List[str]] = None,
         vault_keys: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit: int = 12,
+        limit: int = 45,
         region: str = "us",
         variation: int = 0,
     ) -> Dict[str, Any]:
@@ -2241,9 +2340,11 @@ class AppAPI:
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
         avoid_artists: Optional[List[str]] = None,
-        limit: int = 14,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Builds an instant mood-aligned playlist for Mood Capsules."""
         try:
@@ -2256,6 +2357,8 @@ class AppAPI:
                 limit=limit,
                 region=region,
                 variation=variation,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Mood mix failed: {e}")
@@ -2280,6 +2383,33 @@ class AppAPI:
             logger.error(f"Artist hub failed: {e}")
             return {"success": False, "error": str(e)}
 
+    def get_home_playlists(
+        self,
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        region: str = "us",
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Builds Spotify-style Home Favorite Artists, Artist Mix playlists ('This Is X'), and Charts/Era playlists."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.get_home_playlists(
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                avoid_artists=avoid_artists,
+                region=region,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Home playlists failed: {e}")
+            return {"success": False, "error": str(e), "favorite_artists": [], "artist_mixes": [], "charts_playlists": []}
+
     def search_lyrics(
         self,
         query: str = "",
@@ -2303,11 +2433,13 @@ class AppAPI:
         seed_artists: Optional[List[str]] = None,
         seed_genres: Optional[List[str]] = None,
         exclude_titles: Optional[List[str]] = None,
-        limit: int = 14,
+        limit: int = 50,
         region: str = "us",
         variation: int = 0,
         hour: Optional[int] = None,
         avoid_artists: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Builds a context-aware Morning, Afternoon, Evening, or Late-Night mix."""
         try:
@@ -2320,6 +2452,8 @@ class AppAPI:
                 variation=variation,
                 hour=hour,
                 avoid_artists=avoid_artists,
+                artist_profiles=artist_profiles,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Time-of-day mix failed: {e}")
@@ -2331,10 +2465,11 @@ class AppAPI:
         seed_artist: str = "",
         seed_genre: str = "",
         exclude_titles: Optional[List[str]] = None,
-        limit: int = 45,
+        limit: int = 50,
         region: str = "us",
         mode: str = "song",
         avoid_artists: Optional[List[str]] = None,
+        mix_mode: str = "balanced",
     ) -> Dict[str, Any]:
         """Builds a continuous Song or Artist Radio queue seeded from a track."""
         try:
@@ -2347,10 +2482,81 @@ class AppAPI:
                 region=region,
                 mode=mode,
                 avoid_artists=avoid_artists,
+                mix_mode=mix_mode,
             )
         except Exception as e:
             logger.error(f"Song radio failed: {e}")
             return {"success": False, "error": str(e)}
+
+    def generate_smart_playlist(
+        self,
+        prompt: str = "",
+        vibe_key: str = "",
+        mix_mode: str = "balanced",
+        limit: int = 35,
+        region: str = "us",
+        seed_artists: Optional[List[str]] = None,
+        seed_genres: Optional[List[str]] = None,
+        artist_profiles: Optional[List[Dict[str, Any]]] = None,
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Generates a smart cohesive playlist blending offline Vault tracks and online discovery."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.generate_smart_playlist(
+                prompt=prompt,
+                vibe_key=vibe_key,
+                mix_mode=mix_mode,
+                limit=limit,
+                region=region,
+                seed_artists=seed_artists,
+                seed_genres=seed_genres,
+                artist_profiles=artist_profiles,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Smart playlist generation failed: {e}")
+            return {"success": False, "error": str(e), "tracks": []}
+
+    def suggest_playlist_additions(
+        self,
+        playlist_tracks: Optional[List[Dict[str, Any]]] = None,
+        playlist_name: str = "",
+        limit: int = 12,
+        region: str = "us",
+        exclude_titles: Optional[List[str]] = None,
+        avoid_artists: Optional[List[str]] = None,
+        local_tracks: Optional[List[Dict[str, Any]]] = None,
+        variation: int = 0,
+    ) -> Dict[str, Any]:
+        """Suggests companion tracks matching a playlist's centroid for 1-click Enhance."""
+        try:
+            tracks_pool = local_tracks
+            if tracks_pool is None:
+                lib_res = self.get_library_tracks("")
+                tracks_pool = (lib_res.get("tracks") if isinstance(lib_res, dict) else None) or []
+            return self._discover_service.suggest_playlist_additions(
+                playlist_tracks=playlist_tracks,
+                playlist_name=playlist_name,
+                limit=limit,
+                region=region,
+                exclude_titles=exclude_titles,
+                avoid_artists=avoid_artists,
+                local_tracks=tracks_pool,
+                variation=variation,
+            )
+        except Exception as e:
+            logger.error(f"Playlist enhance suggestions failed: {e}")
+            return {"success": False, "error": str(e), "tracks": []}
 
     def get_user_playlists(self) -> Dict[str, Any]:
         """Loads user-created custom playlists from persistent storage."""
@@ -2963,8 +3169,89 @@ def _build_upstream_stream_headers(target_headers: Dict[str, Any], range_header:
     return cleaned
 
 
+def _open_upstream_with_failover(
+    app_api: AppAPI,
+    stream_key: str,
+    target: Dict[str, Any],
+    range_header: str = "",
+) -> Tuple[Optional[requests.Response], Dict[str, Any]]:
+    """Opens upstream audio stream across mirror/redirector candidates and refreshes once on expiry or timeout."""
+    resolver = getattr(app_api, "_stream_resolver", None)
+    use_session = (requests.get is _REAL_REQUESTS_GET)
+    http_get = _STREAM_PROXY_SESSION.get if use_session else requests.get
+
+    def _try_target(cur_target: Dict[str, Any]) -> Optional[requests.Response]:
+        primary_url = str(cur_target.get("url") or "").strip()
+        if not primary_url:
+            return None
+        extra = cur_target.get("fallback_urls")
+        if resolver is not None and hasattr(resolver, "ordered_stream_candidates"):
+            candidates = resolver.ordered_stream_candidates(primary_url, extra)
+        else:
+            candidates = [primary_url] + [str(u) for u in (extra or []) if u and u != primary_url]
+        last_err_resp: Optional[requests.Response] = None
+        for idx, cand_url in enumerate(candidates):
+            upstream_hdrs = _build_upstream_stream_headers(cur_target.get("headers") or {}, range_header)
+            conn_timeout = 4.0 if (idx == 0 and len(candidates) > 1) else 7.5
+            resp = None
+            try:
+                resp = http_get(cand_url, headers=upstream_hdrs, stream=True, timeout=(conn_timeout, 15.0), allow_redirects=True)
+                if resp.status_code == 416:
+                    return resp
+                if resp.status_code < 400:
+                    final_url = str(getattr(resp, "url", "") or cand_url).strip()
+                    if resolver is not None and hasattr(resolver, "promote_stream_target"):
+                        if idx > 0 or (final_url and final_url != primary_url):
+                            resolver.promote_stream_target(
+                                stream_key,
+                                final_url or cand_url,
+                                failed_url=(primary_url if idx > 0 else ""),
+                            )
+                    return resp
+                if resp.status_code in (403, 410) or resp.status_code >= 500:
+                    if resolver is not None and hasattr(resolver, "mark_host_unhealthy") and idx < len(candidates) - 1:
+                        resolver.mark_host_unhealthy(cand_url)
+                    if last_err_resp is not None:
+                        try:
+                            last_err_resp.close()
+                        except Exception:
+                            pass
+                    last_err_resp = resp
+                    continue
+                return resp
+            except requests.exceptions.RequestException as req_exc:
+                if resp is not None:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+                if resolver is not None and hasattr(resolver, "mark_host_unhealthy"):
+                    resolver.mark_host_unhealthy(cand_url)
+                logger.debug(f"Upstream stream candidate failed ({cand_url[:64]}): {req_exc}")
+                continue
+        return last_err_resp
+
+    resp = _try_target(target)
+    if resp is not None and resp.status_code < 400:
+        return (resp, target)
+    if resp is not None and resp.status_code == 416:
+        return (resp, target)
+    if resp is not None:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+    if resolver is not None:
+        refreshed = resolver.get_stream_target(stream_key, force_refresh=True)
+        if refreshed.get("found") and refreshed.get("url"):
+            resp2 = _try_target(refreshed)
+            return (resp2, refreshed)
+    return (None, target)
+
+
 def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query_string: str, head_only: bool = False) -> None:
-    """Streams resolved upstream audio through localhost HTTP with Range (206) support and auto-refresh on 403."""
+    """Streams resolved upstream audio through localhost HTTP with Range (206) support and auto-refresh on 403/timeout."""
     def send_error_status(code: int, content_range: str = "") -> None:
         try:
             handler.send_response(code)
@@ -2994,19 +3281,10 @@ def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query
     headers_sent = False
     resp = None
     try:
-        upstream_hdrs = _build_upstream_stream_headers(target.get("headers") or {}, range_header)
-        resp = requests.get(target["url"], headers=upstream_hdrs, stream=True, timeout=(6, 15))
-        if resp.status_code in (403, 410):
-            resp.close()
-            resp = None
-            refreshed = app_api._stream_resolver.get_stream_target(stream_key, force_refresh=True)
-            if refreshed.get("found") and refreshed.get("url"):
-                target = refreshed
-                upstream_hdrs = _build_upstream_stream_headers(target.get("headers") or {}, range_header)
-                resp = requests.get(target["url"], headers=upstream_hdrs, stream=True, timeout=(6, 15))
-            else:
-                send_error_status(502)
-                return
+        resp, target = _open_upstream_with_failover(app_api, stream_key, target, range_header=range_header)
+        if resp is None:
+            send_error_status(502)
+            return
 
         if resp.status_code >= 400:
             code = 416 if resp.status_code == 416 else 502
@@ -3062,6 +3340,96 @@ def stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query
                 resp.close()
             except Exception:
                 pass
+
+
+def local_stream_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query_string: str, head_only: bool = False) -> None:
+    """Streams allowed local audio files with HTTP 206 Range support for fast PyWebView playback."""
+    qs = parse_qs(query_string or "")
+    raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
+    if not raw_path or not isinstance(raw_path, str):
+        handler.send_response(400)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return
+
+    abs_target = app_api._is_allowed_audio_path(raw_path)
+    if not abs_target:
+        handler.send_response(403)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return
+
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".flac": "audio/flac",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".opus": "audio/ogg",
+    }
+    ext = os.path.splitext(abs_target)[1].lower()
+    if ext not in mime_map or not os.path.isfile(abs_target):
+        handler.send_response(404)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return
+
+    total_size = os.path.getsize(abs_target)
+    mime_type = mime_map[ext]
+    range_header = handler.headers.get("Range")
+
+    start = 0
+    end = max(0, total_size - 1)
+    is_partial = False
+    if range_header:
+        m = re.match(r"^bytes=(\d*)-(\d*)$", range_header.strip())
+        if not m or (not m.group(1) and not m.group(2)):
+            handler.send_response(416)
+            handler.send_header("Content-Range", f"bytes */{total_size}")
+            handler.send_header("Content-Length", "0")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            return
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else max(0, total_size - 1)
+        else:
+            suffix_len = int(m.group(2))
+            start = max(0, total_size - suffix_len)
+            end = max(0, total_size - 1)
+        if total_size == 0 or start >= total_size or end < start:
+            handler.send_response(416)
+            handler.send_header("Content-Range", f"bytes */{total_size}")
+            handler.send_header("Content-Length", "0")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            return
+        end = min(end, total_size - 1)
+        is_partial = True
+
+    length = (end - start + 1) if total_size > 0 else 0
+    try:
+        handler.send_response(206 if is_partial else 200)
+        handler.send_header("Content-Type", mime_type)
+        handler.send_header("Accept-Ranges", "bytes")
+        handler.send_header("Content-Length", str(length))
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges")
+        if is_partial:
+            handler.send_header("Content-Range", f"bytes {start}-{end}/{total_size}")
+        handler.end_headers()
+        if not head_only and length > 0:
+            remaining = length
+            with open(abs_target, "rb") as f:
+                f.seek(start)
+                while remaining > 0:
+                    chunk = f.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    handler.wfile.write(chunk)
+                    remaining -= len(chunk)
+    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+        pass
 
 
 def cover_proxy_request(handler: BaseHTTPRequestHandler, app_api: AppAPI, query_string: str, head_only: bool = False) -> None:

@@ -82,7 +82,7 @@ class TestOnlineStreamResolver(unittest.TestCase):
         def handler(target, opts, download):
             seen_urls.append(target)
             client = (opts.get("extractor_args") or {}).get("youtube", {}).get("player_client")
-            if client == ["android_sdkless"]:
+            if client == ["visionos"]:
                 return {"duration": 200, "url": "https://bad403.example.com/stream.mp4", "protocol": "https", "ext": "mp4"}
             return {"duration": 200, "url": "https://good206.example.com/stream.m4a", "protocol": "https", "ext": "m4a"}
 
@@ -278,6 +278,130 @@ class TestOnlineStreamResolver(unittest.TestCase):
             api.close_stream_proxy()
             cdn.shutdown()
             cdn.server_close()
+
+    def test_probe_timeout_returns_false_and_cluster_failover_promotes_redirector(self):
+        import requests as req_mod
+
+        resolver = OnlineStreamResolver(verify_range=True)
+        with patch.object(resolver._session, "get", side_effect=req_mod.exceptions.ConnectTimeout("timed out")):
+            self.assertFalse(resolver._probe_stream_url("https://rr1---sn-ci5gup-25uk.googlevideo.com/videoplayback?expire=1", force_probe=True))
+
+        gv_url = "https://rr1---sn-ci5gup-25uk.googlevideo.com/videoplayback?expire=999&mn=sn-ci5gup-25uk,sn-h5576nsk"
+        fallbacks = OnlineStreamResolver.build_fallback_urls(gv_url)
+        self.assertGreaterEqual(len(fallbacks), 3)
+        self.assertIn("redirector.googlevideo.com/videoplayback", fallbacks[1])
+        self.assertIn("cmo=pf=1", fallbacks[1])
+        self.assertIn("sn-h5576nsk.googlevideo.com", fallbacks[2])
+
+        # Once a host in sn-ci5gup cluster fails, subsequent tracks in that cluster route past it automatically
+        resolver.mark_host_unhealthy(gv_url)
+        next_track_url = "https://rr9---sn-ci5gup-25uee.googlevideo.com/videoplayback?expire=999&mn=sn-ci5gup-25uee,sn-cvh76nsl"
+        ordered = resolver.ordered_stream_candidates(next_track_url)
+        self.assertIn("redirector.googlevideo.com", ordered[0])
+        self.assertIn("cmo=pf=1", ordered[0])
+        self.assertIn("rr9---sn-ci5gup-25uee", ordered[-1])
+
+    def test_proxy_recovers_from_upstream_connect_timeout_via_fallback_and_promotes(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import requests as req_mod
+
+        audio_blob = b"M4A-FAILOVER-AUDIO-CHUNK-" * 64
+
+        class HealthyFallbackHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                rng = self.headers.get("Range", "")
+                if rng.startswith("bytes=0-15"):
+                    chunk = audio_blob[:16]
+                    self.send_response(206)
+                    self.send_header("Content-Type", "audio/mp4")
+                    self.send_header("Content-Range", f"bytes 0-15/{len(audio_blob)}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(audio_blob)))
+                self.end_headers()
+                self.wfile.write(audio_blob)
+
+        cdn = ThreadingHTTPServer(("127.0.0.1", 0), HealthyFallbackHandler)
+        cdn_port = cdn.server_address[1]
+        threading.Thread(target=cdn.serve_forever, daemon=True).start()
+
+        api = AppAPI()
+        api._stream_resolver = OnlineStreamResolver(verify_range=False, probe_on_refresh=True)
+        real_get = req_mod.get
+
+        def fake_ydl_handler(target, opts, download):
+            return {
+                "duration": 210,
+                "formats": [
+                    {
+                        "url": f"https://rr1---sn-ci5gup-25uk.googlevideo.com/videoplayback?expire=123&mn=sn-ci5gup-25uk,sn-h5576nsk",
+                        "protocol": "https",
+                        "acodec": "mp4a.40.2",
+                        "vcodec": "none",
+                        "ext": "m4a",
+                        "abr": 160,
+                    }
+                ],
+            }
+
+        def routed_http_get(url, **kwargs):
+            from urllib.parse import urlparse
+            host = (urlparse(url).hostname or "").lower()
+            if "sn-ci5gup-25uk" in host:
+                raise req_mod.exceptions.ConnectTimeout("dead primary ISP cache")
+            if host == "redirector.googlevideo.com":
+                return real_get(f"http://127.0.0.1:{cdn_port}/ok.m4a", **{k: v for k, v in kwargs.items()})
+            return real_get(url, **kwargs)
+
+        try:
+            with patch.object(api._stream_resolver, "_quick_youtube_video_url", return_value="https://www.youtube.com/watch?v=deadggc1234"), \
+                 patch("stream_resolver.yt_dlp.YoutubeDL", side_effect=lambda o: FakeYDL(o, fake_ydl_handler)), \
+                 patch("api.requests.get", side_effect=routed_http_get):
+                res = api.get_online_stream_url("Dead Edge Track", "Tester", "trk_to")
+                self.assertTrue(res["success"])
+                req = urllib.request.Request(res["stream_url"], headers={"Range": "bytes=0-15"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 206)
+                    self.assertEqual(resp.read(), audio_blob[:16])
+
+                # Primary target should now be promoted past dead sn-ci5gup node
+                tgt = api._stream_resolver.get_stream_target(res["stream_key"])
+                self.assertTrue(tgt["found"])
+                self.assertIn(f"127.0.0.1:{cdn_port}", tgt["url"])
+        finally:
+            api.close_stream_proxy()
+            cdn.shutdown()
+            cdn.server_close()
+
+    def test_attach_fast_https_to_ydl_swaps_pool_and_handles_missing_gracefully(self):
+        """Verify _attach_fast_https_to_ydl wraps RequestsRH._create_instance to enforce Happy-Eyeballs HTTPS pool."""
+        import yt_dlp
+        from stream_resolver import _attach_fast_https_to_ydl, _FastHTTPSConnectionPool
+
+        # Must safely handle None or arbitrary objects without Requests handler
+        _attach_fast_https_to_ydl(None)
+        _attach_fast_https_to_ydl(object())
+
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+            _attach_fast_https_to_ydl(ydl)
+            rh = ydl._request_director.handlers.get("Requests")
+            self.assertIsNotNone(rh)
+            self.assertTrue(getattr(rh._create_instance, "_bv_he_wrapped", False))
+            sess = rh._create_instance(ydl.cookiejar)
+            try:
+                adapter = sess.adapters.get("https://")
+                pm = getattr(adapter, "poolmanager", None)
+                if _FastHTTPSConnectionPool is not None and pm is not None:
+                    self.assertIs(pm.pool_classes_by_scheme.get("https"), _FastHTTPSConnectionPool)
+            finally:
+                sess.close()
 
 
 if __name__ == "__main__":

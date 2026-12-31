@@ -421,7 +421,7 @@ class MainActivity : AppCompatActivity() {
         return loaded
     }
 
-    private fun serveCoverResponse(rawPath: String, remoteUrl: String = ""): WebResourceResponse {
+    private fun serveCoverResponse(rawPath: String, remoteUrl: String = "", title: String = "", artist: String = ""): WebResourceResponse {
         val corsHeaders = mapOf(
             "Cache-Control" to "max-age=3600",
             "Access-Control-Allow-Origin" to APP_ORIGIN
@@ -429,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val rawJson = Python.getInstance()
                 .getModule("mobile_server_bridge")
-                .callAttr("get_cover_payload_json", rawPath, remoteUrl)
+                .callAttr("get_cover_payload_json", rawPath, remoteUrl, title, artist)
                 ?.toString()
             if (!rawJson.isNullOrBlank()) {
                 val obj = JSONObject(rawJson)
@@ -572,6 +572,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun promoteOnlineStreamTarget(streamKey: String, workingUrl: String, failedUrl: String = "") {
+        try {
+            if (workingUrl.isBlank()) return
+            Python.getInstance()
+                .getModule("mobile_server_bridge")
+                .callAttr("promote_online_stream_target", streamKey, workingUrl, failedUrl)
+        } catch (_: Exception) {
+            // Best-effort cache optimization
+        }
+    }
+
     private fun isPublicHttpsUrl(urlStr: String): Boolean {
         return try {
             val parsed = URL(urlStr)
@@ -591,7 +602,8 @@ class MainActivity : AppCompatActivity() {
     private fun openHttpsUpstreamConnection(
         startUrl: String,
         targetHeaders: JSONObject?,
-        rangeHeader: String?
+        rangeHeader: String?,
+        connectTimeoutMs: Int = 5000
     ): HttpURLConnection? {
         var currentUrl = startUrl.trim()
         val initialHost = try {
@@ -599,19 +611,21 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             ""
         }
-        for (hop in 0 until 4) {
+        for (hop in 0 until 5) {
             if (!isPublicHttpsUrl(currentUrl)) {
                 return null
             }
             val currentHost = URL(currentUrl).host.lowercase(java.util.Locale.ROOT)
-            val sameHostAsOrigin = (currentHost == initialHost)
+            val sameHostOrGoogleVideo = (currentHost == initialHost) || (
+                initialHost.endsWith(".googlevideo.com") && currentHost.endsWith(".googlevideo.com")
+            )
             val conn = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
             conn.instanceFollowRedirects = false
             conn.requestMethod = "GET"
-            conn.connectTimeout = 8000
-            conn.readTimeout = 15000
+            conn.connectTimeout = connectTimeoutMs.coerceIn(3000, 12000)
+            conn.readTimeout = 18000
             conn.useCaches = false
-            if (targetHeaders != null && sameHostAsOrigin) {
+            if (targetHeaders != null && sameHostOrGoogleVideo) {
                 val keys = targetHeaders.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
@@ -646,6 +660,65 @@ class MainActivity : AppCompatActivity() {
             return conn
         }
         return null
+    }
+
+    private fun openOnlineStreamWithFailover(
+        streamKey: String,
+        target: JSONObject,
+        rangeHeader: String?
+    ): Pair<HttpURLConnection?, JSONObject> {
+        fun tryTargetCandidates(curTarget: JSONObject): HttpURLConnection? {
+            val primaryUrl = curTarget.optString("url", "").trim()
+            if (primaryUrl.isBlank()) return null
+            val candidates = ArrayList<String>()
+            candidates.add(primaryUrl)
+            val arr = curTarget.optJSONArray("fallback_urls")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "").trim()
+                    if (u.isNotBlank() && !candidates.contains(u)) candidates.add(u)
+                }
+            }
+            val targetHdrs = curTarget.optJSONObject("headers")
+            for (idx in candidates.indices) {
+                val candUrl = candidates[idx]
+                val timeoutMs = if (idx == 0 && candidates.size > 1) 4500 else 7500
+                var attemptConn: HttpURLConnection? = null
+                try {
+                    attemptConn = openHttpsUpstreamConnection(candUrl, targetHdrs, rangeHeader, timeoutMs)
+                    if (attemptConn == null) continue
+                    val code = attemptConn.responseCode
+                    if (code == 416) {
+                        return attemptConn
+                    }
+                    if (code in 200..399) {
+                        val finalUrl = runCatching { attemptConn.url?.toString() ?: candUrl }.getOrDefault(candUrl)
+                        if (idx > 0 || finalUrl != primaryUrl) {
+                            promoteOnlineStreamTarget(streamKey, finalUrl, if (idx > 0) primaryUrl else "")
+                        }
+                        return attemptConn
+                    }
+                    try { attemptConn.errorStream?.close() } catch (_: Exception) {}
+                    attemptConn.disconnect()
+                    attemptConn = null
+                } catch (_: Exception) {
+                    try { attemptConn?.disconnect() } catch (_: Exception) {}
+                    attemptConn = null
+                }
+            }
+            return null
+        }
+
+        val initialConn = tryTargetCandidates(target)
+        if (initialConn != null) {
+            return Pair(initialConn, target)
+        }
+        val refreshed = fetchOnlineStreamTarget(streamKey, true)
+        if (refreshed.optBoolean("found", false) && refreshed.optString("url", "").isNotBlank()) {
+            val retryConn = tryTargetCandidates(refreshed)
+            return Pair(retryConn, refreshed)
+        }
+        return Pair(null, target)
     }
 
     private fun serveOnlineStreamResponse(streamKey: String, request: WebResourceRequest): WebResourceResponse {
@@ -686,27 +759,10 @@ class MainActivity : AppCompatActivity() {
 
         var conn: HttpURLConnection? = null
         try {
-            conn = openHttpsUpstreamConnection(
-                target.optString("url", ""),
-                target.optJSONObject("headers"),
-                rangeHeader
-            )
-            var statusCode = conn?.responseCode ?: 502
-            if (conn != null && (statusCode == 403 || statusCode == 410)) {
-                try { conn.errorStream?.close() } catch (_: Exception) {}
-                conn.disconnect()
-                conn = null
-                val refreshed = fetchOnlineStreamTarget(cleanKey, true)
-                if (refreshed.optBoolean("found", false) && refreshed.optString("url", "").isNotBlank()) {
-                    target = refreshed
-                    conn = openHttpsUpstreamConnection(
-                        target.optString("url", ""),
-                        target.optJSONObject("headers"),
-                        rangeHeader
-                    )
-                    statusCode = conn?.responseCode ?: 502
-                }
-            }
+            val pair = openOnlineStreamWithFailover(cleanKey, target, rangeHeader)
+            conn = pair.first
+            target = pair.second
+            val statusCode = conn?.responseCode ?: 502
 
             val readyConn = conn
             if (readyConn == null || statusCode >= 400) {
@@ -881,7 +937,9 @@ class MainActivity : AppCompatActivity() {
                 if (reqPath == "/api/cover") {
                     return serveCoverResponse(
                         uri.getQueryParameter("path") ?: "",
-                        uri.getQueryParameter("remote") ?: ""
+                        uri.getQueryParameter("remote") ?: "",
+                        uri.getQueryParameter("title") ?: "",
+                        uri.getQueryParameter("artist") ?: ""
                     )
                 }
                 if (reqPath == "/api/stream") {
@@ -1051,9 +1109,12 @@ class MainActivity : AppCompatActivity() {
                 cleanRoute == "/api/get_fresh_radar" ||
                 cleanRoute == "/api/get_mood_mix" ||
                 cleanRoute == "/api/get_artist_hub" ||
+                cleanRoute == "/api/get_home_playlists" ||
                 cleanRoute == "/api/search_lyrics" ||
                 cleanRoute == "/api/get_time_of_day_mix" ||
                 cleanRoute == "/api/get_song_radio" ||
+                cleanRoute == "/api/generate_smart_playlist" ||
+                cleanRoute == "/api/suggest_playlist_additions" ||
                 cleanRoute == "/api/load_playlist" ||
                 cleanRoute == "/api/check_for_updates" ||
                 cleanRoute == "/api/get_online_stream_url"

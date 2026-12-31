@@ -2286,6 +2286,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             os.makedirs(music_dir, exist_ok=True)
 
             api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
             api.save_settings({
                 "storageMode": "saf",
                 "customTreeUri": "content://com.android.externalstorage.documents/tree/primary%3AMusic",
@@ -3244,7 +3245,7 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
 
         for token in (
             "var targetUpcoming = 45;",
-            "var prefetchLeadSec = dur > 24 ? 20.5 : Math.max(6, dur * 0.65);",
+            "var prefetchLeadSec = dur > 52 ? 45.0 : Math.max(8, dur * 0.72);",
             'id="headerInsightsBtn"',
             'id="homeWrappedTeaser"',
             'id="settingsEqBadge"',
@@ -3768,6 +3769,926 @@ class TestBeatVaultAndroidBackend(unittest.TestCase):
             "Search by Lyrics:",
         ):
             self.assertIn(tok, mob_html, f"Expected Phase 4 Mobile token missing: {tok}")
+
+    def test_v185_mobile_daily_mix_spotify_view_inspector_handoff_and_menus(self):
+        """Verify Mobile Spotify-style Daily Mix screen, Playlists Daily Mix cards, Ingest Inspector handoff, and menus in v1.8.5."""
+        with open(os.path.join(ANDROID_DIR, "app", "build.gradle.kts"), encoding="utf-8") as gf:
+            gradle_src = gf.read()
+        self.assertIn("versionCode = 192", gradle_src)
+        self.assertIn('versionName = "1.8.5"', gradle_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            'id="view-mix"',
+            'id="libraryDailyMixPane"',
+            'id="libraryDailyMixGrid"',
+            'id="mixViewBackBtn"',
+            'id="mixViewMenuBtn"',
+            'id="mobMixOverflowMenu"',
+            'id="mixPlayAllBtn"',
+            'id="mixShuffleBtn"',
+            'id="mixSavePlBtn"',
+            'id="mixDownloadBtn"',
+            'id="mixPinBtn"',
+            'id="mixSmartShuffleBtn"',
+            'id="mixTrackList"',
+            'id="tmInspectBtn"',
+            'id="tmAlbumBtn"',
+            "openMobileMixView(",
+            "openMobileMixInInspector(",
+            "sendMobileTrackToInspector(",
+            "goBackFromMobileMix",
+            "toggleMobileMixMenu",
+            "runMobileMixMenuAction",
+            "openTrackMenu(tr, { fromMix: true })",
+            ".mob-mix-hero",
+            ".mob-mix-menu",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Mobile Mix View token missing: {tok}")
+
+    def test_v185_mobile_clean_top_and_bottom_navbar(self):
+        """Verify Mobile decluttered Top Navbar + 4-tab Spotify-style Bottom Navbar + Downloads sub-switcher in v1.8.5."""
+        with open(os.path.join(ANDROID_DIR, "app", "build.gradle.kts"), encoding="utf-8") as gf:
+            gradle_src = gf.read()
+        self.assertIn("versionCode = 192", gradle_src)
+        self.assertIn('versionName = "1.8.5"', gradle_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            'class="brand-logo-wrap"',
+            'class="status-dot brand-live-dot"',
+            'class="header-status-pill is-idle"',
+            ".header-status-pill.is-idle",
+            "grid-template-columns: repeat(4, 1fr);",
+            ".nav-icon-pill",
+            'id="ingestModeQueueBtn"',
+            'id="queueModeLinkBtn"',
+            'id="ingestQueueCountTag"',
+            "((viewName === 'queue' || viewName === 'inspector')",
+            'id="headerInsightsBtn"',
+        ):
+            self.assertIn(tok, mob_html, f"Expected clean navbar token missing: {tok}")
+
+        header_start = mob_html.index('<header class="app-header">')
+        header_end = mob_html.index('</header>', header_start)
+        header_block = mob_html[header_start:header_end]
+        self.assertNotIn('id="headerInsightsBtn"', header_block)
+
+        nav_start = mob_html.index('<nav class="bottom-nav"')
+        nav_end = mob_html.index('</nav>', nav_start)
+        nav_block = mob_html[nav_start:nav_end]
+        self.assertEqual(nav_block.count('class="nav-btn"'), 4)
+        self.assertNotIn('data-nav="queue"', nav_block)
+
+    def test_v185_android_45_to_60_mix_algorithm_and_limits(self):
+        """Verify Android 45-60 song auto-playlist sizing across discover_service, bridges, and mobile_gui."""
+        from unittest.mock import MagicMock, patch
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            "limit_per_mix: 50",
+            "limit: 50",
+            "limit: 48",
+            "limit: 45",
+            "App.moodMix.tracks = merged.slice(0, 55);",
+            "var max = limit || 50;",
+            "getMobileOnRepeatTracks(50)",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Mobile 45-60 mix token missing: {tok}")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_android_v185_4560_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            artists_bank = [
+                "Pritam", "Arijit Singh", "Shreya Ghoshal", "Atif Aslam", "Jubin Nautiyal",
+                "Armaan Malik", "Darshan Raval", "Mithoon", "Papon", "Mohit Chauhan",
+                "Karan Aujla", "Diljit Dosanjh", "AP Dhillon", "Anuv Jain", "The Weeknd",
+                "Dua Lipa", "Ed Sheeran", "Bruno Mars", "Billie Eilish", "Coldplay",
+            ]
+            large_pool = [
+                {
+                    "trackId": 40000 + i,
+                    "trackName": f"Mix Anthem #{i + 1}",
+                    "artistName": artists_bank[i % len(artists_bank)],
+                    "primaryGenreName": "Bollywood" if i % 2 == 0 else "Pop",
+                    "trackTimeMillis": 210000 + (i % 4) * 7000,
+                    "artworkUrl100": f"https://ex/m_{i}.jpg",
+                    "releaseDate": "2025-11-01",
+                }
+                for i in range(60)
+            ]
+
+            def fake_get(url, params=None, timeout=10):
+                resp = MagicMock(status_code=200)
+                term = str((params or {}).get("term", "")).lower()
+                # Prefix titles slightly per term so Mix 1/2/3 get distinct pools without exhausting cross-mix dedup
+                prefix = "M1" if "bollywood" in term or "hindi" in term or "arijit" in term or "pritam" in term else ("M2" if "punjabi" in term or "diljit" in term or "aujla" in term else "M3")
+                items = [dict(x, trackName=f"{prefix} {x['trackName']}") for x in large_pool]
+                resp.json.return_value = {"results": items}
+                return resp
+
+            with patch("discover_service.requests.get", side_effect=fake_get):
+                st, res = router.dispatch_api(
+                    "POST",
+                    "/api/get_daily_mixes",
+                    json.dumps({
+                        "artist_profiles": [
+                            {"artist": "Pritam", "genre": "Bollywood", "score": 11},
+                            {"artist": "Karan Aujla", "genre": "Punjabi Pop", "score": 9},
+                            {"artist": "The Weeknd", "genre": "Pop", "score": 8},
+                        ],
+                        "limit_per_mix": 50,
+                        "region": "in",
+                    }),
+                )
+            self.assertEqual(st, 200)
+            self.assertTrue(res.get("success"), res)
+            mixes = res.get("mixes") or []
+            self.assertEqual(len(mixes), 3)
+            self.assertGreaterEqual(len(mixes[0].get("tracks") or []), 45)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_v185_mobile_wrapped_insights_tab_story_deck_and_replay_mix(self):
+        """Verify Mobile dedicated #view-insights Wrapped tab, Audio Aura, Story Deck, back nav & 4-tab bar preservation."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            '<section id="view-insights"',
+            'id="insViewBackBtn"',
+            'id="mobBtnPlayStory"',
+            'id="insightsViewTablist"',
+            'id="insightsViewBody"',
+            'id="mobWrappedStoryDialog"',
+            'id="mobStoryAudio"',
+            "insights: 'Wrapped | BeatVault Android'",
+            "function goBackFromInsights()",
+            "function openMobileTopSongsMixView()",
+            "async function saveMobileTopSongsPlaylist()",
+            "function openMobileWrappedStory(startIdx)",
+            "function closeMobileWrappedStory()",
+            "topTracksFull",
+            "The Nocturnal Explorer",
+            "The Replay Architect",
+        ):
+            self.assertIn(token, mob_html, f"Expected Mobile Wrapped Hub token missing: {token}")
+
+        # Ensure Mobile's 4-tab bottom navbar stayed clean without extra crowded buttons
+        nav_start = mob_html.index('<nav class="bottom-nav"')
+        nav_end = mob_html.index("</nav>", nav_start)
+        nav_block = mob_html[nav_start:nav_end]
+        self.assertEqual(nav_block.count('class="nav-btn"'), 4)
+        self.assertNotIn('data-nav="insights"', nav_block)
+
+    def test_v185_mobile_insights_v2_algorithm_parity_and_year_metadata(self):
+        """Verify Mobile Insights v2 parity (3-mode rank, Shannon diversity, phases, per-period skips) and release year scan extraction."""
+        import json
+        import subprocess
+        from unittest.mock import MagicMock, patch
+        from mutagen.id3 import ID3, TIT2, TPE1, TALB, TDRC
+        from discover_service import DiscoverService
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for token in (
+            "insightsRankToolbar",
+            "rankBar.setAttribute('role', 'toolbar')",
+            "rankBar.setAttribute('focusgroup', 'toolbar wrap')",
+            ".mob-ins-rank-bar",
+            ".mob-ins-dna-grid",
+            ".mob-ins-heat-grid",
+            ".mob-ins-phase-grid",
+            "insightsSkipEvents",
+            "computeMobileShannonPct",
+            "computeMobileMilestonesAndSessions",
+            "computeMobileEvolutionPhases",
+            "Obsessed S-Tier",
+            "The Album Immersionist",
+            "function setMobileInsightsRankBy(",
+            "setRankBy: setMobileInsightsRankBy",
+        ):
+            self.assertTrue(token in mob_html, f"Expected Mobile Insights v2 token missing: {token}")
+
+        # 1. Android DiscoverService RSS hydration copies releaseDate -> release_date
+        ds = DiscoverService()
+        rss_tracks = [{"title": "Mobile Track", "artist": "Artist M", "id": "discover_456"}]
+        with patch.object(
+            ds,
+            "_http_get",
+            return_value=MagicMock(
+                status_code=200,
+                json=lambda: {
+                    "results": [
+                        {
+                            "trackId": 456,
+                            "trackTimeMillis": 198000,
+                            "releaseDate": "2018-09-21T07:00:00Z",
+                        }
+                    ]
+                },
+            ),
+        ):
+            ds._hydrate_rss_durations(rss_tracks, "in")
+        self.assertEqual(rss_tracks[0].get("release_date"), "2018-09-21")
+
+        # 2. AndroidAppAPI._inspect_local_audio_metadata extracts ID3 TDRC release year
+        tmp_dir = tempfile.mkdtemp(prefix="bv_and_year_")
+        try:
+            app_dir = os.path.join(tmp_dir, "files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            mp3_path = os.path.join(music_dir, "Mobile Year Test.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write(make_minimal_mp3_bytes())
+            tags = ID3()
+            tags.add(TIT2(encoding=3, text="Mobile Year Test"))
+            tags.add(TPE1(encoding=3, text="Artist Mobile"))
+            tags.add(TALB(encoding=3, text="After Hours"))
+            tags.add(TDRC(encoding=3, text="2020-03-20"))
+            tags.save(mp3_path, v2_version=3)
+            meta = api._inspect_local_audio_metadata(mp3_path, "Mobile Year Test.mp3")
+            self.assertEqual(meta.get("year"), 2020)
+            self.assertEqual(meta.get("album"), "After Hours")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        # 3. Live Node execution against Mobile Insights v2 functions
+        node_bin = shutil.which("node")
+        if node_bin:
+            start_idx = mob_html.index("var MOBILE_INSIGHTS_MAX = 2500;")
+            end_idx = mob_html.index("function resolveMobilePlayTargetFromWrappedTrack(tr)")
+            mob_engine_src = mob_html[start_idx:end_idx]
+            js_test = f"""
+const store = {{}};
+global.localStorage = {{
+  getItem: (k) => (k in store ? store[k] : null),
+  setItem: (k, v) => {{ store[k] = String(v); }},
+  removeItem: (k) => {{ delete store[k]; }}
+}};
+global.document = {{ activeElement: null, createElement: () => ({{}}) }};
+function el() {{ return null; }}
+function showToast() {{}}
+function renderHome() {{}}
+function renderInsightsDialog() {{}}
+function recordMobileTasteSignal() {{}}
+function getMobileArtistSignalAdj() {{ return 0; }}
+function getMobileTrackSignalStats() {{ return {{ skips: 0, completions: 1 }}; }}
+function isTrackFavorite(t) {{ return t && /starlight/i.test(String(t.title || '')); }}
+const App = {{
+  view: 'insights',
+  insightsPeriod: 'all',
+  insightsRankBy: 'affinity',
+  insightsEvents: [],
+  insightsSkipEvents: [],
+  insightsArchive: null,
+  insightsSkipped: 0,
+  libraryTracks: [
+    {{ title: 'Starlight', artist: 'Muse', album: 'Black Holes', genre: 'rock', year: 2006, format: 'flac', file_path: '/m/star.flac' }},
+    {{ title: 'Short Skip Bait', artist: 'Other', album: 'Unknown Album', genre: 'hip hop', year: 2023, format: 'mp3' }}
+  ],
+  playlists: []
+}};
+{mob_engine_src}
+loadMobileInsightsStore();
+const now = Date.now();
+const day = 86400000;
+App.insightsEvents = [
+  {{ ts: now - 5*day, hour: 23, sec: 240, completed: true, title: 'Starlight', artist: 'Muse', album: 'Black Holes', genre: 'rock', year: 2006, duration_sec: 240, isFlac: true, isVault: true }},
+  {{ ts: now - 5*day + 280000, hour: 23, sec: 230, completed: true, title: 'Starlight', artist: 'Muse', album: 'Black Holes', genre: 'rock', year: 2006, duration_sec: 240, isFlac: true, isVault: true }},
+  {{ ts: now - 1*day, hour: 14, sec: 33, completed: false, title: 'Short Skip Bait', artist: 'Other', album: 'Unknown Album', genre: 'hip hop', year: 2023, duration_sec: 220 }},
+  {{ ts: now - 1*day + 100000, hour: 14, sec: 34, completed: false, title: 'Short Skip Bait', artist: 'Other', album: 'Unknown Album', genre: 'hip hop', year: 2023, duration_sec: 220 }},
+  {{ ts: now - 1*day + 200000, hour: 14, sec: 32, completed: false, title: 'Short Skip Bait', artist: 'Other', album: 'Unknown Album', genre: 'hip hop', year: 2023, duration_sec: 220 }}
+];
+App.insightsSkipEvents = [
+  {{ ts: now - 4*day, title: 'Old', artist: 'Other' }},
+  {{ ts: now - 500, title: 'Fresh', artist: 'Other' }}
+];
+const preSkip = App.insightsSkipEvents.length;
+recordMobilePlayProgress({{ title: 'Tiny Skit', artist: 'Muse', duration_sec: 14 }}, 4.5, 14, 101);
+recordMobilePlayProgress({{ title: 'Tiny Skit', artist: 'Muse', duration_sec: 14 }}, 4.5, 14, 101);
+flushMobileInsightsSession('skip');
+const midSkip = App.insightsSkipEvents.length;
+recordMobilePlayProgress({{ title: 'True Skip', artist: 'Other', duration_sec: 200 }}, 3, 200, 102);
+flushMobileInsightsSession('skip');
+const postSkip = App.insightsSkipEvents.length;
+
+App.insightsRankBy = 'affinity';
+const sAff = getMobileInsightsStats('all');
+App.insightsRankBy = 'plays';
+const sPl = getMobileInsightsStats('all');
+const sTod = getMobileInsightsStats('today');
+console.log(JSON.stringify({{
+  preSkip, midSkip, postSkip,
+  affTop: sAff.topTracks[0] && sAff.topTracks[0].title,
+  plTop: sPl.topTracks[0] && sPl.topTracks[0].title,
+  albums: sAff.topAlbums.map(a => a.name),
+  genres: sAff.topGenres.map(g => g.name),
+  decades: sAff.topDecades.map(d => d.decade),
+  dnaCount: sAff.sonicDna.length,
+  phases: sAff.evolutionPhases.length,
+  allSkips: sAff.skips,
+  todaySkips: sTod.skips
+}}));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_node_mob_") as js_tmp:
+                js_path = os.path.join(js_tmp, "mob_insights_v2.js")
+                with open(js_path, "w", encoding="utf-8") as jf:
+                    jf.write(js_test)
+                res = subprocess.run([node_bin, js_path], capture_output=True, text=True, check=False, timeout=15)
+                self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+            out = json.loads(res.stdout.strip().splitlines()[-1])
+            self.assertEqual(out["preSkip"], out["midSkip"])
+            self.assertEqual(out["preSkip"] + 1, out["postSkip"])
+            self.assertEqual(out["affTop"], "Starlight")
+            self.assertEqual(out["plTop"], "Short Skip Bait")
+            self.assertEqual(out["albums"], ["Black Holes"])
+            self.assertIn("Hip-Hop/Rap", out["genres"])
+            self.assertIn("2000s", out["decades"])
+            self.assertEqual(out["dnaCount"], 5)
+            self.assertGreaterEqual(out["phases"], 2)
+            self.assertGreater(out["allSkips"], out["todaySkips"])
+
+    def test_v185_mobile_playlist_creation_v2_smart_builder_enhance_and_flow(self):
+        """Verify Mobile Playlist Creation v2 (bridge routing, MainActivity.kt allowlist, Smart Builder, Enhance, Mix Mode, and Smart Flow)."""
+        import json
+        import re
+        import shutil
+        import subprocess
+        from unittest.mock import MagicMock, patch
+        from discover_service import DiscoverService
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('cleanRoute == "/api/generate_smart_playlist"', kt_src)
+        self.assertIn('cleanRoute == "/api/suggest_playlist_additions"', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        self.assertNotIn('id="homeMobMixModeToolbar"', mob_html)
+        self.assertNotIn('id="mixMobModeToolbar"', mob_html)
+        for tok in (
+            'id="pfAiBuilderBox"',
+            'id="pfSmartPromptInput"',
+            'data-mob-pl-vibe="workout"',
+            'data-mob-pl-blend="discover"',
+            'data-mob-pl-count="50"',
+            'id="plApplyFlowBtn"',
+            'id="plEnhanceCard"',
+            '<option value="flow">',
+            "initMobileToolbarFocusgroups",
+            "computeMobileCentroid",
+            "optimizeMobileFlowTracks",
+            "/api/suggest_playlist_additions",
+            "/api/generate_smart_playlist",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Mobile Playlist v2 token missing: {tok}")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_and_plv2_")
+        try:
+            app_dir = os.path.join(tmp_dir, "files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            catalog = [
+                {"trackId": 301, "trackName": "Late Night Lofi", "artistName": "Kaito", "trackTimeMillis": 180000, "primaryGenreName": "Chill"},
+                {"trackId": 302, "trackName": "Moonlit Synth", "artistName": "Nora", "trackTimeMillis": 195000, "primaryGenreName": "Electronic"},
+                {"trackId": 303, "trackName": "Velvet Rain", "artistName": "Sora", "trackTimeMillis": 205000, "primaryGenreName": "R&B"},
+                {"trackId": 304, "trackName": "After Hours Drive", "artistName": "Milo", "trackTimeMillis": 212000, "primaryGenreName": "Chill"},
+                {"trackId": 305, "trackName": "Amber Glow", "artistName": "Aya", "trackTimeMillis": 188000, "primaryGenreName": "Acoustic"},
+                {"trackId": 306, "trackName": "Night Train Home", "artistName": "Riku", "trackTimeMillis": 201000, "primaryGenreName": "Indie"},
+                {"trackId": 307, "trackName": "Soft Horizon", "artistName": "Kaito", "trackTimeMillis": 175000, "primaryGenreName": "Chill"},
+            ]
+
+            def fake_resp(url, params=None, headers=None, timeout=8):
+                r = MagicMock(status_code=200)
+                r.json.return_value = {"results": catalog}
+                return r
+
+            local_pool = [
+                {"id": "lv1", "title": "Channa Mereya", "artist": "Arijit Singh", "genre": "Romance", "file_path": "/m/cm.mp3"},
+                {"id": "lv2", "title": "Late Night Lofi", "artist": "Kaito", "genre": "Chill", "file_path": "/m/lnl.mp3"},
+            ]
+
+            with patch("discover_service.requests.get", side_effect=fake_resp):
+                st_gen, res_gen = router.dispatch_api(
+                    "POST",
+                    "/api/generate_smart_playlist",
+                    json.dumps({
+                        "prompt": "chill night drive",
+                        "vibe_key": "chill",
+                        "mix_mode": "balanced",
+                        "limit": 10,
+                        "region": "in",
+                        "seed_artists": ["Kaito", "Nora"],
+                        "seed_genres": ["Chill"],
+                        "artist_profiles": [{"artist": "Kaito", "genre": "Chill", "score": 6.0}],
+                        "local_tracks": local_pool,
+                    }),
+                )
+                self.assertEqual(st_gen, 200)
+                self.assertTrue(res_gen.get("success"), res_gen)
+                self.assertGreaterEqual(len(res_gen.get("tracks") or []), 5)
+                gen_arts = [t["artist"] for t in res_gen["tracks"]]
+                for ia in range(1, len(gen_arts)):
+                    self.assertNotEqual(gen_arts[ia], gen_arts[ia - 1], f"Adjacent repeat in Android mix: {gen_arts}")
+
+                st_enh, res_enh = router.dispatch_api(
+                    "POST",
+                    "/api/suggest_playlist_additions",
+                    json.dumps({
+                        "playlist_tracks": [
+                            {"title": "Late Night Lofi (Slowed & Reverb)", "artist": "Kaito", "genre": "Chill"},
+                            {"title": "Moonlit Synth", "artist": "Nora", "genre": "Electronic"},
+                        ],
+                        "playlist_name": "Night Chill",
+                        "limit": 8,
+                        "region": "in",
+                        "local_tracks": local_pool + [{"id": "lv3", "title": "Starry Breeze", "artist": "Kaito", "genre": "Chill", "file_path": "/m/sb.mp3"}],
+                    }),
+                )
+                self.assertEqual(st_enh, 200)
+                self.assertTrue(res_enh.get("success"), res_enh)
+                enh_titles = [t["title"] for t in res_enh.get("tracks") or []]
+                self.assertNotIn("Late Night Lofi", enh_titles)
+                self.assertNotIn("Moonlit Synth", enh_titles)
+                self.assertIn("Starry Breeze", enh_titles)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            mob_match = re.search(
+                r"(function estimateMobileTrackProfile\(track\).*?function optimizeMobileFlowTracks\(tracks\)\s*\{.*?\n\s*\})",
+                mob_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(mob_match, "Expected Mobile playlist flow functions")
+            js_mob = mob_match.group(1) + """
+const sample = [
+  { title: 'T1', artist: 'ArtA', genre: 'Workout' },
+  { title: 'T2', artist: 'ArtA', genre: 'Workout' },
+  { title: 'T3', artist: 'ArtB', genre: 'Chill' },
+  { title: 'T4', artist: 'ArtC', genre: 'Party' },
+  { title: 'T5', artist: 'ArtD', genre: 'Lofi' },
+  { title: 'T6', artist: 'ArtE', genre: 'Rock' }
+];
+const cent = computeMobileCentroid(sample);
+const out = optimizeMobileFlowTracks(sample);
+let adj = 0;
+for (let i = 1; i < out.length; i++) if (out[i].artist === out[i - 1].artist) adj++;
+console.log(JSON.stringify({ len: out.length, adj, seeds: cent.seedArtists.slice(0, 2) }));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_mob_pl_") as jt:
+                jp = os.path.join(jt, "mob_flow.js")
+                with open(jp, "w", encoding="utf-8") as jf:
+                    jf.write(js_mob)
+                r = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+                self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
+            parsed_out = json.loads(r.stdout.strip().splitlines()[-1])
+            self.assertEqual(parsed_out["len"], 6)
+            self.assertEqual(parsed_out["adj"], 0)
+            self.assertIn("ArtA", parsed_out["seeds"])
+
+    def test_v185_phase1_android_cover_fallback_metadata_and_fast_resolver(self):
+        """Verify Android Phase 1: fast zero-probe initial resolve, /api/cover metadata fallback, library title/artist params, Kotlin & mobile_gui tokens."""
+        from unittest.mock import MagicMock, patch
+        tmp_dir = tempfile.mkdtemp(prefix="bv_mob_p1_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+
+            mp3_path = os.path.join(music_dir, "Bare Artist - Bare Song.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write(b"ID3" + b"\x00" * 64)
+
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            self.assertFalse(api._stream_resolver.verify_range)
+            self.assertTrue(api._stream_resolver.probe_on_refresh)
+
+            lib = api.get_library_tracks(music_dir)
+            self.assertTrue(lib.get("success"))
+            self.assertEqual(len(lib.get("tracks") or []), 1)
+            cov_u = lib["tracks"][0]["cover_url"]
+            self.assertIn("&title=", cov_u)
+            self.assertIn("&artist=", cov_u)
+
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+            fake_jpg = b"\xff\xd8\xff\xe0" + b"\x00" * 48
+            sr_resp = MagicMock(status_code=200)
+            sr_resp.json.return_value = {"results": [{"artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"}]}
+            ar_resp = MagicMock(status_code=200, content=fake_jpg, headers={"Content-Type": "image/jpeg"})
+            with patch("mobile_server_bridge.requests.get", side_effect=[sr_resp, ar_resp]):
+                st, mime, payload = router.get_cover_payload(mp3_path, title="Bare Song", artist="Bare Artist")
+            self.assertEqual(st, 200)
+            self.assertEqual(mime, "image/jpeg")
+            self.assertEqual(payload, fake_jpg)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('uri.getQueryParameter("title")', kt_src)
+        self.assertIn('uri.getQueryParameter("artist")', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_src = mf.read()
+        for tok in ("syncResolvedCoverInState", "prefetchUpcomingOnlineMobile", "bvCoverTitle", "bvExtCoverStage"):
+            self.assertIn(tok, mob_src, f"Expected Android Phase 1 token missing: {tok}")
+
+    def test_v185_phase2_android_automatic_mix_roles_refresh_shift_and_taste_decay(self):
+        """Verify Android Phase 2: automatic Daily Mix roles, Refresh-Aware Shift, Create Playlist Blend preserved, 14-day decay, single-skip dampening & time slots."""
+        import json
+        import re
+        import shutil
+        import subprocess
+        from unittest.mock import MagicMock, patch
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        self.assertNotIn('id="homeMobMixModeToolbar"', mob_html)
+        self.assertNotIn('id="mixMobModeToolbar"', mob_html)
+        for tok in (
+            'data-mob-pl-blend="familiar"',
+            'data-mob-pl-blend="balanced"',
+            'data-mob-pl-blend="discover"',
+            "getMobileTimeSlot",
+            "_mobileDecayFactor",
+            "recordMobileConvictionBoost",
+            "getMobileArtistSlotScore",
+            "Fresh Discover Shift",
+            "mix_role_label",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Android Phase 2 token missing: {tok}")
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_and_p2_")
+        try:
+            app_dir = os.path.join(tmp_dir, "files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+
+            def fake_get(url, params=None, headers=None, timeout=8):
+                term = str((params or {}).get("term", "mix")).strip() or "mix"
+                base_id = abs(hash(term)) % 100000 * 100
+                rows = [
+                    {
+                        "trackId": base_id + i + 1,
+                        "trackName": f"{term} Melody {i+1}",
+                        "artistName": f"{term} Artist {(i % 3) + 1}",
+                        "collectionName": f"{term} Album {(i % 2) + 1}",
+                        "trackTimeMillis": 200000 + i * 1000,
+                        "primaryGenreName": term,
+                        "artworkUrl100": f"https://img/{base_id + i + 1}",
+                    }
+                    for i in range(14)
+                ]
+                r = MagicMock(status_code=200)
+                r.json.return_value = {"results": rows}
+                return r
+
+            profiles = [
+                {"artist": "Arijit Singh", "genre": "Bollywood", "score": 9.0, "slot_score": 4.0},
+                {"artist": "The Weeknd", "genre": "Pop", "score": 7.5, "slot_score": 2.0},
+                {"artist": "Coldplay", "genre": "Rock", "score": 6.0, "slot_score": 1.0},
+            ]
+            with patch("discover_service.requests.get", side_effect=fake_get):
+                st, dm = router.dispatch_api("POST", "/api/get_daily_mixes", json.dumps({"artist_profiles": profiles, "limit_per_mix": 12, "region": "in"}))
+            self.assertEqual(st, 200)
+            self.assertTrue(dm.get("success"), dm)
+            mixes = dm.get("mixes") or []
+            self.assertGreaterEqual(len(mixes), 3)
+            self.assertEqual([m.get("mix_role") for m in mixes[:3]], ["familiar", "balanced", "discover"])
+            self.assertEqual([m.get("mix_role_label") for m in mixes[:3]], ["Familiar Favorites", "Balanced Blend", "Fresh Discovery"])
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            taste_match = re.search(
+                r"(/\* Skip-Aware Mobile Taste Engine.*?\n\s*function getMobileHiddenCount\(\))",
+                mob_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(taste_match, "Expected Mobile Taste Engine block")
+            # Extract up through getMobileArtistSignalAdj cleanly
+            sub_block = re.search(
+                r"(function cleanTastePart\(raw\).*?function getMobileArtistSignalAdj\(rawArtist,\s*slot\)\s*\{.*?\n\s*\})",
+                mob_html,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(sub_block, "Expected upgraded getMobileArtistSignalAdj block")
+            js_mob = """
+const localStorage = { _m: {}, getItem(k){ return this._m[k] || null; }, setItem(k,v){ this._m[k]=String(v); } };
+const App = { tasteSignals: { tracks: {}, artists: {}, slots: { morning: {}, afternoon: {}, evening: {}, night: {} } }, hiddenItems: { tracks: {}, artists: {} } };
+""" + sub_block.group(1) + """
+loadMobileTasteEngine();
+var slot = getMobileTimeSlot();
+recordMobileTasteSignal({ title: 'S1', artist: 'ArtistA' }, 'complete');
+recordMobileConvictionBoost({ title: 'S1', artist: 'ArtistA' }, 2.0);
+var boostedAdj = getMobileArtistSignalAdj('ArtistA', slot);
+var boostedSlot = getMobileArtistSlotScore('ArtistA', slot);
+
+recordMobileTasteSignal({ title: 'S2', artist: 'ArtistSkip1' }, 'skip');
+var skip1Adj = getMobileArtistSignalAdj('ArtistSkip1', '');
+recordMobileTasteSignal({ title: 'S3', artist: 'ArtistSkip1' }, 'skip');
+var skip2Adj = getMobileArtistSignalAdj('ArtistSkip1', '');
+
+var ak = getMobileTasteArtistKey('ArtistA');
+App.tasteSignals.artists[ak].ts = Date.now() - (14 * 86400000);
+App.tasteSignals.slots[slot][ak].ts = Date.now() - (14 * 86400000);
+var decayedAdj = getMobileArtistSignalAdj('ArtistA', slot);
+console.log(JSON.stringify({ slot: slot, boostedAdj: boostedAdj, boostedSlot: boostedSlot, skip1Adj: skip1Adj, skip2Adj: skip2Adj, decayedAdj: decayedAdj }));
+"""
+            with tempfile.TemporaryDirectory(prefix="bv_mob_p2_") as jt:
+                jp = os.path.join(jt, "mob_taste.js")
+                with open(jp, "w", encoding="utf-8") as jf:
+                    jf.write(js_mob)
+                res_n = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+                self.assertEqual(res_n.returncode, 0, res_n.stderr or res_n.stdout)
+            parsed = json.loads(res_n.stdout.strip().splitlines()[-1])
+            self.assertIn(parsed["slot"], ("morning", "afternoon", "evening", "night"))
+            self.assertGreater(parsed["boostedAdj"], 2.5)
+            self.assertGreater(parsed["boostedSlot"], 1.5)
+            self.assertAlmostEqual(parsed["skip1Adj"], -0.55, places=2)
+            self.assertLess(parsed["skip2Adj"], -2.0)
+            self.assertAlmostEqual(parsed["decayedAdj"], parsed["boostedAdj"] * 0.5, delta=0.15)
+
+    def test_v185_phase3_android_spotify_home_mix_cards_and_clean_trending(self):
+        """Verify Android Phase 3: Visual Mood & Smart Vault Mix Cards, clean single-region Home Trending, Artist Hub CTA, and shared service parity."""
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for old_clutter in ('id="homeMoodPills"', 'id="homeSmartVaultRules"', 'class="home-region-strip"'):
+            self.assertNotIn(old_clutter, mob_html, f"Clutter element should be removed in Android Phase 3: {old_clutter}")
+
+        for tok in (
+            'id="homeMoodSection"',
+            'id="homeSmartVaultSection"',
+            'id="homeBecauseArtistBtn"',
+            'id="homeTrendingSub"',
+            "openMobileMoodCardMix(",
+            "playMobileMoodCardMix(",
+            "openMobileSmartVaultCardMix(",
+            "playMobileSmartVaultRuleMix(",
+            "App._mobMoodCache",
+            "Offline Smart Mixes",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Phase 3 Android token missing: {tok}")
+
+    def test_v185_stream_failover_probe_timeout_redirector_and_kotlin_bridge(self):
+        """Verify Android stream reliability fix: probe timeout fails, cluster/redirector cmo=pf=1 failover, Kotlin promotion & frontend CDN backup."""
+        import time
+        from unittest.mock import patch
+        import requests as req_mod
+        from stream_resolver import OnlineStreamResolver
+
+        resolver = OnlineStreamResolver(verify_range=True)
+        with patch.object(resolver._session, "get", side_effect=req_mod.exceptions.ConnectTimeout("dead edge")):
+            self.assertFalse(resolver._probe_stream_url("https://rr1---sn-ci5gup-25ud.googlevideo.com/videoplayback?expire=1", force_probe=True))
+
+        gv_url = "https://rr1---sn-ci5gup-25ud.googlevideo.com/videoplayback?expire=999&mn=sn-ci5gup-25ud,sn-h5576nsd"
+        fallbacks = OnlineStreamResolver.build_fallback_urls(gv_url)
+        self.assertIn("redirector.googlevideo.com/videoplayback", fallbacks[1])
+        self.assertIn("cmo=pf=1", fallbacks[1])
+
+        resolver.mark_host_unhealthy(gv_url)
+        next_ordered = resolver.ordered_stream_candidates(
+            "https://rr2---sn-ci5gup-25u6.googlevideo.com/videoplayback?expire=999&mn=sn-ci5gup-25u6,sn-cvh7kn6z"
+        )
+        self.assertIn("redirector.googlevideo.com", next_ordered[0])
+
+        tmp_dir = tempfile.mkdtemp(prefix="bv_mob_failover_")
+        try:
+            app_dir = os.path.join(tmp_dir, "app_files")
+            music_dir = os.path.join(tmp_dir, "music")
+            os.makedirs(app_dir, exist_ok=True)
+            os.makedirs(music_dir, exist_ok=True)
+            api = AndroidAppAPI(app_files_dir=app_dir, default_music_dir=music_dir)
+            router = BeatVaultLocalRouter(api=api, static_root=MOBILE_GUI_DIR)
+            import mobile_server_bridge
+            prev_router = mobile_server_bridge._router_instance
+            mobile_server_bridge._router_instance = router
+            try:
+                api._stream_resolver._targets["k1"] = {
+                    "url": gv_url,
+                    "fallback_urls": fallbacks[1:],
+                    "headers": {},
+                    "mime": "audio/mp4",
+                    "ts": time.time(),
+                    "title": "Test",
+                    "artist": "Art",
+                    "track_id": "1",
+                    "direct_url": "",
+                    "cache_key": "art|test",
+                }
+                tgt_json = json.loads(mobile_server_bridge.get_online_stream_target_json("k1", False))
+                self.assertTrue(tgt_json["found"])
+                self.assertTrue(tgt_json.get("fallback_urls"))
+                ok = mobile_server_bridge.promote_online_stream_target("k1", "https://rr5---sn-cvh7kn6z.googlevideo.com/videoplayback?expire=999", gv_url)
+                self.assertTrue(ok)
+                tgt_after = json.loads(mobile_server_bridge.get_online_stream_target_json("k1", False))
+                self.assertIn("sn-cvh7kn6z", tgt_after["url"])
+            finally:
+                mobile_server_bridge._router_instance = prev_router
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        for kt_tok in ("openOnlineStreamWithFailover", "promoteOnlineStreamTarget", "fallback_urls", "sameHostOrGoogleVideo"):
+            self.assertIn(kt_tok, kt_src, f"Expected Android Kotlin failover token missing: {kt_tok}")
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        self.assertIn("_resolvedCdnUrl", mob_html)
+        self.assertIn("_directCdnAttempted", mob_html)
+
+    def test_v185_android_playlist_first_home_and_happy_eyeballs_ydl(self):
+        """Verify Android Playlist-First Home UI, Artist/Charts backend API, Kotlin bridge allowlist, and _attach_fast_https_to_ydl."""
+        import yt_dlp
+        from stream_resolver import _attach_fast_https_to_ydl, _FastHTTPSConnectionPool
+        from discover_service import DiscoverService
+
+        _attach_fast_https_to_ydl(None)
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+            _attach_fast_https_to_ydl(ydl)
+            rh = ydl._request_director.handlers.get("Requests")
+            self.assertIsNotNone(rh)
+            self.assertTrue(getattr(rh._create_instance, "_bv_he_wrapped", False))
+            sess = rh._create_instance(ydl.cookiejar)
+            try:
+                adapter = sess.adapters.get("https://")
+                pm = getattr(adapter, "poolmanager", None)
+                if _FastHTTPSConnectionPool is not None and pm is not None:
+                    self.assertIs(pm.pool_classes_by_scheme.get("https"), _FastHTTPSConnectionPool)
+            finally:
+                sess.close()
+
+        class _FakeResp:
+            status_code = 200
+            def __init__(self, payload):
+                self._payload = payload
+            def json(self):
+                return self._payload
+
+        def fake_http_get(url, params=None, **kwargs):
+            term = str((params or {}).get("term") or "Music").strip()
+            art = "Retro Star" if "hits" in term.lower() else term
+            return _FakeResp({
+                "results": [
+                    {
+                        "trackId": 200 + i,
+                        "trackName": f"{term} Track {i}",
+                        "artistName": art,
+                        "collectionName": "Album",
+                        "primaryGenreName": "Pop",
+                        "trackTimeMillis": 185000,
+                        "artworkUrl100": f"https://img/i_{i}_100x100bb.jpg",
+                        "previewUrl": "https://prev/2.m4a",
+                        "trackViewUrl": "https://music.apple.com/track/2",
+                    }
+                    for i in range(4)
+                ]
+            })
+
+        svc = DiscoverService()
+        with patch.object(svc, "_fetch_rss_trending", return_value=[
+            {"id": f"tr_{i}", "title": f"Trend {i}", "artist": f"Artist {i}", "cover_url": f"https://img/{i}.jpg", "genre": "Pop", "duration_str": "3:10"}
+            for i in range(5)
+        ]), patch.object(svc, "_http_get", side_effect=fake_http_get):
+            res = svc.get_home_playlists(
+                seed_artists=["Shreya Ghoshal", "Hidden Artist"],
+                seed_genres=["Bollywood"],
+                avoid_artists=["Hidden Artist"],
+                region="in",
+                local_tracks=[{"id": "l1", "title": "Local Hit", "artist": "Shreya Ghoshal", "genre": "Bollywood", "cover_url": "https://img/l1.jpg"}],
+                variation=0,
+            )
+        self.assertTrue(res["success"])
+        fav_names = [a["name"] for a in res["favorite_artists"]]
+        self.assertIn("Shreya Ghoshal", fav_names)
+        self.assertNotIn("Hidden Artist", fav_names)
+        self.assertGreaterEqual(len(res["artist_mixes"]), 1)
+        self.assertGreaterEqual(len(res["charts_playlists"]), 1)
+
+        self.assertTrue(hasattr(AndroidAppAPI, "get_home_playlists"))
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "python", "mobile_server_bridge.py"), encoding="utf-8") as bf:
+            bridge_src = bf.read()
+        self.assertIn('"/api/get_home_playlists"', bridge_src)
+
+        with open(os.path.join(ANDROID_DIR, "app", "src", "main", "java", "com", "beatvault", "android", "MainActivity.kt"), encoding="utf-8") as kt:
+            kt_src = kt.read()
+        self.assertIn('"/api/get_home_playlists"', kt_src)
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+        for tok in (
+            'id="homeArtistsSection"',
+            'id="homeArtistsList"',
+            'id="homeChartsPlaylistsSection"',
+            'id="homeChartsPlaylistsList"',
+            'data-consolidated="made-for-you"',
+            "loadMobileHomePlaylists(",
+            "refreshMobilePersonalHub(",
+            "buildMobileMadeForYouPlaylists(",
+            "createMobilePlaylistCard(",
+            "createMobileArtistCircleCard(",
+            "m.kind === 'artist_mix'",
+            "m.kind === 'chart_mix'",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Android Playlist-First Home token missing: {tok}")
+
+    def test_v185_android_sliding_5_song_prefetch_and_45s_standby_lead(self):
+        """Verify Android 45s standby prebuffer lead, >48s seek guard, deck transition call, and sliding 5-song prefetch window."""
+        import shutil
+        import subprocess
+        import tempfile
+
+        with open(os.path.join(MOBILE_GUI_DIR, "index.html"), encoding="utf-8") as mf:
+            mob_html = mf.read()
+
+        for tok in (
+            "var prefetchLeadSec = dur > 52 ? 45.0 : Math.max(8, dur * 0.72);",
+            "(liveDur - target) > 48 && App.player._standbyPreload",
+            "function collectUpcomingPrefetchTargetsMobile(maxAhead)",
+            "prefetchUpcomingOnlineMobile(5)",
+        ):
+            self.assertIn(tok, mob_html, f"Expected Android 5-song/45s prefetch token missing: {tok}")
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js required to validate Android sliding prefetch behavior")
+
+        start = mob_html.index("async function prefetchOnlineStream(track) {")
+        end = mob_html.index("function getTrackStableKey(t) {", start)
+        snippet = mob_html[start:end]
+        js_harness = """
+const queue = Array.from({ length: 9 }, (_, i) => ({ id: 'm_' + i, title: 'Track ' + i, artist: 'Singer ' + i }));
+const fetched = [];
+const App = {
+  upNextQueue: [],
+  player: { queue, index: 0, repeat: 'off', sleepMode: 'off', _prefetchRunId: 0 }
+};
+function sameTrackRef(a, b) { return Boolean(a && b && a.title === b.title); }
+function formatTime(s) { return String(s); }
+function findMatchingVaultTrack() { return null; }
+async function apiPost(_ep, body) {
+  fetched.push(body.title);
+  return { success: true, stream_url: '/api/online_stream?k=' + encodeURIComponent(body.title), cdn_url: 'https://cdn/' + encodeURIComponent(body.title), duration: 210 };
+}
+""" + snippet + """
+(async () => {
+  prefetchUpcomingOnlineMobile(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterT0 = fetched.slice();
+
+  App.player.index = 1;
+  prefetchUpcomingOnlineMobile(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterT1 = fetched.slice();
+
+  App.player.index = 4;
+  prefetchUpcomingOnlineMobile(5);
+  await new Promise(r => setTimeout(r, 40));
+  const afterT4 = fetched.slice();
+
+  console.log(JSON.stringify({ afterT0, afterT1, afterT4 }));
+})();
+"""
+        with tempfile.TemporaryDirectory(prefix="bv_mob_pf5_") as td:
+            jp = os.path.join(td, "mob_pf5.js")
+            with open(jp, "w", encoding="utf-8") as jf:
+                jf.write(js_harness)
+            res = subprocess.run([node_bin, jp], capture_output=True, text=True, check=False, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr or res.stdout)
+        parsed = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertEqual(parsed["afterT0"], ["Track 1", "Track 2", "Track 3", "Track 4", "Track 5"])
+        self.assertEqual(parsed["afterT1"], ["Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6"])
+        self.assertEqual(parsed["afterT4"], ["Track 1", "Track 2", "Track 3", "Track 4", "Track 5", "Track 6", "Track 7", "Track 8"])
 
 
 if __name__ == "__main__":

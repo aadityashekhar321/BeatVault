@@ -34,7 +34,7 @@ try:
 except Exception as e:
     logger.warning(f"Static FFmpeg path init warning: {e}")
 
-from api import AppAPI, stream_proxy_request
+from api import AppAPI, stream_proxy_request, cover_proxy_request
 from version import __version__, APP_NAME, APP_TITLE
 from tray_and_media_service import SystemTrayService, GlobalMediaKeyService
 
@@ -509,6 +509,15 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         return await r.json();
                       },
                       get_cover_base_url: async () => window.location.origin,
+                      get_proxy_base_url: async () => ({ success: true, proxy_base: window.location.origin }),
+                      get_local_stream_url: async (file_path = '') => {
+                        const r = await fetch('/api/get_local_stream_url', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({file_path})
+                        });
+                        return await r.json();
+                      },
                       get_library_tracks: async (folder_path = '') => {
                         const r = await fetch('/api/get_library_tracks', {
                           method: 'POST',
@@ -525,27 +534,75 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                         });
                         return await r.json();
                       },
-                      get_recommendations: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us', variation = 0) => {
+                      get_recommendations: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 18, region = 'us', variation = 0, avoid_artists = [], artist_profiles = [], mix_mode = 'balanced') => {
                         const r = await fetch('/api/get_recommendations', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation})
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation, avoid_artists, artist_profiles, mix_mode})
                         });
                         return await r.json();
                       },
-                      get_time_of_day_mix: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 14, region = 'us', variation = 0, hour = null) => {
+                      get_daily_mixes: async (artist_profiles = [], exclude_titles = [], avoid_artists = [], limit_per_mix = 50, region = 'us', variation = 0) => {
+                        const r = await fetch('/api/get_daily_mixes', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({artist_profiles, exclude_titles, avoid_artists, limit_per_mix, region, variation})
+                        });
+                        return await r.json();
+                      },
+                      get_fresh_radar: async (seed_artists = [], seed_genres = [], exclude_titles = [], played_keys = [], vault_keys = [], avoid_artists = [], limit = 45, region = 'us', variation = 0) => {
+                        const r = await fetch('/api/get_fresh_radar', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, played_keys, vault_keys, avoid_artists, limit, region, variation})
+                        });
+                        return await r.json();
+                      },
+                      get_mood_mix: async (mood_key = 'chill', seed_artists = [], seed_genres = [], exclude_titles = [], avoid_artists = [], limit = 50, region = 'us', variation = 0, artist_profiles = [], mix_mode = 'balanced') => {
+                        const r = await fetch('/api/get_mood_mix', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({mood_key, seed_artists, seed_genres, exclude_titles, avoid_artists, limit, region, variation, artist_profiles, mix_mode})
+                        });
+                        return await r.json();
+                      },
+                      get_home_playlists: async (seed_artists = [], seed_genres = [], avoid_artists = [], region = 'us', local_tracks = null, variation = 0) => {
+                        const r = await fetch('/api/get_home_playlists', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({seed_artists, seed_genres, avoid_artists, region, local_tracks, variation})
+                        });
+                        return await r.json();
+                      },
+                      get_time_of_day_mix: async (seed_artists = [], seed_genres = [], exclude_titles = [], limit = 14, region = 'us', variation = 0, hour = null, avoid_artists = [], artist_profiles = [], mix_mode = 'balanced') => {
                         const r = await fetch('/api/get_time_of_day_mix', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation, hour})
+                          body: JSON.stringify({seed_artists, seed_genres, exclude_titles, limit, region, variation, hour, avoid_artists, artist_profiles, mix_mode})
                         });
                         return await r.json();
                       },
-                      get_song_radio: async (seed_title = '', seed_artist = '', seed_genre = '', exclude_titles = [], limit = 45, region = 'us', mode = 'song') => {
+                      get_song_radio: async (seed_title = '', seed_artist = '', seed_genre = '', exclude_titles = [], limit = 45, region = 'us', mode = 'song', avoid_artists = [], mix_mode = 'balanced') => {
                         const r = await fetch('/api/get_song_radio', {
                           method: 'POST',
                           headers: {'Content-Type': 'application/json'},
-                          body: JSON.stringify({seed_title, seed_artist, seed_genre, exclude_titles, limit, region, mode})
+                          body: JSON.stringify({seed_title, seed_artist, seed_genre, exclude_titles, limit, region, mode, avoid_artists, mix_mode})
+                        });
+                        return await r.json();
+                      },
+                      generate_smart_playlist: async (prompt = '', vibe_key = '', mix_mode = 'balanced', limit = 35, region = 'us', seed_artists = [], seed_genres = [], artist_profiles = [], exclude_titles = [], avoid_artists = [], local_tracks = null, variation = 0) => {
+                        const r = await fetch('/api/generate_smart_playlist', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({prompt, vibe_key, mix_mode, limit, region, seed_artists, seed_genres, artist_profiles, exclude_titles, avoid_artists, local_tracks, variation})
+                        });
+                        return await r.json();
+                      },
+                      suggest_playlist_additions: async (playlist_tracks = [], playlist_name = '', limit = 12, region = 'us', exclude_titles = [], avoid_artists = [], local_tracks = null, variation = 0) => {
+                        const r = await fetch('/api/suggest_playlist_additions', {
+                          method: 'POST',
+                          headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({playlist_tracks, playlist_name, limit, region, exclude_titles, avoid_artists, local_tracks, variation})
                         });
                         return await r.json();
                       },
@@ -660,17 +717,7 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 stream_proxy_request(self, app_api, parsed.query, head_only=False)
 
             elif parsed.path == "/api/cover":
-                qs = parse_qs(parsed.query)
-                raw_path = (qs.get("path") or qs.get("file_path") or [""])[0]
-                remote_url = (qs.get("url") or qs.get("remote_url") or [""])[0]
-                status_code, mime_type, body = app_api.cover_proxy_request(raw_path, remote_url=remote_url)
-                self.send_response(status_code)
-                self.send_header("Content-Type", mime_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Cache-Control", "public, max-age=3600" if status_code == 200 else "no-store")
-                self.end_headers()
-                self._safe_write_body(body)
+                cover_proxy_request(self, app_api, parsed.query, head_only=False)
 
             elif parsed.path == "/api/get_default_folder":
                 folder = app_api.get_default_folder()
@@ -760,6 +807,8 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                 self._handle_audio_stream(raw_path, head_only=True)
             elif parsed.path == "/api/online_stream":
                 stream_proxy_request(self, app_api, parsed.query, head_only=True)
+            elif parsed.path == "/api/cover":
+                cover_proxy_request(self, app_api, parsed.query, head_only=True)
             else:
                 self._send_empty(404)
 
@@ -820,6 +869,14 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
 
             elif parsed.path == "/api/get_audio_data":
                 res = app_api.get_audio_data(payload.get("file_path", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_local_stream_url":
+                res = app_api.get_local_stream_url(payload.get("file_path", ""))
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_proxy_base_url":
+                res = app_api.get_proxy_base_url()
                 self._send_json(res)
 
             elif parsed.path == "/api/start_download":
@@ -913,9 +970,52 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("seed_artists", []),
                     payload.get("seed_genres", []),
                     payload.get("exclude_titles", []),
-                    payload.get("limit", 18),
+                    payload.get("limit", 50),
                     payload.get("region", "us"),
                     payload.get("variation", 0),
+                    payload.get("avoid_artists", []),
+                    payload.get("artist_profiles", []),
+                    payload.get("mix_mode", "balanced"),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_daily_mixes":
+                res = app_api.get_daily_mixes(
+                    payload.get("artist_profiles", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("limit_per_mix", 50),
+                    payload.get("region", "us"),
+                    payload.get("variation", 0),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_fresh_radar":
+                res = app_api.get_fresh_radar(
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("played_keys", []),
+                    payload.get("vault_keys", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("limit", 45),
+                    payload.get("region", "us"),
+                    payload.get("variation", 0),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_mood_mix":
+                res = app_api.get_mood_mix(
+                    payload.get("mood_key", "chill"),
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("limit", 50),
+                    payload.get("region", "us"),
+                    payload.get("variation", 0),
+                    payload.get("artist_profiles", []),
+                    payload.get("mix_mode", "balanced"),
                 )
                 self._send_json(res)
 
@@ -924,10 +1024,13 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("seed_artists", []),
                     payload.get("seed_genres", []),
                     payload.get("exclude_titles", []),
-                    payload.get("limit", 14),
+                    payload.get("limit", 50),
                     payload.get("region", "us"),
                     payload.get("variation", 0),
                     payload.get("hour", None),
+                    payload.get("avoid_artists", []),
+                    payload.get("artist_profiles", []),
+                    payload.get("mix_mode", "balanced"),
                 )
                 self._send_json(res)
 
@@ -937,9 +1040,52 @@ def _create_browser_request_handler(app_api: AppAPI, event_queue: queue.Queue):
                     payload.get("seed_artist", ""),
                     payload.get("seed_genre", ""),
                     payload.get("exclude_titles", []),
-                    payload.get("limit", 45),
+                    payload.get("limit", 50),
                     payload.get("region", "us"),
                     payload.get("mode", "song"),
+                    payload.get("avoid_artists", []),
+                    payload.get("mix_mode", "balanced"),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/generate_smart_playlist":
+                res = app_api.generate_smart_playlist(
+                    payload.get("prompt", ""),
+                    payload.get("vibe_key", ""),
+                    payload.get("mix_mode", "balanced"),
+                    payload.get("limit", 35),
+                    payload.get("region", "us"),
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("artist_profiles", []),
+                    payload.get("exclude_titles", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("local_tracks", None),
+                    payload.get("variation", 0),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/suggest_playlist_additions":
+                res = app_api.suggest_playlist_additions(
+                    payload.get("playlist_tracks", []),
+                    payload.get("playlist_name", ""),
+                    payload.get("limit", 12),
+                    payload.get("region", "us"),
+                    payload.get("exclude_titles", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("local_tracks", None),
+                    payload.get("variation", 0),
+                )
+                self._send_json(res)
+
+            elif parsed.path == "/api/get_home_playlists":
+                res = app_api.get_home_playlists(
+                    payload.get("seed_artists", []),
+                    payload.get("seed_genres", []),
+                    payload.get("avoid_artists", []),
+                    payload.get("region", "us"),
+                    payload.get("local_tracks", None),
+                    payload.get("variation", 0),
                 )
                 self._send_json(res)
 

@@ -16,7 +16,7 @@
 
 <br />
 
-<img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/images/og-preview.png" alt="BeatVault v1.8.4 Desktop and Android Showcase" width="880" />
+<img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/images/og-preview.png" alt="BeatVault v1.8.5 Desktop and Android Showcase" width="880" />
 
 </div>
 
@@ -25,7 +25,7 @@
 ## Table of Contents
 
 - [Overview](#overview)
-- [What's New in v1.8.4](#whats-new-in-v184)
+- [What's New in v1.8.5](#whats-new-in-v185)
 - [Visual Showcase](#visual-showcase)
 - [Platform Highlights](#platform-highlights)
 - [Windows Installer vs Portable & Security Verification](#windows-installer-vs-portable--security-verification)
@@ -45,24 +45,21 @@ Every core workflow shares deterministic Python services and mirrors UX parity a
 
 ---
 
-## What's New in v1.8.4
+## What's New in v1.8.5
 
-Version **`v1.8.4`** (Android **`versionCode 191`**) ships synchronized stability, UX, packaging, and updater upgrades across both platforms:
+Version **`v1.8.5`** (Android **`versionCode 192`**) delivers a major playback-speed, home-discovery, and gapless streaming overhaul across both Windows Desktop and Android:
 
-- **Decluttered Synced Lyrics Stage (Desktop & Android):** Streamlined primary playback header while organizing Font Size, Spotlight/Focus mode, Auto-Scroll lock, Timestamps toggle, and millisecond (`±0.1s` / `±0.5s`) offset calibration into a clean collapsible **Tune** popover on Desktop and a **Tune** drawer on Android—paired with a floating **Back to live line** pill whenever you scroll manually.
-- **Desktop Mini-Player / Picture-in-Picture (PiP) Fixes:** Fixed maximized window pinning so entering PiP unmaximizes cleanly, drags freely from any corner, and forces a crisp canvas repaint when restoring back to Normal mode.
-- **In-Place Auto-Updater (`updater.py` + `api.py`):** Distinguishes **`installer`** vs **`portable`** execution modes, stages verified release payloads outside `%USERPROFILE%\Downloads`, silently runs in-place Inno Setup upgrades when installed, or atomically swaps portable `BeatVault.exe` and relaunches cleanly.
-- **Windows Packaging & Provenance Hardening:**
-  - Disabled UPX packing (`upx=False`) to eliminate heuristic antivirus false positives.
-  - Embedded full PE `VSVersionInfo` metadata (`BeatVault`, `1.8.4`, `Aaditya Shekhar`) alongside an `asInvoker` Windows 10/11 application manifest.
-  - Switched `BeatVault-Setup.exe` to bundle a pre-extracted **`--onedir`** payload (`dist/BeatVaultApp`) instead of a self-extracting one-file stub, avoiding temporary `%TEMP%\_MEI*` unpacking on every launch.
-  - Added GitHub Build Provenance Attestation (`actions/attest-build-provenance@v2`) and CI Authenticode signing hook (`WINDOWS_PFX_BASE64`) in `.github/workflows/build-release.yml`.
+- **Spotify-Style Playlist-First Home Hub (Desktop & Android):** Replaced cluttery single-track rows with dedicated playlist/mix shelves built from your local vault and listening habits — **Your Favorite Artists** (circular artist cards + Artist Radio), **Mixes Inspired by Your Artists**, **Daily Mix 1–3**, **Fresh Radar**, **Mood & Vibe Capsules**, **Global & Regional Top Charts**, and full playlist detail views with Download All, Search/Sort, and per-track 3-dot action menus.
+- **Direct Happy-Eyeballs Fast Stream Dialing (`stream_resolver.py`):** Eliminates cold-start proxy handshakes on desktop and Android (`IPv4`-first happy-eyeballs racing + direct source resolution) and removes stale cache bottlenecks so full-length streams start dramatically faster on both platforms.
+- **5-Song Sliding Background Prefetch & 45s Gapless Deck Pre-Buffering:** Automatically pre-resolves the next **5** upcoming tracks in a parallel background queue (replenishing by 1 as each song advances) AND starts silently buffering the standby `<audio>` deck **45 seconds** before the active track ends (`seek > 48s` reset protection included), eliminating between-track gaps.
+- **Rich Wrapped Insights & Smart Playlist Generator:** Improved Insights aggregation, Mood/Decade/Artist affinity scoring, Smart Vault scanning, and responsive Desktop/Android layouts with pure-black OLED Studio styling.
+- **All `v1.8.4` Foundation Upgrades Included:** Collapsible Lyrics **Tune** calibration popover/drawer, fixed maximized Desktop PiP dragging/restore repaint, in-place updater (`installer` + `portable`), PE `VSVersionInfo`, Inno Setup `--onedir` bundling, and GitHub Build Provenance Attestation.
 
 ---
 
 ## Visual Showcase
 
-### Windows Desktop (`v1.8.4`)
+### Windows Desktop (`v1.8.5`)
 
 | Ingest & Smart Queue | Track Inspector & Metadata |
 | :---: | :---: |
@@ -70,7 +67,7 @@ Version **`v1.8.4`** (Android **`versionCode 191`**) ships synchronized stabilit
 | **Artwork & Live Audio Studio** | **Decluttered Synced Lyrics Stage** |
 | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-artwork.webp" alt="BeatVault Desktop Artwork Player" width="440" /> | <img src="https://raw.githubusercontent.com/aadityashekhar321/BeatVault-Official-Website/main/public/assets/screenshots/desktop-lyrics.webp" alt="BeatVault Desktop Synced Lyrics" width="440" /> |
 
-### Android Mobile (`v1.8.4` · `versionCode 191`)
+### Android Mobile (`v1.8.5` · `versionCode 192`)
 
 | Home & Discovery | Now Playing Artwork | Synced Lyrics & Tune Drawer | Settings & Vault Storage |
 | :---: | :---: | :---: | :---: |
@@ -177,7 +174,7 @@ BeatVault/
 ├── BeatVault.spec                       # Hardened PyInstaller spec (no-UPX, PE VSVersionInfo, manifest)
 ├── build_exe.py                         # Portable single-file Windows EXE builder
 ├── build_installer.py                   # --onedir + Inno Setup installer builder
-├── run_tests.py                         # Desktop unified unittest runner (245 tests)
+├── run_tests.py                         # Desktop unified unittest runner (269 tests)
 ├── requirements.txt                     # Python package dependencies
 ├── assets/                              # App icons (icon.ico, icon.png, icon_192.png, icon_transparent.png)
 ├── gui/
@@ -200,7 +197,7 @@ BeatVault/
 │   │   ├── stream_resolver.py           # Full-track stream resolution for Android proxy
 │   │   ├── updater.py                   # Android GitHub release APK checker
 │   │   └── version.py                   # Android Python module version sync
-│   └── tests/                           # Android Python test suite (39 tests)
+│   └── tests/                           # Android Python test suite (57 tests)
 └── .github/
     ├── scripts/generate_release_notes.py
     └── workflows/
@@ -215,15 +212,15 @@ BeatVault/
 Both Desktop and Android Python suites can be verified sequentially with zero external network reliance:
 
 ```powershell
-# Desktop Test Suite (245 tests)
+# Desktop Test Suite (269 tests)
 python -B run_tests.py
 
-# Android Backend & UI Bridge Test Suite (39 tests)
+# Android Backend & UI Bridge Test Suite (57 tests)
 cd BeatVault-Android
 python -B -m unittest discover -s tests -v
 ```
 
-Total automated verification coverage across both suites: **284 passing tests** (`245` Desktop + `39` Android).
+Total automated verification coverage across both suites: **326 passing tests** (`269` Desktop + `57` Android).
 
 ---
 
